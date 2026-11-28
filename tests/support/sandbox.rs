@@ -596,8 +596,6 @@ impl Sandbox {
         self.headless.store(headless, Ordering::SeqCst);
     }
 
-    /// From now on, run the sandbox's children with `name` set to `value`, an
-    /// empty one included. The test process's own environment is never touched.
     /// Lets the children past the sandbox's loopback proxy, which keeps every
     /// other scenario off the network.
     pub fn reach_the_real_network(&self) {
@@ -606,6 +604,8 @@ impl Sandbox {
         }
     }
 
+    /// From now on, run the sandbox's children with `name` set to `value`, an
+    /// empty one included. The test process's own environment is never touched.
     pub fn set_child_env(&self, name: &str, value: &str) {
         let mut vars = self
             .child_env
