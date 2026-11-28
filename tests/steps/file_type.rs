@@ -10,7 +10,8 @@
 //! Two runs at once would restore each other's keys wrongly, so a scenario
 //! claims the registry in %TEMP% first, the way `support::global` claims
 //! LabVIEW. A run killed mid-scenario (Ctrl-C) leaves the user's keys deleted;
-//! they are in `saved-*.reg` in its scratch folder under %TEMP%.
+//! they are in `saved-*.reg` in its scratch folder, a randomly named folder
+//! under %TEMP%.
 
 use crate::CliWorld;
 use crate::support::{global, process};
@@ -39,8 +40,10 @@ pub struct FileTypeState {
     scratch: Option<tempfile::TempDir>,
     /// The user's own keys, each with the file it was exported to, if it existed.
     saved: Vec<(&'static str, Option<PathBuf>)>,
-    /// The MSI this scenario installed and has not uninstalled.
+    /// The MSI this scenario installed, or tried to, and has not uninstalled.
     installed_msi: Option<PathBuf>,
+    /// The `pid start` text of this run's registry claim.
+    claim: String,
     /// Where lvpm.exe was installed.
     install_dir: Option<PathBuf>,
     /// What install.ps1 printed.
@@ -97,18 +100,17 @@ fn default_value(key: &str) -> Option<String> {
 fn scratch_saving_user_keys(world: &mut CliWorld) -> PathBuf {
     let state = &mut world.file_type;
     if state.scratch.is_none() {
+        let scratch = tempfile::tempdir().expect("make a scratch folder");
         let me = std::process::id();
-        let start = global::process_start(me).unwrap_or_default();
+        // Without it a claim looks stale to every other run, as in global.rs.
+        let start = global::process_start(me).expect("read this run's start time for its claim");
         if let Err(why) = global::claim(&registry_claim(), (me, &start), &global::process_start) {
             panic!("another test run is using the registry: {why}");
         }
-        // Stored first, so a failed export still leaves clean_up the folder
-        // and the claim to release.
-        let dir = state
-            .scratch
-            .insert(tempfile::tempdir().expect("make a scratch folder"))
-            .path()
-            .to_path_buf();
+        state.claim = format!("{me} {start}");
+        // Stored before any export, so a failed one still leaves clean_up the
+        // folder and the claim to release.
+        let dir = state.scratch.insert(scratch).path().to_path_buf();
         for (n, key) in [EXT_KEY, TYPE_KEY].into_iter().enumerate() {
             let file = key_exists(key).then(|| {
                 let file = dir.join(format!("saved-{n}.reg"));
@@ -141,7 +143,12 @@ pub fn clean_up(world: &mut CliWorld) {
     };
     let mut failures = Vec::new();
     if let Some(msi) = &state.installed_msi
-        && let Err(why) = msiexec(&["/x"], msi, &scratch.path().join("cleanup.log"))
+        && let Err(why) = msiexec(
+            &["/x"],
+            msi,
+            &scratch.path().join("cleanup.log"),
+            &[ERROR_UNKNOWN_PRODUCT],
+        )
     {
         failures.push(why);
     }
@@ -158,7 +165,6 @@ pub fn clean_up(world: &mut CliWorld) {
             }
         }
     }
-    let _ = std::fs::remove_file(registry_claim());
     if !failures.is_empty() {
         let kept = scratch.path().to_path_buf();
         std::mem::forget(state);
@@ -167,6 +173,10 @@ pub fn clean_up(world: &mut CliWorld) {
             kept.display(),
             failures.join("\n")
         );
+    }
+    // Held above while the user's keys are missing; removed only if still ours.
+    if std::fs::read_to_string(registry_claim()).is_ok_and(|text| text == state.claim) {
+        let _ = std::fs::remove_file(registry_claim());
     }
 }
 
@@ -221,7 +231,10 @@ fn msi() -> &'static Path {
 /// How long an install or uninstall may take before it counts as hung.
 const MSIEXEC_TIMEOUT: Duration = Duration::from_secs(300);
 
-fn msiexec(action: &[&str], msi: &Path, log: &Path) -> Result<(), String> {
+/// msiexec's exit code for "this product is not installed".
+const ERROR_UNKNOWN_PRODUCT: i32 = 1605;
+
+fn msiexec(action: &[&str], msi: &Path, log: &Path, ok: &[i32]) -> Result<(), String> {
     let mut command = Command::new("msiexec");
     command
         .args(action)
@@ -230,13 +243,15 @@ fn msiexec(action: &[&str], msi: &Path, log: &Path) -> Result<(), String> {
         .arg(log);
     let output = process::run_within(command, None, MSIEXEC_TIMEOUT)
         .map_err(|why| format!("msiexec {action:?}: {why}"))?;
-    (output.exit_code == 0).then_some(()).ok_or_else(|| {
-        format!(
-            "msiexec {action:?} failed (exit code {}); see {}",
-            output.exit_code,
-            log.display()
-        )
-    })
+    (output.exit_code == 0 || ok.contains(&output.exit_code))
+        .then_some(())
+        .ok_or_else(|| {
+            format!(
+                "msiexec {action:?} failed (exit code {}); see {}",
+                output.exit_code,
+                log.display()
+            )
+        })
 }
 
 #[given(regex = r"^lvpm (?:is|was) installed from the MSI$")]
@@ -251,6 +266,8 @@ async fn installed_from_the_msi(world: &mut CliWorld) {
     let app = scratch.join("app");
     // Into the scratch folder, and without the PATH feature: the user's own
     // install and PATH stay as they are.
+    // Set first: a failed or timed-out install is still uninstalled.
+    world.file_type.installed_msi = Some(msi.to_path_buf());
     msiexec(
         &[
             "/i",
@@ -259,9 +276,9 @@ async fn installed_from_the_msi(world: &mut CliWorld) {
         ],
         msi,
         &scratch.join("install.log"),
+        &[],
     )
     .unwrap();
-    world.file_type.installed_msi = Some(msi.to_path_buf());
     world.file_type.install_dir = Some(app.join("bin"));
 }
 
@@ -273,7 +290,7 @@ async fn uninstalled(world: &mut CliWorld) {
         .installed_msi
         .clone()
         .expect("an installed MSI");
-    msiexec(&["/x"], &msi, &scratch.join("uninstall.log")).unwrap();
+    msiexec(&["/x"], &msi, &scratch.join("uninstall.log"), &[]).unwrap();
     world.file_type.installed_msi = None;
 }
 

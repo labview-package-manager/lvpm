@@ -177,13 +177,20 @@ function Register-LvpkgFileType([string]$Icon) {
     } finally {
         $classes.Close()
     }
-    if (-not ('Lvpm.Shell' -as [type])) {
-        Add-Type -Namespace Lvpm -Name Shell -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);'
+    try {
+        if (-not ('Lvpm.Shell' -as [type])) {
+            Add-Type -Namespace Lvpm -Name Shell -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);'
+        }
+        $SHCNE_ASSOCCHANGED = 0x08000000
+        $SHCNF_IDLIST = 0
+        # Explorer reloads the icons.
+        [Lvpm.Shell]::SHChangeNotify($SHCNE_ASSOCCHANGED, $SHCNF_IDLIST, [IntPtr]::Zero, [IntPtr]::Zero)
+        return $true
+    } catch {
+        # Constrained Language Mode blocks Add-Type; the keys are written.
+        Write-Warning "type:    .lvpkg is registered, but Explorer was not told: $_"
+        return $false
     }
-    $SHCNE_ASSOCCHANGED = 0x08000000
-    $SHCNF_IDLIST = 0
-    # Explorer reloads the icons.
-    [Lvpm.Shell]::SHChangeNotify($SHCNE_ASSOCCHANGED, $SHCNF_IDLIST, [IntPtr]::Zero, [IntPtr]::Zero)
 }
 
 # ------------------------------------------------------ resolve release ----
@@ -286,11 +293,11 @@ try {
     # Absolute: Explorer reads DefaultIcon from any working directory.
     $icon = Join-Path (Resolve-Path -LiteralPath $InstallDir).ProviderPath 'lvpkg.ico'
     if (Test-Path -LiteralPath $icon -PathType Leaf) {
-        # Only a name and an icon: a failure (Constrained Language Mode blocks
-        # Add-Type) must not stop the install halfway.
+        # Only a name and an icon: a failure must not stop the install halfway.
         try {
-            Register-LvpkgFileType $icon
-            Write-Host "type:    .lvpkg is a LabVIEW package (told Explorer)"
+            if (Register-LvpkgFileType $icon) {
+                Write-Host "type:    .lvpkg is a LabVIEW package (told Explorer)"
+            }
         } catch {
             Write-Warning "type:    .lvpkg may not be registered: $_"
         }
