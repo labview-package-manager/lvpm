@@ -7,7 +7,7 @@
 //!   install whose overlay is proven by a VI that links into <vilib> running
 //!   on the venv's LabVIEW and not on the plain one; dependency-aware uninstall.
 //! - `public`: real packages (LUnit and G-Image) from the public indexes. A
-//!   headless install with hooks, every recorded file on disk, relink, an
+//!   headless install that skips the hooks, every recorded file on disk, relink, an
 //!   uninstall after which the LabVIEW tree is as it was, and the same set
 //!   relinked into a venv, which must leave the tree alone.
 //!
@@ -28,8 +28,8 @@
 //! later one alone fails for want of an earlier one.
 //!
 //! The image must be for the host's OS, as this executable runs in it. On
-//! Linux both executables must be static (x86_64-unknown-linux-musl): NI's
-//! image is older than a runner's glibc.
+//! Linux both executables must start on the image's glibc (Ubuntu 22.04):
+//! build them there, as build.yml does, or static (x86_64-unknown-linux-musl).
 
 // The runner is a front end, not core: it reads the environment it runs in.
 #![allow(clippy::disallowed_methods)]

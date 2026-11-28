@@ -4,9 +4,9 @@
 //! Whether the packages' VIs are broken is not asked: a bad VI in a package,
 //! or in LabVIEW's own templates, says nothing about lvpm (LUnit ships one on
 //! purpose), and a mass compile would write into the tree the uninstall check
-//! compares. What is asked is whether lvpm put every file in place, ran every
-//! hook, prepared with linkfix or relink on separate installs, and took it
-//! all out again.
+//! compares. What is asked is whether lvpm put every file in place, skipped
+//! the hooks headless without --hooks, prepared with linkfix or relink on
+//! separate installs, and took it all out again.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -17,9 +17,16 @@ use libtest_mimic::{Failed, Trial};
 
 use crate::checks::*;
 
-/// LUnit, a test framework with its own dependencies; G-Image, whose
-/// PostInstall has to run for its VIs to work.
+/// LUnit, a test framework with its own dependencies; G-Image, which ships
+/// the Call Library links VI Package Builder breaks.
 pub const PACKAGES: [&str; 2] = ["astemes_lib_lunit", "dataflow_g_lib_g_image"];
+
+/// G-Image's PostInstall unzips clean copies of its VIs over the installed
+/// ones, to undo VI Package Builder replacing their Call Library wildcard
+/// with `g_image_32.dll`. linkfix's `clfn-wildcard` makes that repair, and
+/// the unzipped copies would replace the linkfixed files with unprepared
+/// ones. The installs pass no --hooks, so headless skips it (#76).
+const G_IMAGE: &str = "dataflow_g_lib_g_image";
 
 /// Every name under the LabVIEW folder, with a file's modification time; a
 /// folder has none.
@@ -32,11 +39,14 @@ static VENV_TREE: Mutex<Option<Tree>> = Mutex::new(None);
 pub fn trials() -> Vec<Trial> {
     crate::checks::trials(&[
         (
-            "headless install --hooks resolves and copies every package",
+            "headless install resolves and copies every package",
             global_install,
         ),
         ("lvpm list shows every package asked for", list_complete),
-        ("every install hook ran", hooks_ran),
+        (
+            "headless without --hooks skips G-Image's PostInstall",
+            hooks_skipped,
+        ),
         (
             "every file in the install records is on disk",
             records_on_disk,
@@ -80,7 +90,8 @@ fn global_install() -> Check {
     )?;
     close_labview();
     *GLOBAL_TREE.lock().unwrap() = Some(tree()?);
-    linkfix_only(&stdout(&ok(&global(), &["install", "--hooks"])?))
+    // --no-locked: headless implies --locked, and the fixtures write no lock.
+    linkfix_only(&stdout(&ok(&global(), &["install", "--no-locked"])?))
 }
 
 fn linkfix_only(output: &str) -> Check {
@@ -93,7 +104,7 @@ fn linkfix_only(output: &str) -> Check {
 }
 
 fn global_install_for_relink() -> Check {
-    ok(&global(), &["install", "--no-linkfix", "--hooks"]).map(drop)
+    ok(&global(), &["install", "--no-linkfix", "--no-locked"]).map(drop)
 }
 
 /// The dependency names of the global project, as fixtures::public wrote them.
@@ -122,11 +133,24 @@ fn list_complete() -> Check {
     })
 }
 
-fn hooks_ran() -> Check {
+/// In `lvpm list`, G-Image's row records its PostInstall as skipped. The
+/// local suite shows that --hooks runs hooks headless.
+fn hooks_skipped() -> Check {
+    // A --packages list without G-Image has no PostInstall to show skipped.
+    if !asked()?.iter().any(|p| p.eq_ignore_ascii_case(G_IMAGE)) {
+        return Ok(());
+    }
     let list = stdout(&ok(&global(), &["list"])?);
-    ensure(!list.contains("hooks skipped"), || {
-        format!("a package's hooks did not run:\n{list}")
-    })
+    let skipped = regex(r"hooks skipped: [^)]*\bPostInstall\b");
+    ensure(
+        list.lines().any(|row| {
+            row.split_whitespace()
+                .next()
+                .is_some_and(|n| n.eq_ignore_ascii_case(G_IMAGE))
+                && skipped.is_match(row)
+        }),
+        || format!("G-Image's PostInstall is not recorded as skipped:\n{list}"),
+    )
 }
 
 fn records_on_disk() -> Check {
@@ -200,7 +224,7 @@ fn venv_create() -> Check {
 }
 
 fn venv_install() -> Check {
-    linkfix_only(&stdout(&ok(&venv(), &["install"])?))
+    linkfix_only(&stdout(&ok(&venv(), &["install", "--no-locked"])?))
 }
 
 fn venv_uninstall() -> Check {
@@ -211,7 +235,7 @@ fn venv_uninstall() -> Check {
 }
 
 fn venv_install_relinked() -> Check {
-    let output = stdout(&ok(&venv(), &["install", "--relink"])?);
+    let output = stdout(&ok(&venv(), &["install", "--relink", "--no-locked"])?);
     ensure(
         output.contains("linkfix: skipped (--relink selects LabVIEW instead)")
             && !output.contains("linkfix: preparing"),
