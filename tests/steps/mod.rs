@@ -9,6 +9,7 @@ pub mod check;
 pub mod community;
 pub mod core_io;
 pub mod destination;
+pub mod direct_uninstall;
 pub mod docs;
 pub mod github;
 pub mod headless;
