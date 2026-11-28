@@ -322,10 +322,11 @@ pub fn poll_until(deadline: Duration, pause: Duration, mut ok: impl FnMut() -> b
         if ok() {
             return true;
         }
-        if Instant::now() + pause >= end {
+        let now = Instant::now();
+        if now >= end {
             return false;
         }
-        std::thread::sleep(pause);
+        std::thread::sleep(pause.min(end - now));
     }
 }
 

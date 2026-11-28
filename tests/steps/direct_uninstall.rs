@@ -4,7 +4,7 @@
 //! backslashed Target Dir), and the venv's install records.
 
 use crate::CliWorld;
-use crate::steps::check::run_ok;
+use crate::steps::run::run_ok;
 use crate::support::e2e_packages::write_vip;
 use crate::support::project::MANIFEST_FILE;
 use cucumber::{given, then};

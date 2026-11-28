@@ -1,7 +1,7 @@
 //! Steps that run `lvpm` and keep what it did.
 
 use crate::CliWorld;
-use cucumber::when;
+use cucumber::{given, when};
 
 /// The `files` value that lists nothing.
 const NO_FILES: &str = "-";
@@ -37,4 +37,16 @@ pub(super) async fn list_files(world: &mut CliWorld, directory: String) {
         },
     };
     world.last_output.as_mut().expect("a command was run").tree = Some(listing);
+}
+
+/// Run `command_line` and fail the scenario unless it exits 0.
+pub(super) fn run_ok(world: &mut CliWorld, command_line: &str) {
+    world.run(command_line, None);
+    let out = world.last_output.as_ref().expect("a command was run");
+    assert_eq!(out.exit_code, 0, "{out:?}");
+}
+
+#[given(regex = r#"^"(lvpm [^"]+)" has succeeded$"#)]
+async fn has_succeeded(world: &mut CliWorld, command_line: String) {
+    run_ok(world, &command_line);
 }

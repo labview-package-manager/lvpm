@@ -100,8 +100,8 @@ async fn no_dot_lvpm(world: &mut CliWorld) {
 
 /// How long the venv's LabVIEW gets to open a VI, as the step says.
 const VI_PROBE_DEADLINE: Duration = Duration::from_secs(60);
-/// How long one probe may wait for each reply: a cold first load of the VI
-/// takes seconds.
+/// How long one probe may wait for each reply, in seconds: a cold first load
+/// of the VI takes seconds. The last try may end this much past the deadline.
 const VI_PROBE_TRY_TIMEOUT: &str = "10";
 
 /// A listening port is not yet a LabVIEW that opens VIs: e2e's overlay check

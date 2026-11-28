@@ -4,7 +4,7 @@
 //!
 //! The specs repeat e2e/src/fixtures.rs on purpose: `lvpm-e2e` is a binary
 //! crate (upstream's), so these tests cannot import it. The test below fails
-//! when a spec line here is no longer in e2e's copy.
+//! when a spec line of steps/global_install.rs is no longer in e2e's copy.
 
 use super::sandbox::{LOCAL_PACKAGES_DIR, Sandbox};
 use std::io::Write;

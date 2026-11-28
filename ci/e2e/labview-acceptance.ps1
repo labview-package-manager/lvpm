@@ -45,7 +45,8 @@ Set-Content -Path $ini -Value $pinned -Encoding ascii
 function Test-Answers { Test-NetConnection 127.0.0.1 -Port $port -InformationLevel Quiet -WarningAction SilentlyContinue }
 function Start-LabVIEW {
     $env:LV_RTE_HEADLESS = '1'
-    Start-Process (Join-Path $labview 'LabVIEW.exe') -ErrorAction Stop
+    try { Start-Process (Join-Path $labview 'LabVIEW.exe') -ErrorAction Stop }
+    catch { Fail "infrastructure: could not start LabVIEW: $($_.Exception.Message)" }
     Remove-Item Env:LV_RTE_HEADLESS
     $deadline = (Get-Date).AddMinutes(5)
     while (-not (Test-Answers)) {
