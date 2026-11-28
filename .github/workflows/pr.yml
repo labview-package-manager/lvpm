@@ -63,7 +63,7 @@ jobs:
         shell: bash
       - name: cargo test
         env:
-          # The @windows scenarios write HKCU, which is the runner's to lose.
+          # The @registry scenarios write HKCU, which is the runner's to lose.
           LVPM_TEST_REGISTRY: ${{ runner.os == 'Windows' && '1' || '' }}
           # The @msi scenarios build the MSI with the WiX Toolset v3 of the
           # Windows image, install it into a scratch folder and uninstall it.

@@ -162,14 +162,15 @@ function Select-Release($Releases, [bool]$Stable) {
 }
 
 # The same keys as the MSI's (wix/main.wxs). CreateSubKey keeps what a key
-# already holds; New-Item -Force would empty it.
+# already holds; New-Item -Force would empty it. .lvpkg is written last, so a
+# failure part-way never points it at an unfinished type.
 function Register-LvpkgFileType([string]$Icon) {
     $classes = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Classes')
     try {
         foreach ($entry in @(
-                @('.lvpkg', 'lvpm.lvpkg'),
+                @('lvpm.lvpkg\DefaultIcon', $Icon),
                 @('lvpm.lvpkg', 'LabVIEW package'),
-                @('lvpm.lvpkg\DefaultIcon', $Icon))) {
+                @('.lvpkg', 'lvpm.lvpkg'))) {
             $key = $classes.CreateSubKey($entry[0])
             try { $key.SetValue('', $entry[1]) } finally { $key.Close() }
         }
@@ -291,7 +292,7 @@ try {
             Register-LvpkgFileType $icon
             Write-Host "type:    .lvpkg is a LabVIEW package (told Explorer)"
         } catch {
-            Write-Warning "type:    .lvpkg not registered: $_"
+            Write-Warning "type:    .lvpkg may not be registered: $_"
         }
     } else {
         Write-Host "type:    .lvpkg not registered: this release has no lvpkg.ico"

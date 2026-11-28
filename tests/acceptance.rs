@@ -7,7 +7,7 @@
 //! real LabVIEW and run only with `LVPM_TEST_LABVIEW=1`; `LVPM_TEST_ONLY_LABVIEW=1`
 //! runs nothing else, as CI's LabVIEW container does. `@ghcr` scenarios need
 //! the test repo on ghcr.io and a login, and run only with `LVPM_TEST_GHCR=1`.
-//! `@windows` scenarios write the user's registry and run only on Windows with
+//! `@registry` scenarios write the user's registry and run only on Windows with
 //! `LVPM_TEST_REGISTRY=1`; `@msi` ones also need `LVPM_TEST_MSI=1` and WiX v3.
 //! A failed step fails the run, and so does a skipped one: every step has a
 //! definition.
@@ -34,7 +34,7 @@ use support::sandbox::{LABVIEW_YEAR, Sandbox};
 use support::selection::{
     Env, GHCR_ENV_VAR, GHCR_TAG, GLOBAL_TAG, INTERACTIVE_TAG, LABVIEW_TAG, MSI_ENV_VAR, MSI_TAG,
     PENDING_TAG_PREFIX, PILOT_A_ENV_VAR, PILOT_B_ENV_VAR, PILOT_B_SOURCE_TAG, PILOT_SOURCE_TAG,
-    REGISTRY_ENV_VAR, Selection, UNSAFE_TAG, WINDOWS_TAG, pilot_not_run_line, select,
+    REGISTRY_ENV_VAR, REGISTRY_TAG, Selection, UNSAFE_TAG, pilot_not_run_line, select,
 };
 
 /// The features the harness runs, relative to the package root. Later slices
@@ -242,11 +242,12 @@ struct ScenarioCounts {
     pilot_source_not_run: usize,
     pilot_b_source_not_run: usize,
     ghcr_not_run: usize,
-    windows_not_run: usize,
+    registry_not_run: usize,
     msi_not_run: usize,
 }
 
-/// Whatever a scenario started on its venv is stopped, whether it passed or not.
+/// Whatever a scenario started on its venv is stopped, and the MSI and registry
+/// keys it changed are put back, whether it passed or not.
 fn after_scenario<'a>(
     _feature: &'a Feature,
     _rule: Option<&'a Rule>,
@@ -286,8 +287,8 @@ fn run_feature(
     let counted_pilot_b_source = pilot_b_source_not_run.clone();
     let ghcr_not_run = Arc::new(AtomicUsize::new(0));
     let counted_ghcr = ghcr_not_run.clone();
-    let windows_not_run = Arc::new(AtomicUsize::new(0));
-    let counted_windows = windows_not_run.clone();
+    let registry_not_run = Arc::new(AtomicUsize::new(0));
+    let counted_registry = registry_not_run.clone();
     let msi_not_run = Arc::new(AtomicUsize::new(0));
     let counted_msi = msi_not_run.clone();
     let env = Env {
@@ -298,7 +299,7 @@ fn run_feature(
         pilot_a: std::env::var_os(PILOT_A_ENV_VAR).is_some(),
         pilot_b: std::env::var_os(PILOT_B_ENV_VAR).is_some(),
         ghcr: env_flag(GHCR_ENV_VAR),
-        windows: cfg!(windows) && env_flag(REGISTRY_ENV_VAR),
+        registry: cfg!(windows) && env_flag(REGISTRY_ENV_VAR),
         msi: env_flag(MSI_ENV_VAR),
     };
     let writer = futures::executor::block_on(
@@ -310,8 +311,8 @@ fn run_feature(
             // has only so many of, and the user has one registry: those
             // scenarios take turns.
             .which_scenario(move |_, _, scenario| {
-                let windows = scenario.tags.iter().any(|tag| tag == WINDOWS_TAG);
-                match mode.is_recording() || has_labview_tag(scenario) || windows {
+                let registry = scenario.tags.iter().any(|tag| tag == REGISTRY_TAG);
+                match mode.is_recording() || has_labview_tag(scenario) || registry {
                     true => ScenarioType::Serial,
                     false => ScenarioType::Concurrent,
                 }
@@ -334,7 +335,7 @@ fn run_feature(
                     Selection::NeedsPilotSource => (&counted_pilot_source, false),
                     Selection::NeedsPilotBSource => (&counted_pilot_b_source, false),
                     Selection::NeedsGhcr => (&counted_ghcr, false),
-                    Selection::NeedsWindows => (&counted_windows, false),
+                    Selection::NeedsRegistry => (&counted_registry, false),
                     Selection::NeedsMsi => (&counted_msi, false),
                 };
                 counter.fetch_add(1, Ordering::SeqCst);
@@ -359,7 +360,7 @@ fn run_feature(
         pilot_source_not_run: pilot_source_not_run.load(Ordering::SeqCst),
         pilot_b_source_not_run: pilot_b_source_not_run.load(Ordering::SeqCst),
         ghcr_not_run: ghcr_not_run.load(Ordering::SeqCst),
-        windows_not_run: windows_not_run.load(Ordering::SeqCst),
+        registry_not_run: registry_not_run.load(Ordering::SeqCst),
         msi_not_run: msi_not_run.load(Ordering::SeqCst),
     };
     (counts, outcome)
@@ -406,7 +407,7 @@ fn run_features() {
     let (mut labview_not_run, mut unsafe_not_run, mut pending_not_run) = (0, 0, 0);
     let (mut labview_ran, mut interactive_not_run, mut pilot_source_not_run) = (0, 0, 0);
     let (mut pilot_b_source_not_run, mut ghcr_not_run) = (0, 0);
-    let (mut windows_not_run, mut msi_not_run) = (0, 0);
+    let (mut registry_not_run, mut msi_not_run) = (0, 0);
     for feature in FEATURE_FILES {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(feature);
         let (counts, outcome) = run_feature(path, mode, global_busy.is_some());
@@ -418,7 +419,7 @@ fn run_features() {
         pilot_source_not_run += counts.pilot_source_not_run;
         pilot_b_source_not_run += counts.pilot_b_source_not_run;
         ghcr_not_run += counts.ghcr_not_run;
-        windows_not_run += counts.windows_not_run;
+        registry_not_run += counts.registry_not_run;
         msi_not_run += counts.msi_not_run;
         if let Err(why) = outcome {
             failures.push(format!("{feature}: {why}"));
@@ -465,9 +466,9 @@ fn run_features() {
     if ghcr_not_run > 0 {
         println!("{ghcr_not_run} @{GHCR_TAG} scenarios not run (set {GHCR_ENV_VAR}=1)");
     }
-    if windows_not_run > 0 {
+    if registry_not_run > 0 {
         println!(
-            "{windows_not_run} @{WINDOWS_TAG} scenarios not run (on Windows, set {REGISTRY_ENV_VAR}=1; they write HKCU)"
+            "{registry_not_run} @{REGISTRY_TAG} scenarios not run (on Windows, set {REGISTRY_ENV_VAR}=1; they write HKCU)"
         );
     }
     if msi_not_run > 0 {

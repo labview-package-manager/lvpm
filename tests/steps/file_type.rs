@@ -7,15 +7,18 @@
 //! what the scenario installed and puts those keys back, whether it passed or
 //! not. The registry is read and written with `reg.exe`, so no crate is needed.
 //!
-//! shortcut: two runs with `LVPM_TEST_REGISTRY=1` at once share one registry
-//! and can restore each other's keys wrongly; add a claim like
-//! `support::global`'s if runs ever do that.
+//! Two runs at once would restore each other's keys wrongly, so a scenario
+//! claims the registry in %TEMP% first, the way `support::global` claims
+//! LabVIEW. A run killed mid-scenario (Ctrl-C) leaves the user's keys deleted;
+//! they are in `saved-*.reg` in its scratch folder under %TEMP%.
 
 use crate::CliWorld;
+use crate::support::{global, process};
 use cucumber::{given, then, when};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
+use std::time::Duration;
 
 const EXT_KEY: &str = r"HKCU\Software\Classes\.lvpkg";
 const TYPE_KEY: &str = r"HKCU\Software\Classes\lvpm.lvpkg";
@@ -44,6 +47,10 @@ pub struct FileTypeState {
     output: String,
     /// What dist packs beside the executable.
     include: Vec<String>,
+}
+
+fn registry_claim() -> PathBuf {
+    std::env::temp_dir().join("lvpm-tests-registry.lock")
 }
 
 fn root() -> &'static Path {
@@ -84,15 +91,27 @@ fn default_value(key: &str) -> Option<String> {
         .map(|(_, value)| value.trim().to_string())
 }
 
-/// The scratch folder, made on the first call of a scenario, which first
-/// exports the user's own keys there.
-fn scratch(world: &mut CliWorld) -> PathBuf {
+/// The scenario's scratch folder. The first call makes it, exports the user's
+/// own keys into it and then deletes them from the registry; [`clean_up`]
+/// imports them back.
+fn scratch_saving_user_keys(world: &mut CliWorld) -> PathBuf {
     let state = &mut world.file_type;
     if state.scratch.is_none() {
-        let dir = tempfile::tempdir().expect("make a scratch folder");
+        let me = std::process::id();
+        let start = global::process_start(me).unwrap_or_default();
+        if let Err(why) = global::claim(&registry_claim(), (me, &start), &global::process_start) {
+            panic!("another test run is using the registry: {why}");
+        }
+        // Stored first, so a failed export still leaves clean_up the folder
+        // and the claim to release.
+        let dir = state
+            .scratch
+            .insert(tempfile::tempdir().expect("make a scratch folder"))
+            .path()
+            .to_path_buf();
         for (n, key) in [EXT_KEY, TYPE_KEY].into_iter().enumerate() {
             let file = key_exists(key).then(|| {
-                let file = dir.path().join(format!("saved-{n}.reg"));
+                let file = dir.join(format!("saved-{n}.reg"));
                 checked(
                     &format!("reg export {key}"),
                     reg(&["export", key, &file.to_string_lossy(), "/y"]),
@@ -100,11 +119,14 @@ fn scratch(world: &mut CliWorld) -> PathBuf {
                 file
             });
             state.saved.push((key, file));
-            // Gone, so a registration the user already has cannot pass for
-            // the scenario's own.
-            let _ = reg(&["delete", key, "/f"]);
         }
-        state.scratch = Some(dir);
+        // Only once every key is saved. Gone, so a registration the user
+        // already has cannot pass for the scenario's own.
+        for (key, file) in &state.saved {
+            if file.is_some() {
+                checked(&format!("reg delete {key}"), reg(&["delete", key, "/f"]));
+            }
+        }
     }
     state.scratch.as_ref().unwrap().path().to_path_buf()
 }
@@ -136,17 +158,14 @@ pub fn clean_up(world: &mut CliWorld) {
             }
         }
     }
+    let _ = std::fs::remove_file(registry_claim());
     if !failures.is_empty() {
         let kept = scratch.path().to_path_buf();
         std::mem::forget(state);
         panic!(
-            "restoring the registry failed (the saved keys stay in {}):
-{}",
+            "restoring the registry failed (the saved keys stay in {}):\n{}",
             kept.display(),
-            failures.join(
-                "
-"
-            )
+            failures.join("\n")
         );
     }
 }
@@ -199,17 +218,22 @@ fn msi() -> &'static Path {
     })
 }
 
+/// How long an install or uninstall may take before it counts as hung.
+const MSIEXEC_TIMEOUT: Duration = Duration::from_secs(300);
+
 fn msiexec(action: &[&str], msi: &Path, log: &Path) -> Result<(), String> {
-    let status = Command::new("msiexec")
+    let mut command = Command::new("msiexec");
+    command
         .args(action)
         .arg(msi)
         .args(["/qn", "/norestart", "/l*v"])
-        .arg(log)
-        .status()
-        .map_err(|e| format!("run msiexec: {e}"))?;
-    status.success().then_some(()).ok_or_else(|| {
+        .arg(log);
+    let output = process::run_within(command, None, MSIEXEC_TIMEOUT)
+        .map_err(|why| format!("msiexec {action:?}: {why}"))?;
+    (output.exit_code == 0).then_some(()).ok_or_else(|| {
         format!(
-            "msiexec {action:?} failed ({status}); see {}",
+            "msiexec {action:?} failed (exit code {}); see {}",
+            output.exit_code,
             log.display()
         )
     })
@@ -217,7 +241,7 @@ fn msiexec(action: &[&str], msi: &Path, log: &Path) -> Result<(), String> {
 
 #[given(regex = r"^lvpm (?:is|was) installed from the MSI$")]
 async fn installed_from_the_msi(world: &mut CliWorld) {
-    let scratch = scratch(world);
+    let scratch = scratch_saving_user_keys(world);
     assert!(
         !key_exists(MSI_KEY),
         "an lvpm MSI is installed for this user ({MSI_KEY}); this scenario's MSI \
@@ -243,7 +267,7 @@ async fn installed_from_the_msi(world: &mut CliWorld) {
 
 #[when("it is uninstalled")]
 async fn uninstalled(world: &mut CliWorld) {
-    let scratch = scratch(world);
+    let scratch = scratch_saving_user_keys(world);
     let msi = world
         .file_type
         .installed_msi
@@ -258,7 +282,7 @@ async fn uninstalled(world: &mut CliWorld) {
 /// `install.ps1 <args>` with `<zip>`, `<hash>` and `<dir>` filled in: a zip
 /// laid out as the release's, its SHA-256, and a scratch install folder.
 pub fn run_install_ps1(world: &mut CliWorld, args: &str) {
-    let scratch = scratch(world);
+    let scratch = scratch_saving_user_keys(world);
     let payload = scratch.join("payload");
     std::fs::create_dir_all(&payload).unwrap();
     std::fs::copy(env!("CARGO_BIN_EXE_lvpm"), payload.join("lvpm.exe")).unwrap();
@@ -312,6 +336,8 @@ async fn explorer_is_told(world: &mut CliWorld) {
 
 // ---- the registration ----
 
+// Also a Given: the uninstall scenario checks the install registered it.
+#[given(r"HKCU\Software\Classes\.lvpkg names the lvpm.lvpkg type")]
 #[then(r"HKCU\Software\Classes\.lvpkg names the lvpm.lvpkg type")]
 async fn ext_names_the_type(_world: &mut CliWorld) {
     assert_eq!(default_value(EXT_KEY).as_deref(), Some("lvpm.lvpkg"));

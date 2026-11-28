@@ -33,9 +33,9 @@ pub const PILOT_B_ENV_VAR: &str = "LVPM_TEST_PILOT_B";
 /// credential store. It runs only when `LVPM_TEST_GHCR=1`.
 pub const GHCR_TAG: &str = "ghcr";
 pub const GHCR_ENV_VAR: &str = "LVPM_TEST_GHCR";
-/// A scenario that writes the user's registry (HKCU), so needs Windows. It
-/// runs only with `LVPM_TEST_REGISTRY=1`.
-pub const WINDOWS_TAG: &str = "windows";
+/// A scenario that writes the user's registry (HKCU). It runs only on
+/// Windows with `LVPM_TEST_REGISTRY=1`.
+pub const REGISTRY_TAG: &str = "registry";
 pub const REGISTRY_ENV_VAR: &str = "LVPM_TEST_REGISTRY";
 /// A scenario that builds and installs the MSI. It needs the WiX Toolset v3,
 /// so it runs only with `LVPM_TEST_MSI=1`.
@@ -63,8 +63,8 @@ pub enum Selection {
     NeedsPilotBSource,
     /// A `@ghcr` scenario without `LVPM_TEST_GHCR=1`.
     NeedsGhcr,
-    /// A `@windows` scenario off Windows or without `LVPM_TEST_REGISTRY=1`.
-    NeedsWindows,
+    /// A `@registry` scenario off Windows or without `LVPM_TEST_REGISTRY=1`.
+    NeedsRegistry,
     /// A `@msi` scenario without `LVPM_TEST_MSI=1`.
     NeedsMsi,
 }
@@ -87,7 +87,7 @@ pub struct Env {
     /// `LVPM_TEST_GHCR=1`.
     pub ghcr: bool,
     /// This run is on Windows, with `LVPM_TEST_REGISTRY=1`.
-    pub windows: bool,
+    pub registry: bool,
     /// `LVPM_TEST_MSI=1`.
     pub msi: bool,
 }
@@ -101,7 +101,7 @@ pub fn select(tags: &[String], env: &Env) -> Selection {
         _ if has(PILOT_SOURCE_TAG) && !env.pilot_a => Selection::NeedsPilotSource,
         _ if has(PILOT_B_SOURCE_TAG) && !env.pilot_b => Selection::NeedsPilotBSource,
         _ if has(GHCR_TAG) && !env.ghcr => Selection::NeedsGhcr,
-        _ if has(WINDOWS_TAG) && !env.windows => Selection::NeedsWindows,
+        _ if has(REGISTRY_TAG) && !env.registry => Selection::NeedsRegistry,
         _ if has(MSI_TAG) && !env.msi => Selection::NeedsMsi,
         _ if has(INTERACTIVE_TAG) && env.headless_labview => Selection::Interactive,
         _ if has(GLOBAL_TAG) && env.global_busy => Selection::GlobalBusy,
@@ -238,18 +238,18 @@ mod tests {
     }
 
     #[test]
-    fn a_windows_scenario_needs_windows_and_an_msi_one_also_the_flag() {
-        let msi = tags(&["windows", "msi"]);
-        let env = |windows, msi| Env {
-            windows,
+    fn a_registry_scenario_needs_its_flag_and_an_msi_one_also_the_msi_flag() {
+        let msi = tags(&["registry", "msi"]);
+        let env = |registry, msi| Env {
+            registry,
             msi,
             ..Env::default()
         };
-        assert_eq!(select(&msi, &env(false, true)), Selection::NeedsWindows);
+        assert_eq!(select(&msi, &env(false, true)), Selection::NeedsRegistry);
         assert_eq!(select(&msi, &env(true, false)), Selection::NeedsMsi);
         assert_eq!(select(&msi, &env(true, true)), Selection::Run);
         assert_eq!(
-            select(&tags(&["windows"]), &env(true, false)),
+            select(&tags(&["registry"]), &env(true, false)),
             Selection::Run
         );
     }

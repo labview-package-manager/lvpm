@@ -62,7 +62,7 @@ with a real LabVIEW. What needs a running LabVIEW (relink, hooks, the overlay
 loading) is covered by the suite in `ci/e2e/`, which CI runs on every pull
 request that changes code (a docs-only pull request skips it).
 
-Scenarios tagged `@windows` write your registry (`HKCU`) and run only on Windows
+Scenarios tagged `@registry` write your registry (`HKCU`) and run only on Windows
 with `LVPM_TEST_REGISTRY=1`; each saves the keys it touches and puts them back.
 `@msi` ones also need `LVPM_TEST_MSI=1` and the WiX Toolset v3 (found through
 `WIX`), and refuse to run while an lvpm MSI is installed for you. CI sets both.
