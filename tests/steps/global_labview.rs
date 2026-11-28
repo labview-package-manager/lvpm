@@ -92,13 +92,18 @@ async fn close_labview(world: &mut CliWorld) {
         });
         // The operation first and -Headless last: in between, the flag takes
         // the next argument with it, and the CLI prints its usage and exits 0.
-        // Whether a CLI ran or not, a LabVIEW still up after 30 s is killed.
-        let mut command = Command::new(labviewcli());
+        // A CLI that cannot start fails the step: else every close would be a
+        // kill, and the clean close never tested. A LabVIEW still up after
+        // 30 s is killed, whatever the CLI said.
+        let cli = labviewcli();
+        let mut command = Command::new(&cli);
         command
             .args(["-OperationName", "CloseLabVIEW", "-LabVIEWPath"])
             .arg(&exe)
             .arg("-Headless");
-        process::run_within(command, None, CLOSE_DEADLINE).ok();
+        if let Err(failed) = process::run_capturing(command, None, CLOSE_DEADLINE) {
+            assert!(failed.timed_out, "{}: {}", cli.display(), failed.message);
+        }
         if !wait_for_labview_to_exit() {
             stop_labview(world);
         }
