@@ -94,7 +94,13 @@ if grep -q 'no recording `' <<<"$log"; then
   fail "missing recordings, recorded here: $(echo $new) (the golden artifact holds them, to commit)" "$shown"
 fi
 
-[ $status = 0 ] || fail "the @labview scenarios failed (exit $status)" "$log"
+if [ $status != 0 ]; then
+  # What a headless LabVIEW that never answered was showing: its dialog logs.
+  for f in /tmp/LabVIEW_*_headless_*_cur.txt; do
+    [ -f "$f" ] && echo "==> $f" && cat "$f"
+  done
+  fail "the @labview scenarios failed (exit $status)" "$log"
+fi
 # The harness counts every @labview scenario in FEATURE_FILES as run or not run
 # (with the reason), so "none not run" plus "some run" is the full check; no
 # hand-kept total to bump when a slice adds scenarios.
