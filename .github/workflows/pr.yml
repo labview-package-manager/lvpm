@@ -62,6 +62,10 @@ jobs:
         run: cargo fetch --locked
         shell: bash
       - name: cargo test
+        env:
+          # The @msi scenarios build the MSI with the WiX Toolset v3 of the
+          # Windows image, install it into a scratch folder and uninstall it.
+          LVPM_TEST_MSI: ${{ runner.os == 'Windows' && '1' || '' }}
         run: |
           # --no-fail-fast: one run reports every failing test binary, not just the first.
           echo "::group::cargo test --workspace --locked --no-fail-fast"

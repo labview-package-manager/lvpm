@@ -33,6 +33,12 @@ pub const PILOT_B_ENV_VAR: &str = "LVPM_TEST_PILOT_B";
 /// credential store. It runs only when `LVPM_TEST_GHCR=1`.
 pub const GHCR_TAG: &str = "ghcr";
 pub const GHCR_ENV_VAR: &str = "LVPM_TEST_GHCR";
+/// A scenario that needs Windows: the registry, the MSI, install.ps1.
+pub const WINDOWS_TAG: &str = "windows";
+/// A scenario that builds and installs the MSI. It needs the WiX Toolset v3,
+/// so it runs only with `LVPM_TEST_MSI=1`.
+pub const MSI_TAG: &str = "msi";
+pub const MSI_ENV_VAR: &str = "LVPM_TEST_MSI";
 
 /// Whether a scenario runs, and if not, why.
 #[derive(Debug, PartialEq, Eq)]
@@ -55,6 +61,10 @@ pub enum Selection {
     NeedsPilotBSource,
     /// A `@ghcr` scenario without `LVPM_TEST_GHCR=1`.
     NeedsGhcr,
+    /// A `@windows` scenario anywhere else.
+    NeedsWindows,
+    /// A `@msi` scenario without `LVPM_TEST_MSI=1`.
+    NeedsMsi,
 }
 
 /// What the environment of a run allows.
@@ -74,6 +84,10 @@ pub struct Env {
     pub pilot_b: bool,
     /// `LVPM_TEST_GHCR=1`.
     pub ghcr: bool,
+    /// This run is on Windows.
+    pub windows: bool,
+    /// `LVPM_TEST_MSI=1`.
+    pub msi: bool,
 }
 
 pub fn select(tags: &[String], env: &Env) -> Selection {
@@ -85,6 +99,8 @@ pub fn select(tags: &[String], env: &Env) -> Selection {
         _ if has(PILOT_SOURCE_TAG) && !env.pilot_a => Selection::NeedsPilotSource,
         _ if has(PILOT_B_SOURCE_TAG) && !env.pilot_b => Selection::NeedsPilotBSource,
         _ if has(GHCR_TAG) && !env.ghcr => Selection::NeedsGhcr,
+        _ if has(WINDOWS_TAG) && !env.windows => Selection::NeedsWindows,
+        _ if has(MSI_TAG) && !env.msi => Selection::NeedsMsi,
         _ if has(INTERACTIVE_TAG) && env.headless_labview => Selection::Interactive,
         _ if has(GLOBAL_TAG) && env.global_busy => Selection::GlobalBusy,
         _ if !has(LABVIEW_TAG) && env.only_labview => Selection::NotLabview,
@@ -217,6 +233,23 @@ mod tests {
         };
         assert_eq!(select(&ghcr, &env), Selection::Run);
         assert_eq!(select(&tags(&[]), &Env::default()), Selection::Run);
+    }
+
+    #[test]
+    fn a_windows_scenario_needs_windows_and_an_msi_one_also_the_flag() {
+        let msi = tags(&["windows", "msi"]);
+        let env = |windows, msi| Env {
+            windows,
+            msi,
+            ..Env::default()
+        };
+        assert_eq!(select(&msi, &env(false, true)), Selection::NeedsWindows);
+        assert_eq!(select(&msi, &env(true, false)), Selection::NeedsMsi);
+        assert_eq!(select(&msi, &env(true, true)), Selection::Run);
+        assert_eq!(
+            select(&tags(&["windows"]), &env(true, false)),
+            Selection::Run
+        );
     }
 
     #[test]

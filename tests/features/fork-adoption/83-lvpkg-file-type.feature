@@ -1,0 +1,37 @@
+Feature: installing lvpm registers the .lvpkg file type
+  labview-package-manager/lvpm#83. Both ways of installing lvpm, the MSI and
+  scripts/install.ps1, register ".lvpkg" for the user under
+  HKCU\Software\Classes: Explorer then shows a package as a "LabVIEW package"
+  with lvpm's icon. Name and icon only; there is no open verb.
+
+  Each @windows scenario saves the user's own .lvpkg and lvpm.lvpkg keys
+  first and puts them back afterwards. The @msi ones build and install the
+  MSI, so they need the WiX Toolset v3 and run only with LVPM_TEST_MSI=1;
+  they install into a scratch folder and refuse to run where an lvpm MSI is
+  already installed, which theirs would upgrade away.
+
+  @windows @msi
+  Scenario: the MSI registers .lvpkg
+    Given lvpm is installed from the MSI
+    Then HKCU\Software\Classes\.lvpkg names the lvpm.lvpkg type
+    And that type is called "LabVIEW package"
+    And its DefaultIcon is lvpkg.ico beside lvpm.exe
+
+  @windows @msi
+  Scenario: uninstalling the MSI removes the registration
+    Given lvpm was installed from the MSI
+    When it is uninstalled
+    Then HKCU\Software\Classes has neither .lvpkg nor lvpm.lvpkg
+
+  # -NoPath: the scenario must not touch the user's PATH.
+  @windows
+  Scenario: install.ps1 registers .lvpkg
+    When I run "install.ps1 -Archive <zip> -Sha256 <hash> -InstallDir <dir> -NoPath"
+    Then HKCU\Software\Classes\.lvpkg names the lvpm.lvpkg type
+    And that type is called "LabVIEW package"
+    And its DefaultIcon is <dir>\lvpkg.ico
+    And Explorer is told the associations changed
+
+  Scenario: the release zip carries the icon
+    When the release is packaged
+    Then the Windows zip has lvpkg.ico beside lvpm.exe

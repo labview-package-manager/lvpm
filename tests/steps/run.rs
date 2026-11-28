@@ -10,6 +10,10 @@ const NAMES_ONLY_PREFIX: &str = "names:";
 
 #[when(expr = "I run {string}")]
 async fn run_command(world: &mut CliWorld, command_line: String) {
+    // One "I run" step for both, so the two never match the same line.
+    if let Some(args) = command_line.strip_prefix("install.ps1 ") {
+        return super::file_type::run_install_ps1(world, args);
+    }
     world.run(&command_line, None);
 }
 

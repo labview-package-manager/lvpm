@@ -30,9 +30,9 @@ use support::global::GlobalRun;
 use support::golden::{Mode, Output};
 use support::sandbox::{LABVIEW_YEAR, Sandbox};
 use support::selection::{
-    Env, GHCR_ENV_VAR, GHCR_TAG, GLOBAL_TAG, INTERACTIVE_TAG, LABVIEW_TAG, PENDING_TAG_PREFIX,
-    PILOT_A_ENV_VAR, PILOT_B_ENV_VAR, PILOT_B_SOURCE_TAG, PILOT_SOURCE_TAG, Selection, UNSAFE_TAG,
-    pilot_not_run_line, select,
+    Env, GHCR_ENV_VAR, GHCR_TAG, GLOBAL_TAG, INTERACTIVE_TAG, LABVIEW_TAG, MSI_ENV_VAR, MSI_TAG,
+    PENDING_TAG_PREFIX, PILOT_A_ENV_VAR, PILOT_B_ENV_VAR, PILOT_B_SOURCE_TAG, PILOT_SOURCE_TAG,
+    Selection, UNSAFE_TAG, WINDOWS_TAG, pilot_not_run_line, select,
 };
 
 /// The features the harness runs, relative to the package root. Later slices
@@ -93,6 +93,7 @@ const FEATURE_FILES: &[&str] = &[
     "tests/features/fork-adoption/54-install-uninstall.feature",
     "tests/features/fork-adoption/55-sync-asks.feature",
     "tests/features/fork-adoption/68-install-groups.feature",
+    "tests/features/fork-adoption/83-lvpkg-file-type.feature",
 ];
 const TEST_LABVIEW_ENV_VAR: &str = "LVPM_TEST_LABVIEW";
 const ONLY_LABVIEW_ENV_VAR: &str = "LVPM_TEST_ONLY_LABVIEW";
@@ -160,6 +161,8 @@ pub struct CliWorld {
     pub github: steps::github::GitHubState,
     /// What a community-index scenario has set up.
     pub community: steps::community::CommunityState,
+    /// What a `.lvpkg` file-type scenario saved, installed and ran.
+    pub file_type: steps::file_type::FileTypeState,
 }
 
 impl CliWorld {
@@ -194,6 +197,7 @@ impl CliWorld {
             init: Default::default(),
             github: Default::default(),
             community: Default::default(),
+            file_type: Default::default(),
         }
     }
 
@@ -236,6 +240,8 @@ struct ScenarioCounts {
     pilot_source_not_run: usize,
     pilot_b_source_not_run: usize,
     ghcr_not_run: usize,
+    windows_not_run: usize,
+    msi_not_run: usize,
 }
 
 /// Whatever a scenario started on its venv is stopped, whether it passed or not.
@@ -249,6 +255,7 @@ fn after_scenario<'a>(
     Box::pin(async move {
         if let Some(world) = world {
             steps::venv::clean_up(world);
+            steps::file_type::clean_up(world);
         }
     })
 }
@@ -277,6 +284,10 @@ fn run_feature(
     let counted_pilot_b_source = pilot_b_source_not_run.clone();
     let ghcr_not_run = Arc::new(AtomicUsize::new(0));
     let counted_ghcr = ghcr_not_run.clone();
+    let windows_not_run = Arc::new(AtomicUsize::new(0));
+    let counted_windows = windows_not_run.clone();
+    let msi_not_run = Arc::new(AtomicUsize::new(0));
+    let counted_msi = msi_not_run.clone();
     let env = Env {
         test_labview: env_flag(TEST_LABVIEW_ENV_VAR),
         only_labview: env_flag(ONLY_LABVIEW_ENV_VAR),
@@ -285,16 +296,20 @@ fn run_feature(
         pilot_a: std::env::var_os(PILOT_A_ENV_VAR).is_some(),
         pilot_b: std::env::var_os(PILOT_B_ENV_VAR).is_some(),
         ghcr: env_flag(GHCR_ENV_VAR),
+        windows: cfg!(windows),
+        msi: env_flag(MSI_ENV_VAR),
     };
     let writer = futures::executor::block_on(
         CliWorld::cucumber()
             // `cargo test <filter>` and `cargo test -- --list` hand every test
             // binary libtest arguments, which cucumber's own CLI rejects.
             .with_default_cli()
-            // Recording shares files, and a LabVIEW is one process the machine
-            // has only so many of: those scenarios take turns.
+            // Recording shares files, a LabVIEW is one process the machine
+            // has only so many of, and the user has one registry: those
+            // scenarios take turns.
             .which_scenario(move |_, _, scenario| {
-                match mode.is_recording() || has_labview_tag(scenario) {
+                let windows = scenario.tags.iter().any(|tag| tag == WINDOWS_TAG);
+                match mode.is_recording() || has_labview_tag(scenario) || windows {
                     true => ScenarioType::Serial,
                     false => ScenarioType::Concurrent,
                 }
@@ -317,6 +332,8 @@ fn run_feature(
                     Selection::NeedsPilotSource => (&counted_pilot_source, false),
                     Selection::NeedsPilotBSource => (&counted_pilot_b_source, false),
                     Selection::NeedsGhcr => (&counted_ghcr, false),
+                    Selection::NeedsWindows => (&counted_windows, false),
+                    Selection::NeedsMsi => (&counted_msi, false),
                 };
                 counter.fetch_add(1, Ordering::SeqCst);
                 runs
@@ -340,6 +357,8 @@ fn run_feature(
         pilot_source_not_run: pilot_source_not_run.load(Ordering::SeqCst),
         pilot_b_source_not_run: pilot_b_source_not_run.load(Ordering::SeqCst),
         ghcr_not_run: ghcr_not_run.load(Ordering::SeqCst),
+        windows_not_run: windows_not_run.load(Ordering::SeqCst),
+        msi_not_run: msi_not_run.load(Ordering::SeqCst),
     };
     (counts, outcome)
 }
@@ -385,6 +404,7 @@ fn run_features() {
     let (mut labview_not_run, mut unsafe_not_run, mut pending_not_run) = (0, 0, 0);
     let (mut labview_ran, mut interactive_not_run, mut pilot_source_not_run) = (0, 0, 0);
     let (mut pilot_b_source_not_run, mut ghcr_not_run) = (0, 0);
+    let (mut windows_not_run, mut msi_not_run) = (0, 0);
     for feature in FEATURE_FILES {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(feature);
         let (counts, outcome) = run_feature(path, mode, global_busy.is_some());
@@ -396,6 +416,8 @@ fn run_features() {
         pilot_source_not_run += counts.pilot_source_not_run;
         pilot_b_source_not_run += counts.pilot_b_source_not_run;
         ghcr_not_run += counts.ghcr_not_run;
+        windows_not_run += counts.windows_not_run;
+        msi_not_run += counts.msi_not_run;
         if let Err(why) = outcome {
             failures.push(format!("{feature}: {why}"));
         }
@@ -440,6 +462,14 @@ fn run_features() {
     }
     if ghcr_not_run > 0 {
         println!("{ghcr_not_run} @{GHCR_TAG} scenarios not run (set {GHCR_ENV_VAR}=1)");
+    }
+    if windows_not_run > 0 {
+        println!("{windows_not_run} @{WINDOWS_TAG} scenarios not run: this is not Windows");
+    }
+    if msi_not_run > 0 {
+        println!(
+            "{msi_not_run} @{MSI_TAG} scenarios not run (set {MSI_ENV_VAR}=1; they need the WiX Toolset v3)"
+        );
     }
     if pending_not_run > 0 {
         println!(

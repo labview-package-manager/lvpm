@@ -20,8 +20,11 @@ is out, but never installs it
 verifies the zip's SHA-256 against the digest GitHub records for it (and
 against a `SHA256SUMS` file when a release ships one), extracts `lvpm.exe` and the VIs it ships beside it
 to `%LOCALAPPDATA%\lvpm\bin`, removes Windows' mark-of-the-web from the
-files and adds the folder to your user `PATH`. It runs nothing it downloaded
-except `lvpm --version` at the end. Read it first; it is short.
+files and adds the folder to your user `PATH`. It also registers the `.lvpkg`
+file type for you, so Explorer shows a package as a "LabVIEW package" with
+lvpm's icon; double-clicking one still asks which app to open it with. It runs
+nothing it downloaded except `lvpm --version` at the end. Read it first; it is
+short.
 
 ```powershell
 cd $env:TEMP
@@ -46,7 +49,8 @@ refuses to run scripts:
 Download `lvpm-x86_64-pc-windows-msvc.msi` from the
 [Releases](https://github.com/ThatsTheEnd/lvpm/releases) page and run it. It
 installs per-user to `%LOCALAPPDATA%\lvpm\bin`, adds that folder to your user
-`PATH`, and upgrades an earlier install in place.
+`PATH`, registers the `.lvpkg` file type as the install script does, and
+upgrades an earlier install in place. Uninstalling it removes the registration.
 
 Or download `lvpm-x86_64-pc-windows-msvc.zip`, right-click it, tick
 **Unblock**, extract, and put the folder on your `PATH`. Releases up to

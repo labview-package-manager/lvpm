@@ -1,0 +1,357 @@
+//! Steps of the `.lvpkg` file-type scenarios (#83): the MSI and install.ps1
+//! register `.lvpkg` under `HKCU\Software\Classes`.
+//!
+//! These write the user's real registry. The first step of a scenario exports
+//! the user's own `.lvpkg` and `lvpm.lvpkg` keys, and [`clean_up`] uninstalls
+//! what the scenario installed and puts those keys back, whether it passed or
+//! not. The registry is read and written with `reg.exe`, so no crate is needed.
+
+use crate::CliWorld;
+use cucumber::{given, then, when};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::OnceLock;
+
+const EXT_KEY: &str = r"HKCU\Software\Classes\.lvpkg";
+const TYPE_KEY: &str = r"HKCU\Software\Classes\lvpm.lvpkg";
+const ICON_KEY: &str = r"HKCU\Software\Classes\lvpm.lvpkg\DefaultIcon";
+/// Where the MSI keeps its components' key paths: present while an lvpm MSI
+/// is installed for this user.
+const MSI_KEY: &str = r"HKCU\Software\lvpm";
+const ICON: &str = "docs/assets/lvpkg.ico";
+const VIS: [&str; 2] = [
+    "crates/lvpm-core/src/lv-src/relink-package.vi",
+    "crates/lvpm-core/src/lv-src/build-app.vi",
+];
+
+#[derive(Debug, Default)]
+pub struct FileTypeState {
+    /// The scenario's scratch folder: the zip, the install, the logs and the
+    /// exported keys.
+    scratch: Option<tempfile::TempDir>,
+    /// The user's own keys, each with the file it was exported to, if it existed.
+    saved: Vec<(&'static str, Option<PathBuf>)>,
+    /// The MSI this scenario installed and has not uninstalled.
+    installed_msi: Option<PathBuf>,
+    /// Where lvpm.exe was installed.
+    install_dir: Option<PathBuf>,
+    /// What install.ps1 printed.
+    output: String,
+    /// What dist packs beside the executable.
+    include: Vec<String>,
+}
+
+fn root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn checked(what: &str, output: Output) -> Output {
+    assert!(
+        output.status.success(),
+        "{what} failed ({}):\n{}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
+}
+
+fn reg(args: &[&str]) -> Output {
+    Command::new("reg")
+        .args(args)
+        .output()
+        .expect("run reg.exe")
+}
+
+fn key_exists(key: &str) -> bool {
+    reg(&["query", key]).status.success()
+}
+
+/// A key's default value, if it has one.
+fn default_value(key: &str) -> Option<String> {
+    let output = reg(&["query", key, "/ve"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    output.status.success().then_some(())?;
+    // `    (Default)    REG_SZ    lvpm.lvpkg`; the label is localised.
+    stdout
+        .lines()
+        .find_map(|line| line.split_once("REG_SZ"))
+        .map(|(_, value)| value.trim().to_string())
+}
+
+/// The scratch folder, made on the first call of a scenario, which first
+/// exports the user's own keys there.
+fn scratch(world: &mut CliWorld) -> PathBuf {
+    let state = &mut world.file_type;
+    if state.scratch.is_none() {
+        let dir = tempfile::tempdir().expect("make a scratch folder");
+        for (n, key) in [EXT_KEY, TYPE_KEY].into_iter().enumerate() {
+            let file = key_exists(key).then(|| {
+                let file = dir.path().join(format!("saved-{n}.reg"));
+                checked(
+                    &format!("reg export {key}"),
+                    reg(&["export", key, &file.to_string_lossy(), "/y"]),
+                );
+                file
+            });
+            state.saved.push((key, file));
+        }
+        state.scratch = Some(dir);
+    }
+    state.scratch.as_ref().unwrap().path().to_path_buf()
+}
+
+/// Uninstall what the scenario installed and put the user's keys back.
+pub fn clean_up(world: &mut CliWorld) {
+    let state = std::mem::take(&mut world.file_type);
+    let Some(scratch) = &state.scratch else {
+        return;
+    };
+    if let Some(msi) = &state.installed_msi {
+        msiexec(&["/x"], msi, &scratch.path().join("cleanup.log"));
+    }
+    for (key, file) in &state.saved {
+        let _ = reg(&["delete", key, "/f"]);
+        if let Some(file) = file {
+            checked(
+                &format!("reg import {}", file.display()),
+                reg(&["import", &file.to_string_lossy()]),
+            );
+        }
+    }
+}
+
+// ---- the MSI ----
+
+/// wix/main.wxs built the way cargo-wix builds it, once per test run.
+fn msi() -> &'static Path {
+    static MSI: OnceLock<PathBuf> = OnceLock::new();
+    MSI.get_or_init(|| {
+        let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lvpm-83-msi");
+        std::fs::create_dir_all(&out).expect("make the MSI folder");
+        // release.yml generates THIRD-PARTY-LICENSES.txt; light finds this
+        // stand-in through -b when the checkout has none.
+        std::fs::write(out.join("THIRD-PARTY-LICENSES.txt"), "stand-in\n").unwrap();
+        let wix_bin = std::env::var_os("WIX")
+            .map(|wix| PathBuf::from(wix).join("bin"))
+            .unwrap_or_default();
+        let bin_dir = Path::new(env!("CARGO_BIN_EXE_lvpm")).parent().unwrap();
+        let obj = out.join("main.wixobj");
+        let msi = out.join("lvpm.msi");
+        let tool = |name: &str| {
+            let mut command = Command::new(wix_bin.join(name));
+            command.current_dir(root()).arg("-nologo");
+            command
+        };
+        checked(
+            "candle (the WiX Toolset v3; set WIX to its folder)",
+            tool("candle.exe")
+                .args(["-arch", "x64", "-dVersion=0.0.1"])
+                .arg(format!("-dCargoTargetBinDir={}", bin_dir.display()))
+                .arg("-out")
+                .arg(&obj)
+                .arg(root().join("wix/main.wxs"))
+                .output()
+                .expect("run candle.exe from the WiX Toolset v3"),
+        );
+        checked(
+            "light",
+            tool("light.exe")
+                .args(["-ext", "WixUIExtension", "-b"])
+                .arg(&out)
+                .arg("-out")
+                .arg(&msi)
+                .arg(&obj)
+                .output()
+                .expect("run light.exe"),
+        );
+        msi
+    })
+}
+
+fn msiexec(action: &[&str], msi: &Path, log: &Path) {
+    let status = Command::new("msiexec")
+        .args(action)
+        .arg(msi)
+        .args(["/qn", "/norestart", "/l*v"])
+        .arg(log)
+        .status()
+        .expect("run msiexec");
+    assert!(
+        status.success(),
+        "msiexec {action:?} failed ({status}); see {}",
+        log.display()
+    );
+}
+
+#[given(regex = r"^lvpm (?:is|was) installed from the MSI$")]
+async fn installed_from_the_msi(world: &mut CliWorld) {
+    let scratch = scratch(world);
+    assert!(
+        !key_exists(MSI_KEY),
+        "an lvpm MSI is installed for this user ({MSI_KEY}); this scenario's MSI \
+         would upgrade it away. Uninstall it, or run the @msi scenarios elsewhere."
+    );
+    let msi = msi();
+    let app = scratch.join("app");
+    // Into the scratch folder, and without the PATH feature: the user's own
+    // install and PATH stay as they are.
+    msiexec(
+        &[
+            "/i",
+            "ADDLOCAL=Binaries",
+            &format!("APPLICATIONFOLDER={}", app.display()),
+        ],
+        msi,
+        &scratch.join("install.log"),
+    );
+    world.file_type.installed_msi = Some(msi.to_path_buf());
+    world.file_type.install_dir = Some(app.join("bin"));
+}
+
+#[when("it is uninstalled")]
+async fn uninstalled(world: &mut CliWorld) {
+    let scratch = scratch(world);
+    let msi = world
+        .file_type
+        .installed_msi
+        .take()
+        .expect("an installed MSI");
+    msiexec(&["/x"], &msi, &scratch.join("uninstall.log"));
+}
+
+// ---- install.ps1 ----
+
+/// `install.ps1 <args>` with `<zip>`, `<hash>` and `<dir>` filled in: a zip
+/// laid out as the release's, its SHA-256, and a scratch install folder.
+pub fn run_install_ps1(world: &mut CliWorld, args: &str) {
+    let scratch = scratch(world);
+    let payload = scratch.join("payload");
+    std::fs::create_dir_all(&payload).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_lvpm"), payload.join("lvpm.exe")).unwrap();
+    for file in VIS.iter().chain([&ICON]) {
+        let name = Path::new(file).file_name().unwrap();
+        std::fs::copy(root().join(file), payload.join(name)).unwrap();
+    }
+    let zip = scratch.join("lvpm-x86_64-pc-windows-msvc.zip");
+    checked(
+        "Compress-Archive",
+        Command::new("powershell")
+            .args(["-NoProfile", "-Command"])
+            .arg(format!(
+                "Compress-Archive -Path '{}\\*' -DestinationPath '{}'",
+                payload.display(),
+                zip.display()
+            ))
+            .output()
+            .expect("run powershell"),
+    );
+    let hash: String = Sha256::digest(std::fs::read(&zip).unwrap())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let dir = scratch.join("install");
+    let (zip, dir_text) = (zip.display().to_string(), dir.display().to_string());
+    let args = args.split_whitespace().map(|word| match word {
+        "<zip>" => zip.as_str(),
+        "<hash>" => hash.as_str(),
+        "<dir>" => dir_text.as_str(),
+        other => other,
+    });
+    let output = checked(
+        "install.ps1",
+        Command::new("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(root().join("scripts/install.ps1"))
+            .args(args)
+            .output()
+            .expect("run powershell"),
+    );
+    world.file_type.output = String::from_utf8_lossy(&output.stdout).into_owned();
+    world.file_type.install_dir = Some(dir);
+}
+
+#[then("Explorer is told the associations changed")]
+async fn explorer_is_told(world: &mut CliWorld) {
+    // install.ps1 prints this once SHChangeNotify has returned.
+    assert!(
+        world.file_type.output.contains("told Explorer"),
+        "install.ps1 did not say it told Explorer:\n{}",
+        world.file_type.output
+    );
+}
+
+// ---- the registration ----
+
+#[then(r"HKCU\Software\Classes\.lvpkg names the lvpm.lvpkg type")]
+async fn ext_names_the_type(_world: &mut CliWorld) {
+    assert_eq!(default_value(EXT_KEY).as_deref(), Some("lvpm.lvpkg"));
+}
+
+#[then(expr = "that type is called {string}")]
+async fn type_is_called(_world: &mut CliWorld, name: String) {
+    assert_eq!(default_value(TYPE_KEY), Some(name));
+}
+
+#[then(regex = r"^its DefaultIcon is (?:lvpkg\.ico beside lvpm\.exe|<dir>\\lvpkg\.ico)$")]
+async fn default_icon_is_beside_lvpm(world: &mut CliWorld) {
+    let dir = world.file_type.install_dir.clone().expect("an install");
+    assert!(
+        dir.join("lvpm.exe").is_file(),
+        "no lvpm.exe in {}",
+        dir.display()
+    );
+    let icon = default_value(ICON_KEY).expect("a DefaultIcon");
+    // The same file, however the path is spelt (8.3 names in %TEMP%).
+    let canonical = |path: &Path| {
+        std::fs::canonicalize(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    assert_eq!(
+        canonical(Path::new(&icon)),
+        canonical(&dir.join("lvpkg.ico"))
+    );
+}
+
+#[then(r"HKCU\Software\Classes has neither .lvpkg nor lvpm.lvpkg")]
+async fn neither_key(_world: &mut CliWorld) {
+    for key in [EXT_KEY, TYPE_KEY] {
+        assert!(!key_exists(key), "{key} is still there");
+    }
+}
+
+// ---- the release zip ----
+
+#[when("the release is packaged")]
+async fn release_is_packaged(world: &mut CliWorld) {
+    // dist packs each `include` entry into the archive's root, beside the
+    // executable; dist-workspace.toml says what it packs.
+    let dist: toml::Table = std::fs::read_to_string(root().join("dist-workspace.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    world.file_type.include = dist["dist"]["include"]
+        .as_array()
+        .expect("dist.include")
+        .iter()
+        .map(|entry| entry.as_str().unwrap().to_string())
+        .collect();
+}
+
+#[then("the Windows zip has lvpkg.ico beside lvpm.exe")]
+async fn zip_has_the_icon(world: &mut CliWorld) {
+    let include = &world.file_type.include;
+    assert!(
+        include.iter().any(|entry| entry == ICON),
+        "dist-workspace.toml's include lacks {ICON}: {include:?}"
+    );
+    // An ICO with a 16 px and a 256 px (stored as 0) image.
+    let ico = std::fs::read(root().join(ICON)).unwrap();
+    assert_eq!(ico[..4], [0, 0, 1, 0], "{ICON} is not an icon");
+    let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
+    let widths: Vec<u8> = (0..count).map(|i| ico[6 + 16 * i]).collect();
+    assert!(
+        widths.contains(&16) && widths.contains(&0),
+        "{ICON} sizes: {widths:?}"
+    );
+}
