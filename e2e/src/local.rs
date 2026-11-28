@@ -367,7 +367,7 @@ fn venv_launch() -> Check {
     let v: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&json).map_err(fail)?).map_err(fail)?;
     let port = v["port"].as_u64().ok_or("no port in venv.json")? as u16;
-    let _ = lvpm(&venv(), &["launch"]);
+    let launched = lvpm(&venv(), &["launch"]);
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     for _ in 0..60 {
         if TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok() {
@@ -375,7 +375,11 @@ fn venv_launch() -> Check {
         }
         std::thread::sleep(Duration::from_secs(2));
     }
-    Err(format!("nothing listening on port {port} two minutes after `lvpm launch`").into())
+    Err(format!(
+        "nothing listening on port {port} two minutes after `lvpm launch`, which said:\n{}",
+        text(&launched)
+    )
+    .into())
 }
 
 fn overlay_runs() -> Check {
