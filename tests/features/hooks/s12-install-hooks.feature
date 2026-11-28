@@ -87,8 +87,9 @@ Feature: install hooks run only for allowed packages
   # fake installation cannot stand in: lvpm refuses to install into a real
   # one from any other scenario, and detects only real ones. It never starts a
   # hook, so it needs no VI Server, but it installs the fixture and restores
-  # the installation as the other global scenarios do.
-  @labview @global-labview
+  # the installation as the other global scenarios do. @windows-only: its
+  # guard (support/global.rs) knows Windows paths only.
+  @labview @global-labview @windows-only
   Scenario: lvpm install of a hooked package exits 0 and warns on stderr
     Given no project
     And a LabVIEW 2026 installation

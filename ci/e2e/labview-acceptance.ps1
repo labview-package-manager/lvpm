@@ -62,6 +62,9 @@ while (-not (Test-NetConnection 127.0.0.1 -Port $port -InformationLevel Quiet -W
 $binary = Get-Item "$src\target\acceptance.exe" -ErrorAction SilentlyContinue
 if (-not $binary) { Fail "no acceptance test binary at $src\target\acceptance.exe" }
 $env:LVPM_TEST_LABVIEW = '1'; $env:LVPM_TEST_ONLY_LABVIEW = '1'; $env:LVPM_TEST_LABVIEW_HEADLESS = '1'
+# The container is thrown away afterwards: the @disposable-labview scenarios
+# may change its LabVIEW installation and reach the public indexes.
+$env:LVPM_TEST_DISPOSABLE_LABVIEW = '1'
 $ErrorActionPreference = 'Continue'
 $log = (& $binary.FullName 2>&1 | ForEach-Object { "$_" } | Out-String)
 $status = $LASTEXITCODE
@@ -85,6 +88,7 @@ if ($status -ne 0) { Fail "the @labview scenarios failed (exit $status)" $log }
 # (with the reason), so "none not run" plus "some run" is the full check; no
 # hand-kept total to bump when a slice adds scenarios.
 if ($log -match '@labview scenarios not run') { Fail 'some @labview scenarios were not run' $log }
+if ($log -match '@disposable-labview scenarios not run') { Fail 'some @disposable-labview scenarios were not run' $log }
 if ($log -notmatch '(?m)^([1-9]\d*) @labview scenarios run') { Fail 'no @labview scenarios ran' $log }
 $ran = $Matches[1]
 if ($log -notmatch '@unsafe scenarios never run') { Fail 'expected the @unsafe scenarios to be reported as never run' $log }

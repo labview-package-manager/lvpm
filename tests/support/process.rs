@@ -25,6 +25,8 @@ pub const PORT_CLOSE_DEADLINE: Duration = Duration::from_secs(15);
 /// The only programs the sweep may stop: the LabVIEW a scenario launched on
 /// its venv, and any `lvpm` still running for it.
 const SWEEPABLE_PROGRAMS: &[&str] = &["LabVIEW.exe", "lvpm.exe"];
+/// The same two as `/proc/<pid>/comm` names them on Linux.
+const LINUX_SWEEPABLE_PROGRAMS: &[&str] = &["labview", "lvpm"];
 /// A directory this deep below the temp directory is a scenario's own venv
 /// (`<sandbox>/work/.lv-venv`), never a directory someone else owns.
 const MIN_DEPTH_BELOW_TEMP: usize = 3;
@@ -230,9 +232,9 @@ pub fn check_sweepable(root: &Path, temp_dir: &Path) -> Result<(), String> {
     }
 }
 
-/// Stop the `LabVIEW.exe` and `lvpm.exe` processes whose command line names a
-/// path inside `venv_dir`, and say how many there were. A no-op where
-/// PowerShell is not available.
+/// Stop the LabVIEW and lvpm processes whose command line names a path inside
+/// `venv_dir`, and say how many there were: through PowerShell on Windows,
+/// through `/proc` on Linux.
 ///
 /// # Panics
 /// When `venv_dir` is not a scenario's own venv (see `check_sweepable`): a
@@ -240,6 +242,9 @@ pub fn check_sweepable(root: &Path, temp_dir: &Path) -> Result<(), String> {
 pub fn stop_processes_in(venv_dir: &Path) -> usize {
     if let Err(why) = check_sweepable(venv_dir, &std::env::temp_dir()) {
         panic!("refusing to stop processes: {why}");
+    }
+    if cfg!(target_os = "linux") {
+        return sweep_proc(venv_dir);
     }
     if !cfg!(windows) {
         return 0;
@@ -273,6 +278,40 @@ fn sweep_script() -> String {
          }}; \
          Write-Output $n"
     )
+}
+
+/// Linux's twin of `sweep_script`: the same programs by their Linux names,
+/// the same path boundary, read from `/proc`. Finds nothing where there is none.
+fn sweep_proc(venv_dir: &Path) -> usize {
+    let dir = venv_dir.to_string_lossy();
+    let mut stopped = 0;
+    for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
+            continue;
+        };
+        let read = |file: &str| std::fs::read(entry.path().join(file)).unwrap_or_default();
+        let comm = String::from_utf8_lossy(&read("comm")).trim().to_string();
+        let command_line = String::from_utf8_lossy(&read("cmdline")).replace('\0', " ");
+        if LINUX_SWEEPABLE_PROGRAMS.contains(&comm.as_str()) && names_dir(&command_line, &dir) {
+            let mut kill = Command::new("kill");
+            kill.args(["-9", &pid.to_string()]);
+            if kill.status().is_ok_and(|status| status.success()) {
+                stopped += 1;
+            }
+        }
+    }
+    stopped
+}
+
+/// Whether `command_line` names `dir` followed by a path separator, a quote,
+/// whitespace or the end (not by more name).
+fn names_dir(command_line: &str, dir: &str) -> bool {
+    command_line.match_indices(dir).any(|(at, _)| {
+        command_line[at + dir.len()..]
+            .chars()
+            .next()
+            .is_none_or(|c| matches!(c, '/' | '\\' | '"') || c.is_whitespace())
+    })
 }
 
 #[cfg(test)]
@@ -538,6 +577,50 @@ mod tests {
             named_in_sibling.0.try_wait().unwrap().is_none(),
             "a name sharing only a prefix was stopped"
         );
+    }
+
+    #[test]
+    fn a_command_line_names_a_dir_only_at_a_path_boundary() {
+        let dir = "/tmp/s/work/.lv-venv";
+        for named in [
+            "labview -pref /tmp/s/work/.lv-venv/labview.ini",
+            "labview -pref \"/tmp/s/work/.lv-venv\"",
+            "lvpm launch /tmp/s/work/.lv-venv",
+        ] {
+            assert!(names_dir(named, dir), "{named}");
+        }
+        assert!(!names_dir(
+            "labview -pref /tmp/s/work/.lv-venv-other/labview.ini",
+            dir
+        ));
+    }
+
+    /// A copy of `sleep` named `labview` in the venv, and one named `other`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_linux_sweep_stops_an_allowed_program_in_the_venv_and_nothing_else() {
+        let scratch = tempfile::Builder::new()
+            .prefix("lvpm-sweep-")
+            .tempdir()
+            .unwrap();
+        let venv = scratch.path().join("work").join(".lv-venv");
+        std::fs::create_dir_all(&venv).unwrap();
+        let spawn = |program: &str| {
+            let copy = venv.join(program);
+            std::fs::copy("/bin/sleep", &copy).unwrap();
+            Command::new(copy).arg("60").spawn().unwrap()
+        };
+        let (mut labview, mut other) = (spawn("labview"), spawn("other"));
+
+        assert_eq!(stop_processes_in(&venv), 1);
+
+        assert!(labview.wait().is_ok_and(|status| !status.success()));
+        assert!(
+            other.try_wait().unwrap().is_none(),
+            "a program not on the list was stopped"
+        );
+        other.kill().ok();
+        other.wait().ok();
     }
 
     #[test]

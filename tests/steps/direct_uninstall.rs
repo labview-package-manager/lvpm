@@ -21,7 +21,39 @@ const STAND_IN_EXE: &str = "labview";
 
 /// Write `<name>-1.0.vip` into the local package folder: one file group,
 /// `fixture.txt`, placed under `target_dir`.
-fn write_package(world: &CliWorld, name: &str, requires: &str, target_dir: &str) {
+pub(super) fn write_package(world: &CliWorld, name: &str, requires: &str, target_dir: &str) {
+    write_vip(world, name, requires, target_dir, &[(PAYLOAD, b"fixture")]);
+}
+
+/// Write `<name>-1.0.vip` into the local package folder: one file group,
+/// `files`, placed under `target_dir`.
+pub(super) fn write_vip(
+    world: &CliWorld,
+    name: &str,
+    requires: &str,
+    target_dir: &str,
+    files: &[(&str, &[u8])],
+) {
+    let list: String = (files.iter().enumerate())
+        .map(|(i, (file, _))| format!("File {i}=\"{file}\"\n"))
+        .collect();
+    let spec = format!(
+        "[Dependencies]\nRequires=\"{requires}\"\n\
+         [File Group 0]\nTarget Dir=\"{target_dir}\"\nNum Files={}\n{list}",
+        files.len()
+    );
+    let members: Vec<(String, &[u8])> = (files.iter())
+        .map(|(file, bytes)| (format!("File Group 0/{file}"), *bytes))
+        .collect();
+    let members: Vec<(&str, &[u8])> = (members.iter())
+        .map(|(path, bytes)| (path.as_str(), *bytes))
+        .collect();
+    write_vip_spec(world, name, &spec, &members);
+}
+
+/// Write `<name>-1.0.vip` into the local package folder: `spec` after its
+/// `[Package]` section, and `members` at their paths in the archive.
+pub(super) fn write_vip_spec(world: &CliWorld, name: &str, spec: &str, members: &[(&str, &[u8])]) {
     let path = world
         .sandbox
         .root()
@@ -30,15 +62,11 @@ fn write_package(world: &CliWorld, name: &str, requires: &str, target_dir: &str)
     let mut zip = zip::ZipWriter::new(std::fs::File::create(path).expect("create the package"));
     let options = zip::write::SimpleFileOptions::default();
     zip.start_file("spec", options).expect("start the spec");
-    write!(
-        zip,
-        "[Package]\nName=\"{name}\"\nVersion=\"1.0\"\n[Dependencies]\nRequires=\"{requires}\"\n\
-         [File Group 0]\nTarget Dir=\"{target_dir}\"\nNum Files=1\nFile 0=\"{PAYLOAD}\"\n"
-    )
-    .expect("write the spec");
-    zip.start_file(format!("File Group 0/{PAYLOAD}"), options)
-        .expect("start the payload");
-    zip.write_all(b"fixture").expect("write the payload");
+    write!(zip, "[Package]\nName=\"{name}\"\nVersion=\"1.0\"\n{spec}").expect("write the spec");
+    for (member, bytes) in members {
+        zip.start_file(*member, options).expect("start a member");
+        zip.write_all(bytes).expect("write a member");
+    }
     zip.finish().expect("finish the package");
 }
 
@@ -56,16 +84,16 @@ fn read_record(world: &CliWorld, name: &str) -> serde_json::Value {
     serde_json::from_slice(&text).expect("an install record is JSON")
 }
 
-fn run_ok(world: &mut CliWorld, command_line: &str) {
+pub(super) fn run_ok(world: &mut CliWorld, command_line: &str) {
     world.run(command_line, None);
     let out = world.last_output.as_ref().expect("a command was run");
     assert_eq!(out.exit_code, 0, "{out:?}");
 }
 
-/// An empty LabVIEW 2099 folder (its executable present, so nothing starts),
-/// a project for it reading only the local packages, and its venv.
-#[given("a venv on a stand-in LabVIEW, for a project that reads only the local packages")]
-async fn venv_on_a_stand_in(world: &mut CliWorld) {
+/// An empty LabVIEW 2099 folder (its executable present, so nothing starts)
+/// that lvpm takes for the only installation.
+#[given("a stand-in LabVIEW 2099")]
+pub(super) async fn stand_in_labview(world: &mut CliWorld) {
     let labview = world.sandbox.root().join(STAND_IN_DIR);
     std::fs::create_dir_all(labview.join("vi.lib")).expect("create the stand-in");
     std::fs::write(labview.join(STAND_IN_EXE), b"").expect("write the stand-in executable");
@@ -76,6 +104,12 @@ async fn venv_on_a_stand_in(world: &mut CliWorld) {
     .expect("write the stand-in ini");
     let fake = format!("99.0,64,{}", labview.display());
     world.sandbox.set_child_env("LVPM_FAKE_LABVIEW", &fake);
+}
+
+/// The stand-in, a project for it reading only the local packages, and its venv.
+#[given("a venv on a stand-in LabVIEW, for a project that reads only the local packages")]
+async fn venv_on_a_stand_in(world: &mut CliWorld) {
+    stand_in_labview(world).await;
     world.sandbox.use_local_project(Some("2099"));
     run_ok(world, "lvpm venv create");
 }
