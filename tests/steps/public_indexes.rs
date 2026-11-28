@@ -54,19 +54,20 @@ async fn snapshot(world: &mut CliWorld) {
     world.labview_tree = Some(tree(&world.sandbox.labview_dir()));
 }
 
-/// How many changes a failed tree check prints; the rest are counted.
-const CHANGES_SHOWN: usize = 20;
+/// How many changes or missing files a failed check lists; the rest are
+/// counted.
+const LISTED_MAX: usize = 20;
 
 #[then("the LabVIEW tree is as in the snapshot: no file added, gone or changed")]
 async fn tree_unchanged(world: &mut CliWorld) {
     let root = world.sandbox.labview_dir();
     let before = world.labview_tree.as_ref().expect("a snapshot was taken");
     let changes = snapshot::diff(&root, before, &tree(&root));
-    let mut report: String = (changes.iter().take(CHANGES_SHOWN))
+    let mut report: String = (changes.iter().take(LISTED_MAX))
         .map(|c| format!("  {}\n", c.describe()))
         .collect();
-    if changes.len() > CHANGES_SHOWN {
-        report += &format!("  ... and {} more\n", changes.len() - CHANGES_SHOWN);
+    if changes.len() > LISTED_MAX {
+        report += &format!("  ... and {} more\n", changes.len() - LISTED_MAX);
     }
     assert!(changes.is_empty(), "{} changes:\n{report}", changes.len());
 }
@@ -120,6 +121,6 @@ async fn records_on_disk(_world: &mut CliWorld) {
         "{} of {} recorded file(s) not on disk:\n{}",
         missing.len(),
         files.len(),
-        missing[..missing.len().min(CHANGES_SHOWN)].join("\n")
+        missing[..missing.len().min(LISTED_MAX)].join("\n")
     );
 }

@@ -881,3 +881,15 @@ async fn refused_as_json(world: &mut CliWorld, vi: String) {
     assert_eq!(findings.len(), 1, "{result}");
     assert_eq!(findings[0]["vi"], json!(vi), "{result}");
 }
+
+/// Run `command_line` and fail the scenario unless it exits 0.
+pub(super) fn run_ok(world: &mut CliWorld, command_line: &str) {
+    world.run(command_line, None);
+    let out = world.last_output.as_ref().expect("a command was run");
+    assert_eq!(out.exit_code, 0, "{out:?}");
+}
+
+#[given(regex = r#"^"(lvpm [^"]+)" has succeeded$"#)]
+async fn has_succeeded(world: &mut CliWorld, command_line: String) {
+    run_ok(world, &command_line);
+}

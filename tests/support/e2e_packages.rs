@@ -3,8 +3,8 @@
 //! backslashed Target Dir, install hooks), and the VIs they ship.
 //!
 //! The specs repeat e2e/src/fixtures.rs on purpose: `lvpm-e2e` is a binary
-//! crate (upstream's), so these tests cannot import it, and the
-//! `// scenario:` markers on its checks tie the two copies together.
+//! crate (upstream's), so these tests cannot import it. The test below fails
+//! when a spec line here is no longer in e2e's copy.
 
 use super::sandbox::{LOCAL_PACKAGES_DIR, Sandbox};
 use std::io::Write;
@@ -64,4 +64,27 @@ pub fn write_caller(sandbox: &Sandbox) {
     let dir = sandbox.work_dir().join("caller");
     std::fs::create_dir_all(&dir).expect("create the caller folder");
     std::fs::write(dir.join("caller.vi"), CALLER_VI).expect("write the caller");
+}
+
+#[cfg(test)]
+mod tests {
+    /// The spec lines of the global install scenario's packages, which repeat
+    /// e2e's `write_packages`.
+    #[test]
+    fn the_global_specs_are_still_the_ones_e2e_writes() {
+        let e2e = include_str!("../../e2e/src/fixtures.rs");
+        let ours = include_str!("../steps/global_install.rs");
+        let spec_lines: Vec<&str> = (ours.lines())
+            .filter(|l| {
+                ["Target Dir=", "PreInstall=", "PostInstall=", "File "]
+                    .iter()
+                    .any(|k| l.starts_with(k))
+            })
+            .collect();
+        assert!(spec_lines.len() >= 8, "found only {spec_lines:?}");
+        let gone: Vec<&&str> = (spec_lines.iter())
+            .filter(|l| !e2e.lines().any(|e| e.trim() == l.trim()))
+            .collect();
+        assert!(gone.is_empty(), "not in e2e/src/fixtures.rs: {gone:?}");
+    }
 }

@@ -314,6 +314,21 @@ fn names_dir(command_line: &str, dir: &str) -> bool {
     })
 }
 
+/// Try `ok` every `pause` until it holds or `deadline` has passed, and say
+/// whether it held: the wait for a port, a VI or a process to go.
+pub fn poll_until(deadline: Duration, pause: Duration, mut ok: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + deadline;
+    loop {
+        if ok() {
+            return true;
+        }
+        if Instant::now() + pause >= end {
+            return false;
+        }
+        std::thread::sleep(pause);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,6 +340,23 @@ mod tests {
 
     fn inside_temp(parts: &[&str]) -> PathBuf {
         parts.iter().fold(temp(), |path, part| path.join(part))
+    }
+
+    #[test]
+    fn polling_stops_at_the_first_success_or_at_the_deadline() {
+        let mut tries = 0;
+        assert!(poll_until(Duration::from_secs(5), Duration::ZERO, || {
+            tries += 1;
+            tries == 3
+        }));
+        assert_eq!(tries, 3);
+        let started = Instant::now();
+        let pause = Duration::from_millis(10);
+        assert!(!poll_until(Duration::from_millis(100), pause, || false));
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "overran the deadline"
+        );
     }
 
     #[test]

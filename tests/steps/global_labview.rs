@@ -12,7 +12,7 @@ use std::time::Duration;
 
 const PORT_QUIET_DEADLINE: Duration = Duration::from_secs(120);
 /// How long a LabVIEW gets to exit, as e2e's `wait_for_labview_to_exit(30)`.
-const EXIT_DEADLINE_SECS: u64 = 30;
+const EXIT_DEADLINE: Duration = Duration::from_secs(30);
 /// How long LabVIEWCLI gets to ask LabVIEW to close.
 const CLOSE_DEADLINE: Duration = Duration::from_secs(120);
 
@@ -31,13 +31,7 @@ fn labview_running() -> bool {
 }
 
 fn wait_for_labview_to_exit() -> bool {
-    for _ in 0..EXIT_DEADLINE_SECS {
-        if !labview_running() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_secs(1));
-    }
-    !labview_running()
+    process::poll_until(EXIT_DEADLINE, Duration::from_secs(1), || !labview_running())
 }
 
 /// The global LabVIEW's VI Server port: `LabVIEW.ini` beside the exe on

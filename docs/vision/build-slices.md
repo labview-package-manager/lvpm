@@ -57,6 +57,8 @@ as `">=2025"`, and `lvpm build` reports no event (its op returns
   - Scenarios that change or stop the LabVIEW installation they run on are
     tagged `@disposable-labview` and run only with
     `LVPM_TEST_DISPOSABLE_LABVIEW=1`, in a CI container thrown away afterwards.
+    They are the one exception to the loopback rule below: the public index
+    scenario reaches the real public indexes.
   - Scenarios for a Windows-only path are tagged `@windows-only` and are
     skipped on Linux.
   - Network behaviour (GitHub, OCI registries) is tested against a loopback

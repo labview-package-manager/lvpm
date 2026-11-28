@@ -7,6 +7,7 @@ use crate::steps::venv::venv_for_labview;
 use crate::support::e2e_packages::{
     CALL_VI, CALLER_VI, RELINK_PACKAGES_VI, write_caller, write_vip,
 };
+use crate::support::process;
 use crate::support::venv::read_port;
 use cucumber::{given, then};
 use std::net::{SocketAddr, TcpStream};
@@ -72,6 +73,8 @@ async fn ini_mounts_packages(world: &mut CliWorld) {
 const PORT_DEADLINE: Duration = Duration::from_secs(120);
 /// The pause between tries, as e2e's probes.
 const RETRY_PAUSE: Duration = Duration::from_secs(2);
+/// How long one try to connect to the port may take.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Read after the command: lvpm moves the venv to the next port when the last
 /// LabVIEW's is still in TIME_WAIT, and says so in venv.json.
@@ -79,14 +82,11 @@ const RETRY_PAUSE: Duration = Duration::from_secs(2);
 async fn port_answers(world: &mut CliWorld) {
     let port = read_port(&world.sandbox.work_dir()).expect("a port in venv.json");
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let deadline = std::time::Instant::now() + PORT_DEADLINE;
-    while std::time::Instant::now() < deadline {
-        if TcpStream::connect_timeout(&addr, RETRY_PAUSE).is_ok() {
-            return;
-        }
-        std::thread::sleep(RETRY_PAUSE);
-    }
-    panic!(
+    let answered = process::poll_until(PORT_DEADLINE, RETRY_PAUSE, || {
+        TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).is_ok()
+    });
+    assert!(
+        answered,
         "nothing listening on port {port} two minutes on: {:?}",
         world.last_output
     );
@@ -100,27 +100,26 @@ async fn no_dot_lvpm(world: &mut CliWorld) {
 
 /// How long the venv's LabVIEW gets to open a VI, as the step says.
 const VI_PROBE_DEADLINE: Duration = Duration::from_secs(60);
+/// How long one probe may wait for each reply: a cold first load of the VI
+/// takes seconds.
+const VI_PROBE_TRY_TIMEOUT: &str = "10";
 
 /// A listening port is not yet a LabVIEW that opens VIs: e2e's overlay check
-/// probes one of LabVIEW's own VIs first, 2 s apart. Here each try gets 5 s
-/// and all of them a minute, as the step says.
+/// probes one of LabVIEW's own VIs first, 2 s apart. Here all the tries get a
+/// minute, as the step says.
 #[given("the venv's LabVIEW opens LabVIEW's General Error Handler.vi within a minute")]
 async fn venv_labview_opens_vis(world: &mut CliWorld) {
     let probe = ["vi.lib", "Utility", "error.llb", "General Error Handler.vi"]
         .iter()
         .fold(world.sandbox.labview_dir(), |dir, part| dir.join(part));
     let probe = probe.to_string_lossy();
-    let deadline = std::time::Instant::now() + VI_PROBE_DEADLINE;
     let mut last = None;
-    while std::time::Instant::now() < deadline {
-        let out = world
-            .sandbox
-            .run_lvpm(&["vi-probe", &probe, "--timeout", "5"], None);
-        if out.exit_code == 0 {
-            return;
-        }
+    let opened = process::poll_until(VI_PROBE_DEADLINE, RETRY_PAUSE, || {
+        let args = ["vi-probe", &probe, "--timeout", VI_PROBE_TRY_TIMEOUT];
+        let out = world.sandbox.run_lvpm(&args, None);
+        let ok = out.exit_code == 0;
         last = Some(out);
-        std::thread::sleep(RETRY_PAUSE);
-    }
-    panic!("the venv's LabVIEW never opened {probe}: {last:?}");
+        ok
+    });
+    assert!(opened, "the venv's LabVIEW never opened {probe}: {last:?}");
 }

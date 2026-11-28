@@ -4,6 +4,7 @@
 //! backslashed Target Dir), and the venv's install records.
 
 use crate::CliWorld;
+use crate::steps::check::run_ok;
 use crate::support::e2e_packages::write_vip;
 use crate::support::project::MANIFEST_FILE;
 use cucumber::{given, then};
@@ -42,12 +43,6 @@ fn read_record(world: &CliWorld, name: &str) -> serde_json::Value {
     let path = record(world, name);
     let text = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     serde_json::from_slice(&text).expect("an install record is JSON")
-}
-
-pub(super) fn run_ok(world: &mut CliWorld, command_line: &str) {
-    world.run(command_line, None);
-    let out = world.last_output.as_ref().expect("a command was run");
-    assert_eq!(out.exit_code, 0, "{out:?}");
 }
 
 /// An empty LabVIEW 2099 folder (its executable present, so nothing starts)
@@ -104,11 +99,6 @@ async fn manifest_declares(world: &mut CliWorld, name: String, table: String) {
     entries.insert(name, "*".into());
     std::fs::write(&path, toml::to_string(&manifest).expect("render lvpm.toml"))
         .expect("write lvpm.toml");
-}
-
-#[given(regex = r#"^"(lvpm [^"]+)" has succeeded$"#)]
-async fn has_succeeded(world: &mut CliWorld, command_line: String) {
-    run_ok(world, &command_line);
 }
 
 #[given(regex = r#"^the install record of "([^"]+)" has no dependency list$"#)]

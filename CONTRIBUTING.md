@@ -60,8 +60,9 @@ are `#[ignore]`d with the number of the issue that brings it. This is not
 `LVPM_TEST_LABVIEW=1`, which turns on the `@labview` scenarios on a machine
 with a real LabVIEW. `@disposable-labview` scenarios also need
 `LVPM_TEST_DISPOSABLE_LABVIEW=1`, set only in a container thrown away
-afterwards, and `@windows-only` ones are skipped on Linux. What needs a running LabVIEW (relink, hooks, the overlay
-loading) is covered by the suite in `ci/e2e/`, which CI runs on every pull
+afterwards, and take no golden recordings: the e2e jobs' recording rerun
+skips them. `@windows-only` ones are skipped on Linux. What needs a running
+LabVIEW (relink, hooks, the overlay loading) is covered by the suite in `ci/e2e/`, which CI runs on every pull
 request that changes code (a docs-only pull request skips it).
 
 ## Contribution workflow
@@ -122,8 +123,9 @@ Only PRs that followed the agentic dev-team workflow (`/specs`, then
 - cucumber BDD scenarios for the changed behavior, as `.feature` files under
   `tests/features/<slug>/`, registered in `FEATURE_FILES` in
   `tests/acceptance.rs` so `cargo test` runs them. Registering is also what
-  puts their `@labview` scenarios into the e2e jobs on Windows and Linux: the job takes the
-  count from the harness, so it keeps no total of its own to update.
+  puts their `@labview` scenarios into the e2e jobs on Windows and Linux: the
+  jobs take the count from the harness, so they keep no total of their own to
+  update.
 
 A PR without them is closed without review. CI does not check this rule;
 maintainers apply it when they review.
