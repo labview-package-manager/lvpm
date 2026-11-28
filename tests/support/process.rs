@@ -628,9 +628,10 @@ mod tests {
         ));
     }
 
-    /// `sleep` linked as `labview` in the venv, and as `other`. A link, not a
-    /// copy: exec'ing a file just written can fail with ETXTBSY while another
-    /// test thread forks.
+    /// `sh` linked as `labview` in the venv, and as `other`, each waiting on
+    /// its stdin. A link, not a copy: exec'ing a file just written can fail
+    /// with ETXTBSY while another test thread forks. Not `sleep`: Ubuntu 26.04's
+    /// coreutils is one binary that picks its tool by name, and exits at once.
     #[cfg(target_os = "linux")]
     #[test]
     fn the_linux_sweep_stops_an_allowed_program_in_the_venv_and_nothing_else() {
@@ -642,8 +643,11 @@ mod tests {
         std::fs::create_dir_all(&venv).unwrap();
         let spawn = |program: &str| {
             let link = venv.join(program);
-            std::os::unix::fs::symlink("/bin/sleep", &link).unwrap();
-            Command::new(link).arg("60").spawn().unwrap()
+            std::os::unix::fs::symlink("/bin/sh", &link).unwrap();
+            (Command::new(link).args(["-c", "read line"]))
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
         };
         let (mut labview, mut other) = (spawn("labview"), spawn("other"));
 
