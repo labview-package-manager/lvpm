@@ -61,7 +61,7 @@ are `#[ignore]`d with the number of the issue that brings it. This is not
 with a real LabVIEW. `@disposable-labview` scenarios also need
 `LVPM_TEST_DISPOSABLE_LABVIEW=1`, set only in a container thrown away
 afterwards, and take no golden recordings: the e2e jobs' recording rerun
-skips them. `@windows-only` ones are skipped on Linux. What needs a running
+skips them. What needs a running
 LabVIEW (relink, hooks, the overlay loading) is covered by the suite in `ci/e2e/`, which CI runs on every pull
 request that changes code (a docs-only pull request skips it).
 
@@ -208,7 +208,7 @@ list, uninstall) inside NI's LabVIEW images:
 | Image | OS | LabVIEW | Also runs |
 | --- | --- | --- | --- |
 | `nationalinstruments/labview:2025q3patch1-linux` | Linux | 2025 | |
-| `nationalinstruments/labview:2026q3-linux` | Linux | 2026 | the `@labview` acceptance scenarios, except `@windows-only` |
+| `nationalinstruments/labview:2026q3-linux` | Linux | 2026 | the `@labview` acceptance scenarios |
 | `nationalinstruments/labview:2026q3-windows` | Windows | 2026 | the `@labview` acceptance scenarios |
 
 A PR that changes only `docs/` and top-level Markdown runs `cargo test`

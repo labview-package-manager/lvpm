@@ -562,17 +562,22 @@ impl Sandbox {
             std::env::var(DISPOSABLE_LABVIEW_ENV_VAR).is_ok_and(|v| v == "1"),
             "a disposable LabVIEW needs {DISPOSABLE_LABVIEW_ENV_VAR}=1"
         );
-        // On Linux lvpm and the LabVIEW it starts read VI Server's settings
-        // from $HOME, which a child has as the sandbox's home.
-        if !cfg!(windows) {
-            let real = PathBuf::from(std::env::var_os("HOME").expect("HOME is set"))
-                .join(labview_conf_below_home());
-            let copy = self.global_labview_conf();
-            std::fs::create_dir_all(copy.parent().unwrap()).expect("create the conf folder");
-            std::fs::copy(&real, &copy)
-                .unwrap_or_else(|e| panic!("copy {} into the sandbox: {e}", real.display()));
-        }
+        self.copy_labview_conf_into_home();
         self.learned().disposable_labview = true;
+    }
+
+    /// On Linux lvpm and the LabVIEW it starts read VI Server's settings from
+    /// $HOME, which a child has as the sandbox's home: the real one is copied
+    /// there. Nothing on Windows, where they are beside the exe.
+    fn copy_labview_conf_into_home(&self) {
+        if cfg!(windows) {
+            return;
+        }
+        let real = real_labview_conf();
+        let copy = self.global_labview_conf();
+        std::fs::create_dir_all(copy.parent().unwrap()).expect("create the conf folder");
+        std::fs::copy(&real, &copy)
+            .unwrap_or_else(|e| panic!("copy {} into the sandbox: {e}", real.display()));
     }
 
     /// Whether `use_disposable_labview` was called for this scenario.
@@ -833,14 +838,16 @@ impl Sandbox {
             existing.is_empty(),
             "refusing to touch the LabVIEW installation: {existing:?} already exist"
         );
-        let ini = std::fs::read_to_string(labview.dir.join("LabVIEW.ini")).unwrap_or_else(|e| {
-            panic!("reading the LabVIEW.ini of {}: {e}", labview.dir.display())
-        });
+        let prefs = real_labview_prefs(&labview.dir);
+        let ini = std::fs::read_to_string(&prefs)
+            .unwrap_or_else(|e| panic!("reading {}: {e}", prefs.display()));
         let port = global::vi_server_port(&ini);
         assert!(
             global::vi_server_enabled(&ini),
-            "LabVIEW {LABVIEW_YEAR} has VI Server switched off in its LabVIEW.ini"
+            "LabVIEW {LABVIEW_YEAR} has VI Server switched off in {}",
+            prefs.display()
         );
+        self.copy_labview_conf_into_home();
         // A run that holds the claim found nothing on the port, so it starts
         // its own LabVIEW, and ends it when the run is over. A headless run
         // claims nothing: its CI script started the LabVIEW.
@@ -943,6 +950,20 @@ impl Drop for Sandbox {
             process::stop_processes_in(&self.venv_dir());
         }
     }
+}
+
+/// The preferences the global LabVIEW reads: `LabVIEW.ini` beside the exe on
+/// Windows, the test process's own `labview.conf` on Linux.
+fn real_labview_prefs(labview_dir: &Path) -> PathBuf {
+    match cfg!(windows) {
+        true => labview_dir.join("LabVIEW.ini"),
+        false => real_labview_conf(),
+    }
+}
+
+/// The test process's own `labview.conf`, on Linux.
+fn real_labview_conf() -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").expect("HOME is set")).join(labview_conf_below_home())
 }
 
 /// Where LabVIEW on Linux keeps its preferences, below the user's home.

@@ -33,9 +33,6 @@ pub const PILOT_B_ENV_VAR: &str = "LVPM_TEST_PILOT_B";
 /// credential store. It runs only when `LVPM_TEST_GHCR=1`.
 pub const GHCR_TAG: &str = "ghcr";
 pub const GHCR_ENV_VAR: &str = "LVPM_TEST_GHCR";
-/// A scenario whose harness support exists on Windows only (the global
-/// LabVIEW's guard in `support/global.rs`). Elsewhere it is counted, not run.
-pub const WINDOWS_ONLY_TAG: &str = "windows-only";
 /// A `@labview` scenario that changes the LabVIEW installation beyond the
 /// guarded fixture (global installs, `uninstall --all`, a provider file): it
 /// runs only where `LVPM_TEST_DISPOSABLE_LABVIEW=1` says the machine is
@@ -64,8 +61,6 @@ pub enum Selection {
     NeedsPilotBSource,
     /// A `@ghcr` scenario without `LVPM_TEST_GHCR=1`.
     NeedsGhcr,
-    /// A `@windows-only` scenario anywhere else.
-    NeedsWindows,
     /// A `@disposable-labview` scenario without `LVPM_TEST_DISPOSABLE_LABVIEW=1`.
     NeedsDisposable,
 }
@@ -87,8 +82,6 @@ pub struct Env {
     pub pilot_b: bool,
     /// `LVPM_TEST_GHCR=1`.
     pub ghcr: bool,
-    /// This run is on Windows.
-    pub windows: bool,
     /// `LVPM_TEST_DISPOSABLE_LABVIEW=1`.
     pub disposable_labview: bool,
 }
@@ -98,7 +91,6 @@ pub fn select(tags: &[String], env: &Env) -> Selection {
     match () {
         _ if has(UNSAFE_TAG) => Selection::Unsafe,
         _ if tags.iter().any(|tag| tag.starts_with(PENDING_TAG_PREFIX)) => Selection::Pending,
-        _ if has(WINDOWS_ONLY_TAG) && !env.windows => Selection::NeedsWindows,
         _ if has(DISPOSABLE_TAG) && !env.disposable_labview => Selection::NeedsDisposable,
         _ if has(LABVIEW_TAG) && !env.test_labview => Selection::NeedsLabview,
         _ if has(PILOT_SOURCE_TAG) && !env.pilot_a => Selection::NeedsPilotSource,
@@ -224,21 +216,6 @@ mod tests {
             select(&tags(&["pilot-source"]), &env),
             Selection::NeedsPilotSource
         );
-    }
-
-    #[test]
-    fn a_windows_only_scenario_runs_on_windows_alone() {
-        let labview = Env {
-            test_labview: true,
-            ..Env::default()
-        };
-        let scenario = tags(&["labview", "windows-only"]);
-        assert_eq!(select(&scenario, &labview), Selection::NeedsWindows);
-        let windows = Env {
-            windows: true,
-            ..labview
-        };
-        assert_eq!(select(&scenario, &windows), Selection::Run);
     }
 
     #[test]

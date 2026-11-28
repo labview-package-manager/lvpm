@@ -6,7 +6,7 @@
 //!
 //! What it may touch is exactly: `vi.lib/_lvpm_test_fixture` below the
 //! installation, lvpm's own manifest and hook copies for the fixture under
-//! `%ProgramData%/lvpm`, and the marker file the fixture's hook writes into
+//! `%ProgramData%/lvpm` (`/var/lib/lvpm` on Linux), and the marker file the fixture's hook writes into
 //! LabVIEW's temp directory. Everything here names those paths and nothing
 //! wider, and refuses to run when any of them already exists.
 
@@ -27,7 +27,10 @@ const MARKER_FILE: &str = "lvpm-test-hook-marker.txt";
 const STORE_DIR: &str = "lvpm";
 pub const INSTALLED_DIR: &str = "installed";
 const HOOKS_DIR: &str = "hooks";
+#[cfg(windows)]
 const LABVIEW_EXE: &str = "LabVIEW.exe";
+#[cfg(not(windows))]
+const LABVIEW_EXE: &str = "labview";
 /// What `lvpm` assumes when `LabVIEW.ini` does not name a VI Server port.
 const DEFAULT_VI_SERVER_PORT: u16 = 3363;
 
@@ -37,10 +40,14 @@ pub fn marker_path() -> PathBuf {
     std::env::temp_dir().join(MARKER_FILE)
 }
 
+/// Where lvpm keeps machine-wide state: `%ProgramData%`, `/var/lib` on Linux.
 pub fn program_data() -> PathBuf {
-    std::env::var_os("ProgramData")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
+    match cfg!(windows) {
+        true => std::env::var_os("ProgramData")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData")),
+        false => PathBuf::from("/var/lib"),
+    }
 }
 
 /// The only folder the fixture installs into.
@@ -58,10 +65,7 @@ pub fn store_dir(program_data: &Path) -> PathBuf {
 /// lvpm's store for installations on this machine: `%ProgramData%/lvpm`,
 /// `/var/lib/lvpm` on Linux.
 pub fn store() -> PathBuf {
-    match cfg!(windows) {
-        true => store_dir(&program_data()),
-        false => PathBuf::from("/var/lib/lvpm"),
-    }
+    store_dir(&program_data())
 }
 
 /// Every `<store>/<target>/<subdir>/<file>` for the fixture, one per target.
@@ -176,6 +180,7 @@ pub fn claim_path() -> PathBuf {
 /// names its run by both, so a reused id is not mistaken for that run.
 pub type StartOf<'a> = &'a dyn Fn(u32) -> Option<String>;
 
+#[cfg(windows)]
 pub fn process_start(pid: u32) -> Option<String> {
     let script = format!("(Get-Process -Id {pid} -ErrorAction SilentlyContinue).StartTime.Ticks");
     let out = Command::new("powershell")
@@ -183,6 +188,15 @@ pub fn process_start(pid: u32) -> Option<String> {
         .output()
         .ok()?;
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// The start time in `/proc/<pid>/stat`: field 22, the 20th after the
+/// command name, which is in parentheses and may hold spaces.
+#[cfg(not(windows))]
+pub fn process_start(pid: u32) -> Option<String> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, after_name) = stat.rsplit_once(')')?;
+    after_name.split_whitespace().nth(19).map(str::to_string)
 }
 
 /// Take the claim at `path` for `me` (id, start time), or say which live run
@@ -274,7 +288,7 @@ impl GlobalRun {
         let Some(labview) = targets.iter().find(|t| t.year() == year) else {
             return free();
         };
-        let ini = std::fs::read_to_string(labview.path.join("LabVIEW.ini")).unwrap_or_default();
+        let ini = std::fs::read_to_string(labview.ini()).unwrap_or_default();
         let me = std::process::id();
         let Some(my_start) = process_start(me) else {
             return GlobalRun {
@@ -354,6 +368,19 @@ mod tests {
             std::env::temp_dir().join(format!("lvpm-claim-test-{tag}-{}.lock", std::process::id()));
         std::fs::remove_file(&path).ok();
         path
+    }
+
+    #[test]
+    #[cfg(not(windows))]
+    fn this_runs_start_time_is_read_and_stays_the_same() {
+        let me = std::process::id();
+        let start = process_start(me);
+        assert!(
+            start.as_deref().is_some_and(|s| s.parse::<u64>().is_ok()),
+            "{start:?}"
+        );
+        assert_eq!(process_start(me), start);
+        assert_eq!(process_start(u32::MAX), None);
     }
 
     #[test]
@@ -448,7 +475,7 @@ mod tests {
                 root: tempfile::tempdir().unwrap(),
             };
             std::fs::create_dir_all(machine.labview()).unwrap();
-            std::fs::write(machine.labview().join("LabVIEW.exe"), b"exe").unwrap();
+            std::fs::write(machine.labview().join(LABVIEW_EXE), b"exe").unwrap();
             machine
         }
 

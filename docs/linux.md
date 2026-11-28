@@ -121,8 +121,7 @@ root.
   build ([build.yml](../.github/workflows/build.yml), `windows-2022` /
   `ubuntu-22.04`) and packaging; the smoke flow from `ci/e2e/` in NI's Linux
   and Windows images; the `@labview` acceptance scenarios in both 2026q3
-  images (`ci/e2e/labview-acceptance.ps1` and `.sh`; `@windows-only` ones
-  skip on Linux); `lvpm-e2e run` (job `upstream-e2e`: the `local` and `public` suites)
+  images (`ci/e2e/labview-acceptance.ps1` and `.sh`); `lvpm-e2e run` (job `upstream-e2e`: the `local` and `public` suites)
   in `nationalinstruments/labview:2026q3-linux` on `ubuntu-latest` and
   `2026q3-windows` on `windows-2022`; lint. Both executables come from
   build.yml; on Linux its Ubuntu 22.04 glibc is the image's.

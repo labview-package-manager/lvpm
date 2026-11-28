@@ -30,7 +30,7 @@
 - In NI's 2025 LabVIEW Linux image CI runs only the smoke flow
   ([Continuous integration](https://github.com/ThatsTheEnd/lvpm/blob/main/CONTRIBUTING.md#continuous-integration));
   the `@labview` acceptance scenarios run in the 2026 Windows and Linux
-  images, `@windows-only` ones on Windows only. Linux does not yet honour a package's `Exclusive_OS` ([Linux](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/linux.md)).
+  images. Linux does not yet honour a package's `Exclusive_OS` ([Linux](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/linux.md)).
 - `lvpm build` packages one library's members as a `.lvpkg`, lvpm's own
   format: no build hooks, no probes or templates from outside the library.
   VIPM cannot read it, so don't hand it to VIPM users

@@ -97,8 +97,7 @@ fi
 [ $status = 0 ] || fail "the @labview scenarios failed (exit $status)" "$log"
 # The harness counts every @labview scenario in FEATURE_FILES as run or not run
 # (with the reason), so "none not run" plus "some run" is the full check; no
-# hand-kept total to bump when a slice adds scenarios. @windows-only ones are
-# counted apart: the PR that tagged them names each one.
+# hand-kept total to bump when a slice adds scenarios.
 grep -q '@labview scenarios not run' <<<"$log" && fail 'some @labview scenarios were not run' "$log"
 grep -q '@disposable-labview scenarios not run' <<<"$log" && fail 'some @disposable-labview scenarios were not run' "$log"
 ran=$(grep -oE '^[1-9][0-9]* @labview scenarios run' <<<"$log" | cut -d' ' -f1)
