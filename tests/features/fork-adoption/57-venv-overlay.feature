@@ -52,6 +52,6 @@ Feature: A venv overlays LabVIEW with its own packages (#57)
     And "lvpm install lvpm_linux_test --relink --no-project" has succeeded
     And "lvpm launch" has succeeded
     And the venv's LabVIEW opens LabVIEW's General Error Handler.vi within a minute
-    When I run "lvpm vi-run caller/caller.vi --timeout 60"
+    When I run "lvpm vi-run <WORK>/caller/caller.vi --timeout 60"
     Then the exit code is 0
     And the command's output does not match "error 1003"

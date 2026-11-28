@@ -221,7 +221,17 @@ impl CliWorld {
             Some(PROGRAM),
             "a recorded command starts with `{PROGRAM}`: {command_line}"
         );
-        let args: Vec<&str> = words.collect();
+        // `<WORK>/a/b` is the sandbox's work folder joined with a and b,
+        // absolute: lvpm hands a VI path to LabVIEW as given (as e2e's do).
+        let args: Vec<String> = (words.map(|word| match word.strip_prefix("<WORK>/") {
+            Some(rest) => (rest.split('/'))
+                .fold(self.sandbox.work_dir(), |dir, part| dir.join(part))
+                .to_string_lossy()
+                .into_owned(),
+            None => word.to_string(),
+        }))
+        .collect();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
         // The registry's log is of this command alone.
         self.clear_registry_log();
         let output = self.sandbox.run_lvpm(&args, input);

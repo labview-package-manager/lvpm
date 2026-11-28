@@ -38,7 +38,7 @@ Feature: A project's packages go into the LabVIEW installation itself (#57)
     When I run "lvpm relink --all"
     Then the exit code is 0
     And the unrelated provider VI is unchanged
-    When I run "lvpm vi-save caller/caller.vi --labview-version 2026"
+    When I run "lvpm vi-save <WORK>/caller/caller.vi --labview-version 2026"
     Then the exit code is 0
     When I run "lvpm uninstall --all"
     Then the exit code is 0
@@ -46,6 +46,6 @@ Feature: A project's packages go into the LabVIEW installation itself (#57)
     And the home's Documents holds no "lvpm_linux_test"
     When I take the unrelated provider VI away again
     Given a fresh LabVIEW 2026 started with "lvpm start --global --labview-version 2026"
-    When I run "lvpm vi-run caller/caller.vi --global --labview-version 2026 --timeout 60"
+    When I run "lvpm vi-run <WORK>/caller/caller.vi --global --labview-version 2026 --timeout 60"
     Then the command's output matches "error 1003"
     When I close LabVIEW 2026
