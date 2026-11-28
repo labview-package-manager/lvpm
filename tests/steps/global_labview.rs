@@ -16,17 +16,28 @@ const EXIT_DEADLINE: Duration = Duration::from_secs(30);
 /// How long LabVIEWCLI gets to ask LabVIEW to close.
 const CLOSE_DEADLINE: Duration = Duration::from_secs(120);
 
+/// Fails rather than answers "not running" when the check itself cannot run:
+/// a wrong "gone" would pass every step that waits for LabVIEW to exit.
 fn labview_running() -> bool {
     match cfg!(windows) {
         // tasklist exits 0 when nothing matches, and says so on stdout.
-        true => Command::new("tasklist")
-            .args(["/FI", "IMAGENAME eq LabVIEW.exe", "/NH"])
-            .output()
-            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("LabVIEW.exe")),
-        false => Command::new("pgrep")
-            .args(["-x", "labview"])
-            .output()
-            .is_ok_and(|o| o.status.success()),
+        true => {
+            let out = Command::new("tasklist")
+                .args(["/FI", "IMAGENAME eq LabVIEW.exe", "/NH"])
+                .output()
+                .expect("run tasklist");
+            assert!(out.status.success(), "tasklist: {out:?}");
+            String::from_utf8_lossy(&out.stdout).contains("LabVIEW.exe")
+        }
+        // pgrep exits 0 on a match, 1 on none, and above 1 on an error.
+        false => {
+            let out = (Command::new("pgrep").args(["-x", "labview"]).output()).expect("run pgrep");
+            match out.status.code() {
+                Some(0) => true,
+                Some(1) => false,
+                _ => panic!("pgrep: {out:?}"),
+            }
+        }
     }
 }
 
@@ -57,7 +68,9 @@ pub(super) fn stop_labview(world: &CliWorld) {
         true => ("taskkill", &["/F", "/IM", "LabVIEW.exe"]),
         false => ("pkill", &["-x", "labview"]),
     };
-    Command::new(program).args(args).output().ok();
+    // Its exit code is ignored: both exit non-zero when nothing was running.
+    // The wait below is what checks that LabVIEW is gone.
+    (Command::new(program).args(args).output()).unwrap_or_else(|e| panic!("{program}: {e}"));
     assert!(
         wait_for_labview_to_exit(),
         "LabVIEW still running after {program}"

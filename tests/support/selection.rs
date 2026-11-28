@@ -65,7 +65,7 @@ pub enum Selection {
     /// A `@ghcr` scenario without `LVPM_TEST_GHCR=1`.
     NeedsGhcr,
     /// A `@windows-only` scenario anywhere else.
-    WindowsOnly,
+    NeedsWindows,
     /// A `@disposable-labview` scenario without `LVPM_TEST_DISPOSABLE_LABVIEW=1`.
     NeedsDisposable,
 }
@@ -98,7 +98,7 @@ pub fn select(tags: &[String], env: &Env) -> Selection {
     match () {
         _ if has(UNSAFE_TAG) => Selection::Unsafe,
         _ if tags.iter().any(|tag| tag.starts_with(PENDING_TAG_PREFIX)) => Selection::Pending,
-        _ if has(WINDOWS_ONLY_TAG) && !env.windows => Selection::WindowsOnly,
+        _ if has(WINDOWS_ONLY_TAG) && !env.windows => Selection::NeedsWindows,
         _ if has(DISPOSABLE_TAG) && !env.disposable_labview => Selection::NeedsDisposable,
         _ if has(LABVIEW_TAG) && !env.test_labview => Selection::NeedsLabview,
         _ if has(PILOT_SOURCE_TAG) && !env.pilot_a => Selection::NeedsPilotSource,
@@ -233,7 +233,7 @@ mod tests {
             ..Env::default()
         };
         let scenario = tags(&["labview", "windows-only"]);
-        assert_eq!(select(&scenario, &labview), Selection::WindowsOnly);
+        assert_eq!(select(&scenario, &labview), Selection::NeedsWindows);
         let windows = Env {
             windows: true,
             ..labview

@@ -89,7 +89,8 @@ jobs:
     name: e2e (${{ matrix.os }} ${{ matrix.year }})
     needs: [build]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    # Above the steps' own caps summed, so a slow step fails on its own cap.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:

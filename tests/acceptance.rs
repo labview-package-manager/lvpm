@@ -7,6 +7,9 @@
 //! real LabVIEW and run only with `LVPM_TEST_LABVIEW=1`; `LVPM_TEST_ONLY_LABVIEW=1`
 //! runs nothing else, as CI's LabVIEW container does. `@ghcr` scenarios need
 //! the test repo on ghcr.io and a login, and run only with `LVPM_TEST_GHCR=1`.
+//! `@disposable-labview` scenarios change or stop the LabVIEW installation, and
+//! run only with `LVPM_TEST_DISPOSABLE_LABVIEW=1`, which only CI's throwaway
+//! containers set. `@windows-only` scenarios are skipped on Linux.
 //! A failed step fails the run, and so does a skipped one: every step has a
 //! definition.
 
@@ -337,7 +340,7 @@ fn run_feature(
                     Selection::NeedsPilotSource => (&counted_pilot_source, false),
                     Selection::NeedsPilotBSource => (&counted_pilot_b_source, false),
                     Selection::NeedsGhcr => (&counted_ghcr, false),
-                    Selection::WindowsOnly => (&counted_windows_only, false),
+                    Selection::NeedsWindows => (&counted_windows_only, false),
                     Selection::NeedsDisposable => (&counted_disposable, false),
                 };
                 counter.fetch_add(1, Ordering::SeqCst);

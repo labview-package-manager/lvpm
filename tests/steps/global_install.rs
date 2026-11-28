@@ -9,14 +9,20 @@ use crate::support::e2e_packages::{
     CALL_VI, CALLER_VI, RELINK_PACKAGES_VI, write_caller, write_vip_spec,
 };
 use crate::support::global;
-use crate::support::sandbox::HOME_DIR;
+use crate::support::sandbox::{HOME_DIR, LABVIEW_YEAR};
 use cucumber::{given, then, when};
 use std::path::PathBuf;
 
 /// A provider VI no package owns: every install and relink must leave it be.
 const SENTINEL: &str = "resource/Framework/Providers/lvpm-e2e-unrelated.vi";
 
+/// A path in the LabVIEW installation. Only a disposable one: these steps
+/// write and delete there.
 fn in_labview(world: &CliWorld, relative: &str) -> PathBuf {
+    assert!(
+        world.sandbox.is_disposable_labview(),
+        "writing into the LabVIEW installation needs a disposable LabVIEW"
+    );
     relative
         .split('/')
         .fold(world.sandbox.labview_dir(), |dir, part| dir.join(part))
@@ -141,8 +147,8 @@ async fn documents_hold(world: &mut CliWorld, holds: String, relative: String) {
 #[then(regex = r#"^lvpm's store has an install record of "([^"]+)" for LabVIEW 2026$"#)]
 async fn store_record(_world: &mut CliWorld, name: String) {
     let path = global::store()
-        .join("LabVIEW-2026-64bit")
-        .join("installed")
+        .join(format!("LabVIEW-{LABVIEW_YEAR}-64bit"))
+        .join(global::INSTALLED_DIR)
         .join(format!("{name}.json"));
     assert!(path.is_file(), "{}", path.display());
 }

@@ -25,7 +25,7 @@ pub const FIXTURE_NAME: &str = "lvpm_test_fixture";
 /// The file the fixture's PostInstall hook writes: the `Package Name` it was given.
 const MARKER_FILE: &str = "lvpm-test-hook-marker.txt";
 const STORE_DIR: &str = "lvpm";
-const INSTALLED_DIR: &str = "installed";
+pub const INSTALLED_DIR: &str = "installed";
 const HOOKS_DIR: &str = "hooks";
 const LABVIEW_EXE: &str = "LabVIEW.exe";
 /// What `lvpm` assumes when `LabVIEW.ini` does not name a VI Server port.
