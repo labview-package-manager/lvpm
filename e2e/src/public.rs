@@ -4,9 +4,9 @@
 //! Whether the packages' VIs are broken is not asked: a bad VI in a package,
 //! or in LabVIEW's own templates, says nothing about lvpm (LUnit ships one on
 //! purpose), and a mass compile would write into the tree the uninstall check
-//! compares. What is asked is whether lvpm put every file in place, ran every
-//! hook, prepared with linkfix or relink on separate installs, and took it
-//! all out again.
+//! compares. What is asked is whether lvpm put every file in place, skipped
+//! the hooks headless without --hooks, prepared with linkfix or relink on
+//! separate installs, and took it all out again.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -136,8 +136,12 @@ fn list_complete() -> Check {
 /// In `lvpm list`, G-Image's row records its PostInstall as skipped. The
 /// local suite shows that --hooks runs hooks headless.
 fn hooks_skipped() -> Check {
+    // A --packages list without G-Image has no PostInstall to show skipped.
+    if !asked()?.iter().any(|p| p.eq_ignore_ascii_case(G_IMAGE)) {
+        return Ok(());
+    }
     let list = stdout(&ok(&global(), &["list"])?);
-    let skipped = regex(r"hooks skipped: [^)]*PostInstall");
+    let skipped = regex(r"hooks skipped: [^)]*\bPostInstall\b");
     ensure(
         list.lines().any(|row| {
             row.split_whitespace()
@@ -145,12 +149,7 @@ fn hooks_skipped() -> Check {
                 .is_some_and(|n| n.eq_ignore_ascii_case(G_IMAGE))
                 && skipped.is_match(row)
         }),
-        || {
-            format!(
-                "G-Image's PostInstall is not recorded as skipped:
-{list}"
-            )
-        },
+        || format!("G-Image's PostInstall is not recorded as skipped:\n{list}"),
     )
 }
 
