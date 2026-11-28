@@ -3,7 +3,10 @@ Feature: A venv overlays LabVIEW with its own packages (#57)
   Upstream's e2e suite (e2e/src/local.rs) checks these in a venv inside NI's
   LabVIEW image. The vipm.toml scenario runs on an empty stand-in
   installation, so on every cargo test. The @labview ones start a headless
-  LabVIEW on the sandbox's venv and never touch the installation.
+  LabVIEW on the sandbox's venv and never touch the installation. They name
+  the package (install lvpm_linux_test --no-project) where e2e's venv_install
+  installs a project's declared one: the relink and the ini they check are
+  the same.
 
   Scenario: a venv bound to vipm.toml keeps what vipm.toml declares
     Given a stand-in LabVIEW 2099

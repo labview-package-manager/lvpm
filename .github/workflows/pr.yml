@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   # Whether the PR changes only docs/ and top-level Markdown. A docs-only PR
-  # skips build, e2e and lint, and ci-ok still reports. test still
+  # skips build, e2e, upstream-e2e and lint, and ci-ok still reports. test still
   # runs: the suite reads README.md and docs/.
   changes:
     name: changes

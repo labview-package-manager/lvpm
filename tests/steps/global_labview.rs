@@ -23,15 +23,22 @@ fn labview_running() -> bool {
         // tasklist exits 0 when nothing matches, and says so on stdout.
         true => {
             let out = Command::new("tasklist")
-                .args(["/FI", "IMAGENAME eq LabVIEW.exe", "/NH"])
+                .args([
+                    "/FI",
+                    &format!("IMAGENAME eq {}", global::LABVIEW_EXE),
+                    "/NH",
+                ])
                 .output()
                 .expect("run tasklist");
             assert!(out.status.success(), "tasklist: {out:?}");
-            String::from_utf8_lossy(&out.stdout).contains("LabVIEW.exe")
+            String::from_utf8_lossy(&out.stdout).contains(global::LABVIEW_EXE)
         }
         // pgrep exits 0 on a match, 1 on none, and above 1 on an error.
         false => {
-            let out = (Command::new("pgrep").args(["-x", "labview"]).output()).expect("run pgrep");
+            let out = (Command::new("pgrep")
+                .args(["-x", global::LABVIEW_EXE])
+                .output())
+            .expect("run pgrep");
             match out.status.code() {
                 Some(0) => true,
                 Some(1) => false,
@@ -65,8 +72,8 @@ pub(super) fn stop_labview(world: &CliWorld) {
         "stopping every LabVIEW needs a disposable LabVIEW"
     );
     let (program, args): (&str, &[&str]) = match cfg!(windows) {
-        true => ("taskkill", &["/F", "/IM", "LabVIEW.exe"]),
-        false => ("pkill", &["-x", "labview"]),
+        true => ("taskkill", &["/F", "/IM", global::LABVIEW_EXE]),
+        false => ("pkill", &["-x", global::LABVIEW_EXE]),
     };
     // Its exit code is ignored: both exit non-zero when nothing was running.
     // The wait below is what checks that LabVIEW is gone.
@@ -99,10 +106,7 @@ async fn close_labview(world: &mut CliWorld) {
         "closing the global LabVIEW needs a disposable LabVIEW"
     );
     if labview_running() {
-        let exe = world.sandbox.labview_dir().join(match cfg!(windows) {
-            true => "LabVIEW.exe",
-            false => "labview",
-        });
+        let exe = world.sandbox.labview_dir().join(global::LABVIEW_EXE);
         // The operation first and -Headless last: in between, the flag takes
         // the next argument with it, and the CLI prints its usage and exits 0.
         // A CLI that cannot start fails the step: else every close would be a

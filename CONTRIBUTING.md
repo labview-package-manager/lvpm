@@ -203,7 +203,8 @@ Every PR runs [pr-title.yml](.github/workflows/pr-title.yml) and
 [pr.yml](.github/workflows/pr.yml): `cargo
 test` on Windows and Linux, the release build, the CI lint
 checks, and the CLI smoke flow (targets, search, `lock --check`, install,
-list, uninstall) inside NI's LabVIEW images:
+list, uninstall) inside NI's LabVIEW images, and on Linux a check that
+install.sh installs the build from a release-shaped tarball:
 
 | Image | OS | LabVIEW | Also runs |
 | --- | --- | --- | --- |

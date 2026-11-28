@@ -188,7 +188,7 @@ async fn relink_vi_walks(world: &mut CliWorld, file: String, folder: String) {
         "vi-run",
         &vi,
         "--labview-version",
-        "2026",
+        LABVIEW_YEAR,
         "--set",
         &set,
         "--get",

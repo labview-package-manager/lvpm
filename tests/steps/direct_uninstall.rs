@@ -6,6 +6,7 @@
 use crate::CliWorld;
 use crate::steps::run::run_ok;
 use crate::support::e2e_packages::write_vip;
+use crate::support::global::LABVIEW_EXE;
 use crate::support::project::MANIFEST_FILE;
 use cucumber::{given, then};
 use std::path::PathBuf;
@@ -14,10 +15,6 @@ use std::path::PathBuf;
 const PAYLOAD: &str = "fixture.txt";
 /// The stand-in installation, below the sandbox root.
 const STAND_IN_DIR: &str = "stand-in-labview";
-#[cfg(windows)]
-const STAND_IN_EXE: &str = "LabVIEW.exe";
-#[cfg(not(windows))]
-const STAND_IN_EXE: &str = "labview";
 
 /// Write `<name>-1.0.vip` into the local package folder: one file group,
 /// `fixture.txt`, placed under `target_dir`.
@@ -51,7 +48,7 @@ fn read_record(world: &CliWorld, name: &str) -> serde_json::Value {
 pub(super) async fn stand_in_labview(world: &mut CliWorld) {
     let labview = world.sandbox.root().join(STAND_IN_DIR);
     std::fs::create_dir_all(labview.join("vi.lib")).expect("create the stand-in");
-    std::fs::write(labview.join(STAND_IN_EXE), b"").expect("write the stand-in executable");
+    std::fs::write(labview.join(LABVIEW_EXE), b"").expect("write the stand-in executable");
     std::fs::write(
         labview.join("LabVIEW.ini"),
         "[LabVIEW]\r\nserver.tcp.port=3363\r\n",

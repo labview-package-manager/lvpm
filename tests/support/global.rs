@@ -27,10 +27,11 @@ const MARKER_FILE: &str = "lvpm-test-hook-marker.txt";
 const STORE_DIR: &str = "lvpm";
 pub const INSTALLED_DIR: &str = "installed";
 const HOOKS_DIR: &str = "hooks";
+/// LabVIEW's executable, and the name its process runs under.
 #[cfg(windows)]
-const LABVIEW_EXE: &str = "LabVIEW.exe";
+pub const LABVIEW_EXE: &str = "LabVIEW.exe";
 #[cfg(not(windows))]
-const LABVIEW_EXE: &str = "labview";
+pub const LABVIEW_EXE: &str = "labview";
 /// What `lvpm` assumes when `LabVIEW.ini` does not name a VI Server port.
 const DEFAULT_VI_SERVER_PORT: u16 = 3363;
 
@@ -161,9 +162,11 @@ pub fn vi_server_port(ini: &str) -> u16 {
         .unwrap_or(DEFAULT_VI_SERVER_PORT)
 }
 
-/// Whether a `LabVIEW.ini` leaves VI Server on (it is on when not mentioned).
+/// Whether a `LabVIEW.ini` leaves VI Server on. Not mentioned, it is LabVIEW's
+/// default, as lvpm-core's `VI_SERVER_DEFAULT`: on on Windows, off on Linux.
 pub fn vi_server_enabled(ini: &str) -> bool {
-    ini_value(ini, "server.tcp.enabled").is_none_or(|value| value.eq_ignore_ascii_case("true"))
+    ini_value(ini, "server.tcp.enabled")
+        .map_or(cfg!(windows), |value| value.eq_ignore_ascii_case("true"))
 }
 
 /// The file a test run holds while it may use the global LabVIEW: two
@@ -341,6 +344,16 @@ impl Drop for GlobalRun {
 pub fn start_claimed_labview(labview_dir: &Path, port: u16) -> Result<bool, String> {
     if !CLAIMED.load(Ordering::SeqCst) {
         return Ok(false);
+    }
+    // One LabVIEW per installation: one this run started earlier, that
+    // stopped answering, is ended first rather than left running untracked.
+    let earlier = STARTED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some(mut earlier) = earlier {
+        earlier.kill().ok();
+        earlier.wait().ok();
     }
     let exe = labview_dir.join(LABVIEW_EXE);
     let child = Command::new(&exe)
@@ -587,7 +600,7 @@ mod tests {
     fn nothing_is_removed_from_a_directory_that_is_not_labview() {
         let machine = Machine::new();
         machine.install_the_fixture();
-        std::fs::remove_file(machine.labview().join("LabVIEW.exe")).unwrap();
+        std::fs::remove_file(machine.labview().join(LABVIEW_EXE)).unwrap();
         let error = remove_leftovers(
             &machine.labview(),
             &machine.program_data(),
@@ -630,7 +643,11 @@ mod tests {
         assert_eq!(vi_server_port(ini), 3364);
         assert!(vi_server_enabled(ini));
         assert_eq!(vi_server_port("[LabVIEW]\n"), 3363);
-        assert!(vi_server_enabled("[LabVIEW]\n"), "absent means on");
+        assert_eq!(
+            vi_server_enabled("[LabVIEW]\n"),
+            cfg!(windows),
+            "absent means the default"
+        );
         assert!(!vi_server_enabled("server.tcp.enabled = False\n"));
     }
 }
