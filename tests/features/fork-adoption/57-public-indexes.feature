@@ -33,8 +33,8 @@ Feature: Real packages from the public indexes go in and out cleanly (#57)
     Given LabVIEW 2026 is closed
     When I run "lvpm uninstall --all"
     Then the exit code is 0
-    And LabVIEW 2026 is closed
-    And the LabVIEW tree is as in the snapshot: no file added, gone or changed
+    When I close LabVIEW 2026
+    Then the LabVIEW tree is as in the snapshot: no file added, gone or changed
     When I run "lvpm install --no-linkfix --no-locked"
     Then the exit code is 0
     When I run "lvpm relink --all"
@@ -45,9 +45,9 @@ Feature: Real packages from the public indexes go in and out cleanly (#57)
     Given LabVIEW 2026 is closed
     When I run "lvpm uninstall --all"
     Then the exit code is 0
-    And LabVIEW 2026 is closed
-    And the LabVIEW tree is as in the snapshot: no file added, gone or changed
-    And a snapshot of the LabVIEW tree
+    When I close LabVIEW 2026
+    Then the LabVIEW tree is as in the snapshot: no file added, gone or changed
+    When I take a snapshot of the LabVIEW tree
     When I run "lvpm venv create"
     Then the exit code is 0
     When I run "lvpm install --no-locked"
@@ -59,7 +59,7 @@ Feature: Real packages from the public indexes go in and out cleanly (#57)
     Given LabVIEW 2026 is closed
     When I run "lvpm uninstall --all"
     Then the exit code is 0
-    And LabVIEW 2026 is closed
+    When I close LabVIEW 2026
     When I run "lvpm install --relink --no-locked"
     Then the exit code is 0
     And the command's output matches "linkfix: skipped \(--relink selects LabVIEW instead\)"

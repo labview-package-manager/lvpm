@@ -748,14 +748,14 @@ impl Sandbox {
             // The first port is the predicted one (the sandbox's path was
             // picked for it). A later launch may find it held, in TIME_WAIT
             // say, and lvpm then takes another port of its venv range.
-            let first = self.learned().venv_port.is_none();
+            let first_launch = self.learned().venv_port.is_none();
             let predicted = venv::predicted_port(&self.venv_dir());
             assert!(
-                match first {
+                match first_launch {
                     true => port == predicted,
                     false => venv::VENV_PORTS.contains(&port),
                 },
-                "lvpm gave the venv port {port}: predicted {predicted}, first launch {first}"
+                "lvpm gave the venv port {port}: predicted {predicted}, first launch {first_launch}"
             );
             self.learned().venv_port = Some(port);
         }

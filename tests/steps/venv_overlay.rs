@@ -3,9 +3,10 @@
 //! VI Server on the venv's port, a caller linked into `<vilib>` running.
 
 use crate::CliWorld;
-use crate::steps::direct_uninstall::write_vip;
-use crate::steps::global_install::{CALL_VI, CALLER_VI, RELINK_PACKAGES_VI, write_caller};
 use crate::steps::venv::venv_for_labview;
+use crate::support::e2e_packages::{
+    CALL_VI, CALLER_VI, RELINK_PACKAGES_VI, write_caller, write_vip,
+};
 use crate::support::venv::read_port;
 use cucumber::{given, then};
 use std::net::{SocketAddr, TcpStream};
@@ -31,7 +32,7 @@ async fn vipm_manifest(world: &mut CliWorld, name: String) {
 async fn venv_and_caller(world: &mut CliWorld) {
     venv_for_labview(world).await;
     write_vip(
-        world,
+        &world.sandbox,
         CALLER_PACKAGE,
         "",
         &format!("<vi.lib>/{CALLER_PACKAGE}"),
@@ -41,7 +42,7 @@ async fn venv_and_caller(world: &mut CliWorld) {
             ("E2E Call VI.vi", CALL_VI),
         ],
     );
-    write_caller(world);
+    write_caller(&world.sandbox);
 }
 
 /// Quoted when the path has a space, as LabVIEW writes it.
@@ -67,17 +68,23 @@ async fn ini_mounts_packages(world: &mut CliWorld) {
     );
 }
 
+/// How long the venv's VI Server port gets to answer, as the step says.
+const PORT_DEADLINE: Duration = Duration::from_secs(120);
+/// The pause between tries, as e2e's probes.
+const RETRY_PAUSE: Duration = Duration::from_secs(2);
+
 /// Read after the command: lvpm moves the venv to the next port when the last
 /// LabVIEW's is still in TIME_WAIT, and says so in venv.json.
 #[then("the venv's VI Server port answers within two minutes")]
 async fn port_answers(world: &mut CliWorld) {
     let port = read_port(&world.sandbox.work_dir()).expect("a port in venv.json");
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    for _ in 0..60 {
-        if TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok() {
+    let deadline = std::time::Instant::now() + PORT_DEADLINE;
+    while std::time::Instant::now() < deadline {
+        if TcpStream::connect_timeout(&addr, RETRY_PAUSE).is_ok() {
             return;
         }
-        std::thread::sleep(Duration::from_secs(2));
+        std::thread::sleep(RETRY_PAUSE);
     }
     panic!(
         "nothing listening on port {port} two minutes on: {:?}",
@@ -91,6 +98,9 @@ async fn no_dot_lvpm(world: &mut CliWorld) {
     assert!(!path.exists(), "{}", path.display());
 }
 
+/// How long the venv's LabVIEW gets to open a VI, as the step says.
+const VI_PROBE_DEADLINE: Duration = Duration::from_secs(60);
+
 /// A listening port is not yet a LabVIEW that opens VIs: e2e's overlay check
 /// probes one of LabVIEW's own VIs first, 2 s apart. Here each try gets 5 s
 /// and all of them a minute, as the step says.
@@ -100,7 +110,7 @@ async fn venv_labview_opens_vis(world: &mut CliWorld) {
         .iter()
         .fold(world.sandbox.labview_dir(), |dir, part| dir.join(part));
     let probe = probe.to_string_lossy();
-    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    let deadline = std::time::Instant::now() + VI_PROBE_DEADLINE;
     let mut last = None;
     while std::time::Instant::now() < deadline {
         let out = world
@@ -110,7 +120,7 @@ async fn venv_labview_opens_vis(world: &mut CliWorld) {
             return;
         }
         last = Some(out);
-        std::thread::sleep(Duration::from_secs(2));
+        std::thread::sleep(RETRY_PAUSE);
     }
     panic!("the venv's LabVIEW never opened {probe}: {last:?}");
 }

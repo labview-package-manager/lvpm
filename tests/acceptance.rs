@@ -116,7 +116,7 @@ pub struct CliWorld {
     /// `last_output` before normalising, for a path a step must use as printed.
     pub last_raw_output: Option<Output>,
     /// The LabVIEW folder as a `@disposable-labview` scenario last saw it.
-    pub labview_tree: Option<steps::public_indexes::Tree>,
+    pub labview_tree: Option<support::snapshot::Snapshot>,
     /// The first run's output, when a scenario runs a command twice.
     pub first_output: Option<Output>,
     pub comparison: Option<Result<(), String>>,

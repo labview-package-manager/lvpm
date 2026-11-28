@@ -4,10 +4,9 @@
 //! backslashed Target Dir), and the venv's install records.
 
 use crate::CliWorld;
+use crate::support::e2e_packages::write_vip;
 use crate::support::project::MANIFEST_FILE;
-use crate::support::sandbox::LOCAL_PACKAGES_DIR;
 use cucumber::{given, then};
-use std::io::Write;
 use std::path::PathBuf;
 
 /// What every package of these scenarios installs, beside its spec.
@@ -22,52 +21,13 @@ const STAND_IN_EXE: &str = "labview";
 /// Write `<name>-1.0.vip` into the local package folder: one file group,
 /// `fixture.txt`, placed under `target_dir`.
 pub(super) fn write_package(world: &CliWorld, name: &str, requires: &str, target_dir: &str) {
-    write_vip(world, name, requires, target_dir, &[(PAYLOAD, b"fixture")]);
-}
-
-/// Write `<name>-1.0.vip` into the local package folder: one file group,
-/// `files`, placed under `target_dir`.
-pub(super) fn write_vip(
-    world: &CliWorld,
-    name: &str,
-    requires: &str,
-    target_dir: &str,
-    files: &[(&str, &[u8])],
-) {
-    let list: String = (files.iter().enumerate())
-        .map(|(i, (file, _))| format!("File {i}=\"{file}\"\n"))
-        .collect();
-    let spec = format!(
-        "[Dependencies]\nRequires=\"{requires}\"\n\
-         [File Group 0]\nTarget Dir=\"{target_dir}\"\nNum Files={}\n{list}",
-        files.len()
+    write_vip(
+        &world.sandbox,
+        name,
+        requires,
+        target_dir,
+        &[(PAYLOAD, b"fixture")],
     );
-    let members: Vec<(String, &[u8])> = (files.iter())
-        .map(|(file, bytes)| (format!("File Group 0/{file}"), *bytes))
-        .collect();
-    let members: Vec<(&str, &[u8])> = (members.iter())
-        .map(|(path, bytes)| (path.as_str(), *bytes))
-        .collect();
-    write_vip_spec(world, name, &spec, &members);
-}
-
-/// Write `<name>-1.0.vip` into the local package folder: `spec` after its
-/// `[Package]` section, and `members` at their paths in the archive.
-pub(super) fn write_vip_spec(world: &CliWorld, name: &str, spec: &str, members: &[(&str, &[u8])]) {
-    let path = world
-        .sandbox
-        .root()
-        .join(LOCAL_PACKAGES_DIR)
-        .join(format!("{name}-1.0.vip"));
-    let mut zip = zip::ZipWriter::new(std::fs::File::create(path).expect("create the package"));
-    let options = zip::write::SimpleFileOptions::default();
-    zip.start_file("spec", options).expect("start the spec");
-    write!(zip, "[Package]\nName=\"{name}\"\nVersion=\"1.0\"\n{spec}").expect("write the spec");
-    for (member, bytes) in members {
-        zip.start_file(*member, options).expect("start a member");
-        zip.write_all(bytes).expect("write a member");
-    }
-    zip.finish().expect("finish the package");
 }
 
 fn record(world: &CliWorld, name: &str) -> PathBuf {

@@ -5,14 +5,9 @@
 use crate::CliWorld;
 use crate::support::project::MANIFEST_FILE;
 use crate::support::sandbox::{NO_PROXY_ENV_VARS, PROXY_ENV_VARS};
-use cucumber::{given, then};
-use std::collections::BTreeMap;
+use crate::support::snapshot::{self, Snapshot};
+use cucumber::{given, then, when};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
-
-/// Every name under the LabVIEW folder, with a file's modification time; a
-/// folder has none.
-pub type Tree = BTreeMap<PathBuf, Option<SystemTime>>;
 
 /// LUnit, a test framework with its own dependencies; G-Image, which ships
 /// the Call Library links VI Package Builder breaks (e2e's PACKAGES).
@@ -45,68 +40,35 @@ async fn public_project(world: &mut CliWorld) {
 
 /// The LabVIEW folder, without LabVIEW's own writes: its compile cache, and on
 /// Windows the preferences it saves as it closes.
-fn tree(root: &Path) -> Tree {
-    fn walk(root: &Path, dir: &Path, tree: &mut Tree) {
-        let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
-        for entry in entries {
-            let path = entry.expect("a directory entry").path();
-            let rel = path.strip_prefix(root).unwrap().to_path_buf();
-            if rel == Path::new("VIObjCache") || (cfg!(windows) && rel == Path::new("LabVIEW.ini"))
-            {
-                continue;
-            }
-            let meta = std::fs::symlink_metadata(&path).expect("a file's metadata");
-            if meta.is_dir() {
-                tree.insert(rel, None);
-                walk(root, &path, tree);
-            } else {
-                tree.insert(rel, Some(meta.modified().expect("a modification time")));
-            }
-        }
-    }
-    let mut tree = Tree::new();
-    walk(root, root, &mut tree);
+fn tree(root: &Path) -> Snapshot {
+    let mut tree = snapshot::scan(root, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    tree.retain(|path, _| {
+        !path.starts_with("VIObjCache") && !(cfg!(windows) && path == Path::new("LabVIEW.ini"))
+    });
     tree
 }
 
 #[given("a snapshot of the LabVIEW tree")]
-#[then("a snapshot of the LabVIEW tree")]
+#[when("I take a snapshot of the LabVIEW tree")]
 async fn snapshot(world: &mut CliWorld) {
     world.labview_tree = Some(tree(&world.sandbox.labview_dir()));
 }
 
-/// The first twenty of a list, one per line.
-fn first(list: &[String]) -> String {
-    let mut s: String = list.iter().take(20).map(|l| format!("  {l}\n")).collect();
-    if list.len() > 20 {
-        s += &format!("  ... and {} more\n", list.len() - 20);
-    }
-    s
-}
+/// How many changes a failed tree check prints; the rest are counted.
+const CHANGES_SHOWN: usize = 20;
 
 #[then("the LabVIEW tree is as in the snapshot: no file added, gone or changed")]
 async fn tree_unchanged(world: &mut CliWorld) {
+    let root = world.sandbox.labview_dir();
     let before = world.labview_tree.as_ref().expect("a snapshot was taken");
-    let after = tree(&world.sandbox.labview_dir());
-    let added: Vec<String> = (after.keys())
-        .filter(|k| !before.contains_key(*k))
-        .map(|k| k.display().to_string())
+    let changes = snapshot::diff(&root, before, &tree(&root));
+    let mut report: String = (changes.iter().take(CHANGES_SHOWN))
+        .map(|c| format!("  {}\n", c.describe()))
         .collect();
-    let gone: Vec<String> = (before.keys())
-        .filter(|k| !after.contains_key(*k))
-        .map(|k| k.display().to_string())
-        .collect();
-    let changed: Vec<String> = (before.iter())
-        .filter(|(k, t)| matches!((t, after.get(*k)), (Some(a), Some(Some(b))) if a != b))
-        .map(|(k, _)| k.display().to_string())
-        .collect();
-    let mut report = String::new();
-    for (what, list) in [("added", &added), ("gone", &gone), ("changed", &changed)] {
-        if !list.is_empty() {
-            report += &format!("{} {what}:\n{}\n", list.len(), first(list));
-        }
+    if changes.len() > CHANGES_SHOWN {
+        report += &format!("  ... and {} more\n", changes.len() - CHANGES_SHOWN);
     }
-    assert!(report.is_empty(), "{report}");
+    assert!(changes.is_empty(), "{} changes:\n{report}", changes.len());
 }
 
 #[then("stdout lists every package lvpm.toml declares")]
@@ -158,6 +120,6 @@ async fn records_on_disk(_world: &mut CliWorld) {
         "{} of {} recorded file(s) not on disk:\n{}",
         missing.len(),
         files.len(),
-        first(&missing)
+        missing[..missing.len().min(CHANGES_SHOWN)].join("\n")
     );
 }

@@ -1,0 +1,123 @@
+//! Steps that close, stop and start the global LabVIEW, as e2e's
+//! `close_labview` and `stop_labview` do. Only on a `@disposable-labview`
+//! machine: they stop every LabVIEW on it.
+
+use crate::CliWorld;
+use crate::support::pilots::labviewcli;
+use crate::support::{global, process};
+use cucumber::{given, when};
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::Duration;
+
+const PORT_QUIET_DEADLINE: Duration = Duration::from_secs(120);
+/// How long a LabVIEW gets to exit, as e2e's `wait_for_labview_to_exit(30)`.
+const EXIT_DEADLINE_SECS: u64 = 30;
+/// How long LabVIEWCLI gets to ask LabVIEW to close.
+const CLOSE_DEADLINE: Duration = Duration::from_secs(120);
+
+fn labview_running() -> bool {
+    match cfg!(windows) {
+        // tasklist exits 0 when nothing matches, and says so on stdout.
+        true => Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq LabVIEW.exe", "/NH"])
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("LabVIEW.exe")),
+        false => Command::new("pgrep")
+            .args(["-x", "labview"])
+            .output()
+            .is_ok_and(|o| o.status.success()),
+    }
+}
+
+fn wait_for_labview_to_exit() -> bool {
+    for _ in 0..EXIT_DEADLINE_SECS {
+        if !labview_running() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    !labview_running()
+}
+
+/// The global LabVIEW's VI Server port: `LabVIEW.ini` beside the exe on
+/// Windows, the `labview.conf` lvpm reads on Linux (docs/linux.md).
+fn global_vi_server_port(world: &CliWorld) -> u16 {
+    let prefs = match cfg!(windows) {
+        true => world.sandbox.labview_dir().join("LabVIEW.ini"),
+        false => world.sandbox.global_labview_conf(),
+    };
+    let text =
+        std::fs::read_to_string(&prefs).unwrap_or_else(|e| panic!("{}: {e}", prefs.display()));
+    global::vi_server_port(&text)
+}
+
+/// Every LabVIEW on the machine, killed, as e2e's `stop_labview` does. Only
+/// on a disposable LabVIEW: it would kill a developer's own LabVIEW too.
+pub(super) fn stop_labview(world: &CliWorld) {
+    assert!(
+        world.sandbox.is_disposable_labview(),
+        "stopping every LabVIEW needs a disposable LabVIEW"
+    );
+    let (program, args): (&str, &[&str]) = match cfg!(windows) {
+        true => ("taskkill", &["/F", "/IM", "LabVIEW.exe"]),
+        false => ("pkill", &["-x", "labview"]),
+    };
+    Command::new(program).args(args).output().ok();
+    assert!(
+        wait_for_labview_to_exit(),
+        "LabVIEW still running after {program}"
+    );
+    let port = global_vi_server_port(world);
+    assert!(
+        process::wait_until_port_is_quiet(port, PORT_QUIET_DEADLINE),
+        "port {port} still busy after LabVIEW was stopped"
+    );
+    // A killed LabVIEW leaves autosaves in the user's own Documents (not the
+    // sandbox's), which make the next one report a crash and wait on it.
+    if let Some(profile) = std::env::var_os("USERPROFILE").filter(|_| cfg!(windows)) {
+        let autosave = PathBuf::from(profile).join("Documents/LabVIEW Data/LVAutoSave");
+        std::fs::remove_dir_all(autosave).ok();
+    }
+}
+
+/// LabVIEW closed the way a user would, with LabVIEWCLI, so what it writes
+/// as it closes happens; killed only if it has not gone after 30 s, as e2e's
+/// `close_labview` does.
+#[given("LabVIEW 2026 is closed")]
+#[when("I close LabVIEW 2026")]
+async fn close_labview(world: &mut CliWorld) {
+    assert!(
+        world.sandbox.is_disposable_labview(),
+        "closing the global LabVIEW needs a disposable LabVIEW"
+    );
+    if labview_running() {
+        let exe = world.sandbox.labview_dir().join(match cfg!(windows) {
+            true => "LabVIEW.exe",
+            false => "labview",
+        });
+        // The operation first and -Headless last: in between, the flag takes
+        // the next argument with it, and the CLI prints its usage and exits 0.
+        // Whether a CLI ran or not, a LabVIEW still up after 30 s is killed.
+        let mut command = Command::new(labviewcli());
+        command
+            .args(["-OperationName", "CloseLabVIEW", "-LabVIEWPath"])
+            .arg(&exe)
+            .arg("-Headless");
+        process::run_within(command, None, CLOSE_DEADLINE).ok();
+        if !wait_for_labview_to_exit() {
+            stop_labview(world);
+        }
+    }
+    assert!(!labview_running(), "LabVIEW still running");
+}
+
+/// Stops every LabVIEW, then starts a fresh one. lvpm itself waits out a
+/// port still in TIME_WAIT, where LabVIEW would never serve VI Server.
+#[given("a fresh LabVIEW 2026 started with \"lvpm start --global --labview-version 2026\"")]
+async fn fresh_labview(world: &mut CliWorld) {
+    stop_labview(world);
+    world.run("lvpm start --global --labview-version 2026", None);
+    let out = world.last_output.as_ref().expect("a command was run");
+    assert_eq!(out.exit_code, 0, "{out:?}");
+}

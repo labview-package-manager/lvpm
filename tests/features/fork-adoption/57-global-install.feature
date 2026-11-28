@@ -44,8 +44,8 @@ Feature: A project's packages go into the LabVIEW installation itself (#57)
     Then the exit code is 0
     And LabVIEW's vi.lib holds no folder starting "lvpm_"
     And the home's Documents holds no "lvpm_linux_test"
-    And the unrelated provider VI is taken away again
+    When I take the unrelated provider VI away again
     Given a fresh LabVIEW 2026 started with "lvpm start --global --labview-version 2026"
     When I run "lvpm vi-run caller/caller.vi --global --labview-version 2026 --timeout 60"
     Then the command's output matches "error 1003"
-    And LabVIEW 2026 is closed
+    When I close LabVIEW 2026
