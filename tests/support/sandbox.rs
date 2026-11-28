@@ -93,8 +93,8 @@ const INHERITED_ENV_VARS: &[&str] = &[
     "ProgramData",
 ];
 /// Proxy variables, in the spellings different libraries read.
-pub const PROXY_ENV_VARS: &[&str] = &["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"];
-pub const NO_PROXY_ENV_VARS: &[&str] = &["NO_PROXY", "no_proxy"];
+const PROXY_ENV_VARS: &[&str] = &["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"];
+const NO_PROXY_ENV_VARS: &[&str] = &["NO_PROXY", "no_proxy"];
 
 /// `path` without the folders that hold a `gh`.
 fn path_without_gh(path: Option<std::ffi::OsString>) -> std::ffi::OsString {
@@ -598,6 +598,14 @@ impl Sandbox {
 
     /// From now on, run the sandbox's children with `name` set to `value`, an
     /// empty one included. The test process's own environment is never touched.
+    /// Lets the children past the sandbox's loopback proxy, which keeps every
+    /// other scenario off the network.
+    pub fn reach_the_real_network(&self) {
+        for name in NO_PROXY_ENV_VARS {
+            self.set_child_env(name, "*");
+        }
+    }
+
     pub fn set_child_env(&self, name: &str, value: &str) {
         let mut vars = self
             .child_env

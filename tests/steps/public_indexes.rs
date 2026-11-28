@@ -4,7 +4,6 @@
 
 use crate::CliWorld;
 use crate::support::project::MANIFEST_FILE;
-use crate::support::sandbox::{NO_PROXY_ENV_VARS, PROXY_ENV_VARS};
 use crate::support::snapshot::{self, Snapshot};
 use cucumber::{given, then, when};
 use std::path::{Path, PathBuf};
@@ -28,14 +27,7 @@ async fn public_project(world: &mut CliWorld) {
         ),
     )
     .expect("write lvpm.toml");
-    // Past the sandbox's loopback proxy, which keeps every other scenario
-    // off the network.
-    for name in PROXY_ENV_VARS {
-        world.sandbox.set_child_env(name, "");
-    }
-    for name in NO_PROXY_ENV_VARS {
-        world.sandbox.set_child_env(name, "*");
-    }
+    world.sandbox.reach_the_real_network();
 }
 
 /// The LabVIEW folder, without LabVIEW's own writes: its compile cache, and on
