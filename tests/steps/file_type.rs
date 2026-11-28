@@ -152,8 +152,20 @@ pub fn clean_up(world: &mut CliWorld) {
     {
         failures.push(why);
     }
+    // MSI_KEY was absent before the install, so one left now is this
+    // scenario's: a failed install that /x (1605) did not remove.
+    if state.installed_msi.is_some() && key_exists(MSI_KEY) {
+        failures.push(format!(
+            "{MSI_KEY} is left from this scenario's MSI; delete it by hand"
+        ));
+    }
     for (key, file) in &state.saved {
         let _ = reg(&["delete", key, "/f"]);
+        if key_exists(key) {
+            failures.push(format!(
+                "reg delete {key} failed; the scenario's keys may remain"
+            ));
+        }
         if let Some(file) = file {
             let output = reg(&["import", &file.to_string_lossy()]);
             if !output.status.success() {
