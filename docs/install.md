@@ -22,7 +22,9 @@ against a `SHA256SUMS` file when a release ships one), extracts `lvpm.exe` and t
 to `%LOCALAPPDATA%\lvpm\bin`, removes Windows' mark-of-the-web from the
 files and adds the folder to your user `PATH`. It also registers the `.lvpkg`
 file type for you, so Explorer shows a package as a "LabVIEW package" with
-lvpm's icon; double-clicking one still asks which app to open it with. It runs
+lvpm's icon. It sets no program to open one with. To remove it, delete
+`HKCU\Software\Classes\.lvpkg` and `HKCU\Software\Classes\lvpm.lvpkg`. Releases
+without `lvpkg.ico` in their zip register nothing. It runs
 nothing it downloaded except `lvpm --version` at the end. Read it first; it is
 short.
 

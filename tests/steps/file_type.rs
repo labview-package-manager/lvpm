@@ -1,14 +1,18 @@
-//! Steps of the `.lvpkg` file-type scenarios (#83): the MSI and install.ps1
+//! Steps of the `.lvpkg` file-type scenarios: the MSI and install.ps1
 //! register `.lvpkg` under `HKCU\Software\Classes`.
 //!
-//! These write the user's real registry. The first step of a scenario exports
-//! the user's own `.lvpkg` and `lvpm.lvpkg` keys, and [`clean_up`] uninstalls
+//! These write the user's real registry, so they run only with
+//! `LVPM_TEST_REGISTRY=1`. The first step of a scenario exports the user's own
+//! `.lvpkg` and `lvpm.lvpkg` keys and deletes them, and [`clean_up`] uninstalls
 //! what the scenario installed and puts those keys back, whether it passed or
 //! not. The registry is read and written with `reg.exe`, so no crate is needed.
+//!
+//! shortcut: two runs with `LVPM_TEST_REGISTRY=1` at once share one registry
+//! and can restore each other's keys wrongly; add a claim like
+//! `support::global`'s if runs ever do that.
 
 use crate::CliWorld;
 use cucumber::{given, then, when};
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -96,29 +100,54 @@ fn scratch(world: &mut CliWorld) -> PathBuf {
                 file
             });
             state.saved.push((key, file));
+            // Gone, so a registration the user already has cannot pass for
+            // the scenario's own.
+            let _ = reg(&["delete", key, "/f"]);
         }
         state.scratch = Some(dir);
     }
     state.scratch.as_ref().unwrap().path().to_path_buf()
 }
 
-/// Uninstall what the scenario installed and put the user's keys back.
+/// Uninstall what the scenario installed and put the user's keys back. Every
+/// step is tried, and the failures are reported together at the end.
 pub fn clean_up(world: &mut CliWorld) {
     let state = std::mem::take(&mut world.file_type);
+    // Kept until the end: it holds the exported keys.
     let Some(scratch) = &state.scratch else {
         return;
     };
-    if let Some(msi) = &state.installed_msi {
-        msiexec(&["/x"], msi, &scratch.path().join("cleanup.log"));
+    let mut failures = Vec::new();
+    if let Some(msi) = &state.installed_msi
+        && let Err(why) = msiexec(&["/x"], msi, &scratch.path().join("cleanup.log"))
+    {
+        failures.push(why);
     }
     for (key, file) in &state.saved {
         let _ = reg(&["delete", key, "/f"]);
         if let Some(file) = file {
-            checked(
-                &format!("reg import {}", file.display()),
-                reg(&["import", &file.to_string_lossy()]),
-            );
+            let output = reg(&["import", &file.to_string_lossy()]);
+            if !output.status.success() {
+                failures.push(format!(
+                    "reg import {} failed; import it by hand: {}",
+                    file.display(),
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
         }
+    }
+    if !failures.is_empty() {
+        let kept = scratch.path().to_path_buf();
+        std::mem::forget(state);
+        panic!(
+            "restoring the registry failed (the saved keys stay in {}):
+{}",
+            kept.display(),
+            failures.join(
+                "
+"
+            )
+        );
     }
 }
 
@@ -170,19 +199,20 @@ fn msi() -> &'static Path {
     })
 }
 
-fn msiexec(action: &[&str], msi: &Path, log: &Path) {
+fn msiexec(action: &[&str], msi: &Path, log: &Path) -> Result<(), String> {
     let status = Command::new("msiexec")
         .args(action)
         .arg(msi)
         .args(["/qn", "/norestart", "/l*v"])
         .arg(log)
         .status()
-        .expect("run msiexec");
-    assert!(
-        status.success(),
-        "msiexec {action:?} failed ({status}); see {}",
-        log.display()
-    );
+        .map_err(|e| format!("run msiexec: {e}"))?;
+    status.success().then_some(()).ok_or_else(|| {
+        format!(
+            "msiexec {action:?} failed ({status}); see {}",
+            log.display()
+        )
+    })
 }
 
 #[given(regex = r"^lvpm (?:is|was) installed from the MSI$")]
@@ -205,7 +235,8 @@ async fn installed_from_the_msi(world: &mut CliWorld) {
         ],
         msi,
         &scratch.join("install.log"),
-    );
+    )
+    .unwrap();
     world.file_type.installed_msi = Some(msi.to_path_buf());
     world.file_type.install_dir = Some(app.join("bin"));
 }
@@ -216,9 +247,10 @@ async fn uninstalled(world: &mut CliWorld) {
     let msi = world
         .file_type
         .installed_msi
-        .take()
+        .clone()
         .expect("an installed MSI");
-    msiexec(&["/x"], &msi, &scratch.join("uninstall.log"));
+    msiexec(&["/x"], &msi, &scratch.join("uninstall.log")).unwrap();
+    world.file_type.installed_msi = None;
 }
 
 // ---- install.ps1 ----
@@ -238,19 +270,15 @@ pub fn run_install_ps1(world: &mut CliWorld, args: &str) {
     checked(
         "Compress-Archive",
         Command::new("powershell")
+            // The paths go in as data, so a quote in one cannot end the script.
+            .env("LVPM_PAYLOAD", &payload)
+            .env("LVPM_ZIP", &zip)
             .args(["-NoProfile", "-Command"])
-            .arg(format!(
-                "Compress-Archive -Path '{}\\*' -DestinationPath '{}'",
-                payload.display(),
-                zip.display()
-            ))
+            .arg("Compress-Archive -Path (Join-Path $env:LVPM_PAYLOAD '*') -DestinationPath $env:LVPM_ZIP")
             .output()
             .expect("run powershell"),
     );
-    let hash: String = Sha256::digest(std::fs::read(&zip).unwrap())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let hash = super::lock::sha256_hex(&std::fs::read(&zip).unwrap());
     let dir = scratch.join("install");
     let (zip, dir_text) = (zip.display().to_string(), dir.display().to_string());
     let args = args.split_whitespace().map(|word| match word {
@@ -311,6 +339,12 @@ async fn default_icon_is_beside_lvpm(world: &mut CliWorld) {
         canonical(Path::new(&icon)),
         canonical(&dir.join("lvpkg.ico"))
     );
+}
+
+#[then("the type has no open verb")]
+async fn no_open_verb(_world: &mut CliWorld) {
+    let shell = format!(r"{TYPE_KEY}\shell");
+    assert!(!key_exists(&shell), "{shell} exists");
 }
 
 #[then(r"HKCU\Software\Classes has neither .lvpkg nor lvpm.lvpkg")]

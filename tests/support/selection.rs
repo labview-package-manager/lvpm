@@ -33,8 +33,10 @@ pub const PILOT_B_ENV_VAR: &str = "LVPM_TEST_PILOT_B";
 /// credential store. It runs only when `LVPM_TEST_GHCR=1`.
 pub const GHCR_TAG: &str = "ghcr";
 pub const GHCR_ENV_VAR: &str = "LVPM_TEST_GHCR";
-/// A scenario that needs Windows: the registry, the MSI, install.ps1.
+/// A scenario that writes the user's registry (HKCU), so needs Windows. It
+/// runs only with `LVPM_TEST_REGISTRY=1`.
 pub const WINDOWS_TAG: &str = "windows";
+pub const REGISTRY_ENV_VAR: &str = "LVPM_TEST_REGISTRY";
 /// A scenario that builds and installs the MSI. It needs the WiX Toolset v3,
 /// so it runs only with `LVPM_TEST_MSI=1`.
 pub const MSI_TAG: &str = "msi";
@@ -61,7 +63,7 @@ pub enum Selection {
     NeedsPilotBSource,
     /// A `@ghcr` scenario without `LVPM_TEST_GHCR=1`.
     NeedsGhcr,
-    /// A `@windows` scenario anywhere else.
+    /// A `@windows` scenario off Windows or without `LVPM_TEST_REGISTRY=1`.
     NeedsWindows,
     /// A `@msi` scenario without `LVPM_TEST_MSI=1`.
     NeedsMsi,
@@ -84,7 +86,7 @@ pub struct Env {
     pub pilot_b: bool,
     /// `LVPM_TEST_GHCR=1`.
     pub ghcr: bool,
-    /// This run is on Windows.
+    /// This run is on Windows, with `LVPM_TEST_REGISTRY=1`.
     pub windows: bool,
     /// `LVPM_TEST_MSI=1`.
     pub msi: bool,

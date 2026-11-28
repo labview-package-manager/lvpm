@@ -72,6 +72,8 @@ jobs:
           Compress-Archive target/release/lvpm.exe, target/release/relink-package.vi, target/release/build-app.vi, docs/assets/lvpkg.ico $zip
           $prefix = Join-Path $env:RUNNER_TEMP 'lvpm-install'
           ./scripts/install.ps1 -Archive $zip -Sha256 (Get-FileHash $zip).Hash -InstallDir $prefix -NoPath
+          $type = (Get-Item 'HKCU:\Software\Classes\.lvpkg' -ErrorAction Stop).GetValue('')
+          if ($type -ne 'lvpm.lvpkg') { throw ".lvpkg is registered as '$type', not lvpm.lvpkg" }
       - uses: actions/upload-artifact@v4
         with:
           name: lvpm-${{ matrix.os }}

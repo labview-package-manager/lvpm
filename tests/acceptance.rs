@@ -7,6 +7,8 @@
 //! real LabVIEW and run only with `LVPM_TEST_LABVIEW=1`; `LVPM_TEST_ONLY_LABVIEW=1`
 //! runs nothing else, as CI's LabVIEW container does. `@ghcr` scenarios need
 //! the test repo on ghcr.io and a login, and run only with `LVPM_TEST_GHCR=1`.
+//! `@windows` scenarios write the user's registry and run only on Windows with
+//! `LVPM_TEST_REGISTRY=1`; `@msi` ones also need `LVPM_TEST_MSI=1` and WiX v3.
 //! A failed step fails the run, and so does a skipped one: every step has a
 //! definition.
 
@@ -32,7 +34,7 @@ use support::sandbox::{LABVIEW_YEAR, Sandbox};
 use support::selection::{
     Env, GHCR_ENV_VAR, GHCR_TAG, GLOBAL_TAG, INTERACTIVE_TAG, LABVIEW_TAG, MSI_ENV_VAR, MSI_TAG,
     PENDING_TAG_PREFIX, PILOT_A_ENV_VAR, PILOT_B_ENV_VAR, PILOT_B_SOURCE_TAG, PILOT_SOURCE_TAG,
-    Selection, UNSAFE_TAG, WINDOWS_TAG, pilot_not_run_line, select,
+    REGISTRY_ENV_VAR, Selection, UNSAFE_TAG, WINDOWS_TAG, pilot_not_run_line, select,
 };
 
 /// The features the harness runs, relative to the package root. Later slices
@@ -296,7 +298,7 @@ fn run_feature(
         pilot_a: std::env::var_os(PILOT_A_ENV_VAR).is_some(),
         pilot_b: std::env::var_os(PILOT_B_ENV_VAR).is_some(),
         ghcr: env_flag(GHCR_ENV_VAR),
-        windows: cfg!(windows),
+        windows: cfg!(windows) && env_flag(REGISTRY_ENV_VAR),
         msi: env_flag(MSI_ENV_VAR),
     };
     let writer = futures::executor::block_on(
@@ -464,7 +466,9 @@ fn run_features() {
         println!("{ghcr_not_run} @{GHCR_TAG} scenarios not run (set {GHCR_ENV_VAR}=1)");
     }
     if windows_not_run > 0 {
-        println!("{windows_not_run} @{WINDOWS_TAG} scenarios not run: this is not Windows");
+        println!(
+            "{windows_not_run} @{WINDOWS_TAG} scenarios not run (on Windows, set {REGISTRY_ENV_VAR}=1; they write HKCU)"
+        );
     }
     if msi_not_run > 0 {
         println!(

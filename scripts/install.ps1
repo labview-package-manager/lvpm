@@ -171,8 +171,7 @@ function Register-LvpkgFileType([string]$Icon) {
                 @('lvpm.lvpkg', 'LabVIEW package'),
                 @('lvpm.lvpkg\DefaultIcon', $Icon))) {
             $key = $classes.CreateSubKey($entry[0])
-            $key.SetValue('', $entry[1])
-            $key.Close()
+            try { $key.SetValue('', $entry[1]) } finally { $key.Close() }
         }
     } finally {
         $classes.Close()
@@ -180,8 +179,10 @@ function Register-LvpkgFileType([string]$Icon) {
     if (-not ('Lvpm.Shell' -as [type])) {
         Add-Type -Namespace Lvpm -Name Shell -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);'
     }
-    # SHCNE_ASSOCCHANGED, SHCNF_IDLIST: Explorer reloads the icons.
-    [Lvpm.Shell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+    $SHCNE_ASSOCCHANGED = 0x08000000
+    $SHCNF_IDLIST = 0
+    # Explorer reloads the icons.
+    [Lvpm.Shell]::SHChangeNotify($SHCNE_ASSOCCHANGED, $SHCNF_IDLIST, [IntPtr]::Zero, [IntPtr]::Zero)
 }
 
 # ------------------------------------------------------ resolve release ----
@@ -281,10 +282,17 @@ try {
     Write-Host "install: $InstallDir"
 
     # Releases before the icon shipped have no lvpkg.ico.
-    $icon = Join-Path $InstallDir 'lvpkg.ico'
+    # Absolute: Explorer reads DefaultIcon from any working directory.
+    $icon = Join-Path (Resolve-Path -LiteralPath $InstallDir).ProviderPath 'lvpkg.ico'
     if (Test-Path -LiteralPath $icon -PathType Leaf) {
-        Register-LvpkgFileType $icon
-        Write-Host "type:    .lvpkg is a LabVIEW package (told Explorer)"
+        # Only a name and an icon: a failure (Constrained Language Mode blocks
+        # Add-Type) must not stop the install halfway.
+        try {
+            Register-LvpkgFileType $icon
+            Write-Host "type:    .lvpkg is a LabVIEW package (told Explorer)"
+        } catch {
+            Write-Warning "type:    .lvpkg not registered: $_"
+        }
     } else {
         Write-Host "type:    .lvpkg not registered: this release has no lvpkg.ico"
     }

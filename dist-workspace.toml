@@ -37,7 +37,7 @@ pr-run-mode = "plan"
 # it to another process. build.rs records their hashes (crates/lvpm-core).
 #
 # lvpkg.ico is the icon of the .lvpkg file type, which install.ps1 and the
-# MSI register (#83).
+# MSI register.
 include = [
   "THIRD-PARTY-LICENSES.txt",
   "crates/lvpm-core/src/lv-src/relink-package.vi",

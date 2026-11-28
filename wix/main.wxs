@@ -21,7 +21,8 @@
       looks for them there (crates/lvpm-core/src/relink.rs).
     - Registers the .lvpkg file type for the user (HKCU\Software\Classes):
       the name "LabVIEW package" and lvpkg.ico, shipped beside lvpm.exe. No
-      open verb. Uninstall removes both keys. scripts/install.ps1 writes the
+      open verb. Uninstall removes these values, and the keys once empty;
+      anything else a user keeps there stays. scripts/install.ps1 writes the
       same ones.
 
   cargo-wix variables used here: Version, CargoTargetBinDir.
@@ -92,8 +93,6 @@
                                 Type='string' Value='LabVIEW package'/>
                             <RegistryValue Root='HKCU' Key='Software\Classes\lvpm.lvpkg\DefaultIcon'
                                 Type='string' Value='[#lvpkgico]'/>
-                            <RemoveRegistryKey Root='HKCU' Key='Software\Classes\.lvpkg' Action='removeOnUninstall'/>
-                            <RemoveRegistryKey Root='HKCU' Key='Software\Classes\lvpm.lvpkg' Action='removeOnUninstall'/>
                         </Component>
                         <Component Id='Path' Guid='5B493AB7-0E84-4A8E-8B3F-A0E99B41FE04'>
                             <Environment
