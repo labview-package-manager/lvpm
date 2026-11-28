@@ -304,6 +304,11 @@ async fn uninstalled(world: &mut CliWorld) {
         .expect("an installed MSI");
     msiexec(&["/x"], &msi, &scratch.join("uninstall.log"), &[]).unwrap();
     world.file_type.installed_msi = None;
+    // clean_up checks this only while installed_msi is set.
+    assert!(
+        !key_exists(MSI_KEY),
+        "{MSI_KEY} is left after the uninstall"
+    );
 }
 
 // ---- install.ps1 ----
