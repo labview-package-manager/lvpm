@@ -363,11 +363,13 @@ fn venv_ini() -> Check {
 }
 
 fn venv_launch() -> Check {
+    let launched = lvpm(&venv(), &["launch"]);
+    // Read after launch: the fork moves the venv to the next port when the
+    // last LabVIEW's port is still in TIME_WAIT, and says so in venv.json.
     let json = venv_dir()?.join("venv.json");
     let v: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&json).map_err(fail)?).map_err(fail)?;
     let port = v["port"].as_u64().ok_or("no port in venv.json")? as u16;
-    let launched = lvpm(&venv(), &["launch"]);
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     for _ in 0..60 {
         if TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok() {
