@@ -28,7 +28,8 @@ Feature: A project's packages go into the LabVIEW installation itself (#57)
     And LabVIEW holds "vi.lib/lvpm_linux_relink_test/sub/Relink Packages.vi"
     And the relink VI it named lists "sub/Relink Packages.vi" below "vi.lib/lvpm_linux_relink_test"
     When I run "lvpm list"
-    Then stdout lists 2 packages as relinked
+    Then the exit code is 0
+    And stdout lists 2 packages as relinked
     When I run "lvpm run-hooks lvpm_linux_test --labview-version 2026"
     Then the exit code is 0
     When I run "lvpm refresh --labview-version 2026"

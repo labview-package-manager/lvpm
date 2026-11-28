@@ -42,22 +42,26 @@ Set-Content -Path $ini -Value $pinned -Encoding ascii
 # Without NI's headless switch a container's LabVIEW blocks on an activation
 # prompt nobody sees and never opens VI Server (CI, 2026-10-26: no port at
 # all). Only this LabVIEW gets it: the harness picks its children's per scenario.
-$env:LV_RTE_HEADLESS = '1'
-Start-Process (Join-Path $labview 'LabVIEW.exe')
-Remove-Item Env:LV_RTE_HEADLESS
-$deadline = (Get-Date).AddMinutes(5)
-while (-not (Test-NetConnection 127.0.0.1 -Port $port -InformationLevel Quiet -WarningAction SilentlyContinue)) {
-    # By name, not by the started process, in case LabVIEW.exe hands off and
-    # exits (not measured in the image; a renamed child would fail here).
-    if (-not (Get-Process LabVIEW -ErrorAction SilentlyContinue)) { Fail "infrastructure: LabVIEW exited before VI Server answered on port $port" }
-    if ((Get-Date) -gt $deadline) {
-        # Where LabVIEW does listen, if anywhere, says whether the port or the start is wrong.
-        $listening = (Get-Process LabVIEW | ForEach-Object { Get-NetTCPConnection -OwningProcess $_.Id -State Listen -ErrorAction SilentlyContinue } | ForEach-Object LocalPort) -join ', '
-        $dialogs = Get-ChildItem "$env:TEMP\LabVIEW_*_headless_*_cur.txt" -ErrorAction SilentlyContinue | Get-Content -Raw
-        Fail "infrastructure: LabVIEW did not answer VI Server on port $port within 5 minutes (LabVIEW listens on: $(if ($listening) { $listening } else { 'nothing' }))" "$dialogs"
+function Test-Answers { Test-NetConnection 127.0.0.1 -Port $port -InformationLevel Quiet -WarningAction SilentlyContinue }
+function Start-LabVIEW {
+    $env:LV_RTE_HEADLESS = '1'
+    Start-Process (Join-Path $labview 'LabVIEW.exe')
+    Remove-Item Env:LV_RTE_HEADLESS
+    $deadline = (Get-Date).AddMinutes(5)
+    while (-not (Test-Answers)) {
+        # By name, not by the started process, in case LabVIEW.exe hands off and
+        # exits (not measured in the image; a renamed child would fail here).
+        if (-not (Get-Process LabVIEW -ErrorAction SilentlyContinue)) { Fail "infrastructure: LabVIEW exited before VI Server answered on port $port" }
+        if ((Get-Date) -gt $deadline) {
+            # Where LabVIEW does listen, if anywhere, says whether the port or the start is wrong.
+            $listening = (Get-Process LabVIEW | ForEach-Object { Get-NetTCPConnection -OwningProcess $_.Id -State Listen -ErrorAction SilentlyContinue } | ForEach-Object LocalPort) -join ', '
+            $dialogs = Get-ChildItem "$env:TEMP\LabVIEW_*_headless_*_cur.txt" -ErrorAction SilentlyContinue | Get-Content -Raw
+            Fail "infrastructure: LabVIEW did not answer VI Server on port $port within 5 minutes (LabVIEW listens on: $(if ($listening) { $listening } else { 'nothing' }))" "$dialogs"
+        }
+        Start-Sleep 5
     }
-    Start-Sleep 5
 }
+Start-LabVIEW
 
 $binary = Get-Item "$src\target\acceptance.exe" -ErrorAction SilentlyContinue
 if (-not $binary) { Fail "no acceptance test binary at $src\target\acceptance.exe" }
@@ -75,11 +79,17 @@ Write-Host $log
 if ($log -match 'no recording `') {
     $golden = "$src\tests\golden"
     $before = @(Get-ChildItem $golden -Directory | ForEach-Object Name)
-    $env:LVPM_RECORD = '1'; & $binary.FullName *> $null; Remove-Item Env:LVPM_RECORD
+    # The @disposable-labview scenarios may have stopped LabVIEW; they record nothing.
+    if (-not (Test-Answers)) { Start-LabVIEW }
+    $env:LVPM_RECORD = '1'; $env:LVPM_TEST_DISPOSABLE_LABVIEW = '0'
+    $recorded = (& $binary.FullName 2>&1 | ForEach-Object { "$_" } | Out-String)
+    $recStatus = $LASTEXITCODE
+    Remove-Item Env:LVPM_RECORD
     $new = @(Get-ChildItem $golden -Directory | Where-Object { $before -notcontains $_.Name })
     New-Item -ItemType Directory -Force C:\out\golden | Out-Null
     foreach ($d in $new) { Copy-Item $d.FullName -Destination C:\out\golden\$($d.Name) -Recurse -Force }
     $shown = foreach ($d in $new) { foreach ($f in Get-ChildItem $d.FullName -File) { "==> $($d.Name)/$($f.Name)"; Get-Content $f.FullName -Raw } }
+    if ($recStatus -ne 0) { $shown = @($shown) + "the recording run failed too (exit $recStatus):" + $recorded }
     Fail "missing recordings, recorded here: $($new.Name -join ', ') (the golden artifact holds them, to commit)" ($shown -join "`n")
 }
 

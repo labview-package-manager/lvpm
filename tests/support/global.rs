@@ -1,4 +1,6 @@
-//! The one place the characterization touches the LabVIEW installation: a
+//! The one place the characterization touches a developer's LabVIEW
+//! installation (the `@disposable-labview` scenarios change only a CI
+//! container's, see `steps/global_install.rs`): a
 //! fixture package installed with `--labview-version`, run through every
 //! command that acts on the installation, and removed again.
 //!
@@ -51,6 +53,15 @@ pub fn fixture_dir(labview_dir: &Path) -> PathBuf {
 /// lvpm's store for installations, `%ProgramData%/lvpm`.
 pub fn store_dir(program_data: &Path) -> PathBuf {
     program_data.join(STORE_DIR)
+}
+
+/// lvpm's store for installations on this machine: `%ProgramData%/lvpm`,
+/// `/var/lib/lvpm` on Linux.
+pub fn store() -> PathBuf {
+    match cfg!(windows) {
+        true => store_dir(&program_data()),
+        false => PathBuf::from("/var/lib/lvpm"),
+    }
 }
 
 /// Every `<store>/<target>/<subdir>/<file>` for the fixture, one per target.

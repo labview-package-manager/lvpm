@@ -41,14 +41,6 @@ fn output_text(world: &CliWorld) -> String {
     format!("{}\n{}", out.stdout, out.stderr)
 }
 
-/// lvpm's store for installations: `%ProgramData%/lvpm`, `/var/lib/lvpm`.
-pub(super) fn store() -> PathBuf {
-    match cfg!(windows) {
-        true => global::store_dir(&global::program_data()),
-        false => PathBuf::from("/var/lib/lvpm"),
-    }
-}
-
 #[given("a disposable LabVIEW 2026 and a project for it")]
 async fn disposable_labview(world: &mut CliWorld) {
     world.sandbox.use_disposable_labview();
@@ -178,7 +170,7 @@ async fn documents_hold(world: &mut CliWorld, holds: String, relative: String) {
 
 #[then(regex = r#"^lvpm's store has an install record of "([^"]+)" for LabVIEW 2026$"#)]
 async fn store_record(_world: &mut CliWorld, name: String) {
-    let path = store()
+    let path = global::store()
         .join("LabVIEW-2026-64bit")
         .join("installed")
         .join(format!("{name}.json"));

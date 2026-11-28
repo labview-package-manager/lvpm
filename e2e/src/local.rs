@@ -201,6 +201,7 @@ fn install_records() -> Check {
 }
 
 // scenario: 57-direct-uninstall.feature: a backslashed Target Dir lands in real subfolders
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn backslashed_target_dir() -> Check {
     ok(
         &global(),
@@ -577,6 +578,7 @@ fn uninstall_legacy_records() -> Check {
 }
 
 // scenario: 54-install-uninstall.feature: --no-project and --all keep uninstall direct
+// scenario: 57-direct-uninstall.feature: uninstall --all leaves the venv with nothing installed
 fn uninstall_venv_all() -> Check {
     ok(&venv(), &["uninstall", "--all"])?;
     for name in [

@@ -26,8 +26,9 @@ Feature: Real packages from the public indexes go in and out cleanly (#57)
     And the command's output matches "LabVIEW relink: skipped"
     And the command's output does not match "linkfix could not complete"
     When I run "lvpm list"
-    Then stdout lists every package lvpm.toml declares
-    And the command's output matches "(?mi)^dataflow_g_lib_g_image .*hooks skipped: [^)]*\bPostInstall\b"
+    Then the exit code is 0
+    And stdout lists every package lvpm.toml declares
+    And the command's output matches "(?m)^(?i:dataflow_g_lib_g_image) [^\n]*hooks skipped: [^)\n]*\bPostInstall\b"
     And every file in lvpm's install records is on disk
     Given LabVIEW 2026 is closed
     When I run "lvpm uninstall --all"
@@ -39,7 +40,8 @@ Feature: Real packages from the public indexes go in and out cleanly (#57)
     When I run "lvpm relink --all"
     Then the exit code is 0
     When I run "lvpm list"
-    Then stdout has no line containing "NOT relinked"
+    Then the exit code is 0
+    And stdout has no line containing "NOT relinked"
     Given LabVIEW 2026 is closed
     When I run "lvpm uninstall --all"
     Then the exit code is 0
@@ -63,6 +65,7 @@ Feature: Real packages from the public indexes go in and out cleanly (#57)
     And the command's output matches "linkfix: skipped \(--relink selects LabVIEW instead\)"
     And the command's output does not match "linkfix: preparing"
     When I run "lvpm list"
-    Then the command's output matches " relinked"
+    Then the exit code is 0
+    And the command's output matches " relinked"
     And stdout has no line containing "NOT relinked"
     And the LabVIEW tree is as in the snapshot: no file added, gone or changed

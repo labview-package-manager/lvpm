@@ -3,7 +3,6 @@
 //! which also keeps it off the network on a plain `cargo test`.
 
 use crate::CliWorld;
-use crate::steps::global_install::store;
 use crate::support::project::MANIFEST_FILE;
 use crate::support::sandbox::{NO_PROXY_ENV_VARS, PROXY_ENV_VARS};
 use cucumber::{given, then};
@@ -130,7 +129,7 @@ async fn list_complete(world: &mut CliWorld) {
 #[then("every file in lvpm's install records is on disk")]
 async fn records_on_disk(_world: &mut CliWorld) {
     let mut files = Vec::new();
-    for target in std::fs::read_dir(store()).expect("read lvpm's store") {
+    for target in std::fs::read_dir(crate::support::global::store()).expect("read lvpm's store") {
         let installed = target.expect("a store entry").path().join("installed");
         let Ok(entries) = std::fs::read_dir(&installed) else {
             continue;

@@ -95,3 +95,13 @@ Feature: A direct uninstall follows the dependencies in the install records (#57
     When I run "lvpm install lvpm_e2e_backslash --no-relink --no-project"
     Then the exit code is 0
     And the venv holds "lvpm_e2e_backslash/vi.lib/lvpm_e2e_backslash/sub/fixture.txt"
+
+  Scenario: uninstall --all leaves the venv with nothing installed
+    When I run "lvpm uninstall --all"
+    Then the exit code is 0
+    And the venv has no install records
+    And the venv holds no files of "lvpm_e2e_root"
+    And the venv holds no files of "lvpm_e2e_shared"
+    When I run "lvpm list"
+    Then the exit code is 0
+    And stdout has the line "lvpm has installed nothing into this target"

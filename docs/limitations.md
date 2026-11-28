@@ -27,10 +27,10 @@
   [Package notes](package-notes.md) lists them.
 - `lvpm launch` checks install records, not file contents: a package VI
   edited or resaved since install is not detected.
-- In NI's LabVIEW Linux images CI runs only the smoke flow
+- In NI's 2025 LabVIEW Linux image CI runs only the smoke flow
   ([Continuous integration](https://github.com/ThatsTheEnd/lvpm/blob/main/CONTRIBUTING.md#continuous-integration));
-  the `@labview` acceptance scenarios run in the Windows image only. Linux
-  does not yet honour a package's `Exclusive_OS` ([Linux](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/linux.md)).
+  the `@labview` acceptance scenarios run in the 2026 Windows and Linux
+  images, `@windows-only` ones on Windows only. Linux does not yet honour a package's `Exclusive_OS` ([Linux](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/linux.md)).
 - `lvpm build` packages one library's members as a `.lvpkg`, lvpm's own
   format: no build hooks, no probes or templates from outside the library.
   VIPM cannot read it, so don't hand it to VIPM users

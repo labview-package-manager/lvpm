@@ -565,10 +565,8 @@ impl Sandbox {
         // On Linux lvpm and the LabVIEW it starts read VI Server's settings
         // from $HOME, which a child has as the sandbox's home.
         if !cfg!(windows) {
-            let conf = Path::new("natinst/.config")
-                .join(format!("LabVIEW-{LABVIEW_YEAR}"))
-                .join("labview.conf");
-            let real = PathBuf::from(std::env::var_os("HOME").expect("HOME is set")).join(&conf);
+            let real = PathBuf::from(std::env::var_os("HOME").expect("HOME is set"))
+                .join(labview_conf_below_home());
             let copy = self.global_labview_conf();
             std::fs::create_dir_all(copy.parent().unwrap()).expect("create the conf folder");
             std::fs::copy(&real, &copy)
@@ -584,11 +582,7 @@ impl Sandbox {
 
     /// The global LabVIEW's `labview.conf` as a child sees it, on Linux.
     pub fn global_labview_conf(&self) -> PathBuf {
-        self.root()
-            .join(HOME_DIR)
-            .join("natinst/.config")
-            .join(format!("LabVIEW-{LABVIEW_YEAR}"))
-            .join("labview.conf")
+        self.root().join(HOME_DIR).join(labview_conf_below_home())
     }
 
     /// From now on, run the sandbox's children with `LV_RTE_HEADLESS` set (or
@@ -949,6 +943,13 @@ impl Drop for Sandbox {
             process::stop_processes_in(&self.venv_dir());
         }
     }
+}
+
+/// Where LabVIEW on Linux keeps its preferences, below the user's home.
+fn labview_conf_below_home() -> PathBuf {
+    Path::new("natinst/.config")
+        .join(format!("LabVIEW-{LABVIEW_YEAR}"))
+        .join("labview.conf")
 }
 
 #[cfg(test)]

@@ -177,6 +177,19 @@ async fn records_list_dependencies(world: &mut CliWorld, step: &cucumber::gherki
 
 #[then(regex = r#"^the venv has install records for exactly (.+)$"#)]
 async fn records_exactly(world: &mut CliWorld, names: String) {
+    let mut want: Vec<String> = names.split(", ").map(str::to_owned).collect();
+    want.sort();
+    assert_eq!(record_names(world), want, "{:?}", world.last_output);
+}
+
+#[then("the venv has no install records")]
+async fn no_records(world: &mut CliWorld) {
+    let have = record_names(world);
+    assert!(have.is_empty(), "{have:?}: {:?}", world.last_output);
+}
+
+/// The packages the venv has install records for, sorted.
+fn record_names(world: &CliWorld) -> Vec<String> {
     let dir = world.sandbox.venv_dir().join("installed");
     let mut have: Vec<String> = std::fs::read_dir(&dir)
         .map(|entries| {
@@ -187,9 +200,7 @@ async fn records_exactly(world: &mut CliWorld, names: String) {
         })
         .unwrap_or_default();
     have.sort();
-    let mut want: Vec<String> = names.split(", ").map(str::to_owned).collect();
-    want.sort();
-    assert_eq!(have, want, "{:?}", world.last_output);
+    have
 }
 
 /// The path after the package name is below the venv's `packages/<name>/1`.

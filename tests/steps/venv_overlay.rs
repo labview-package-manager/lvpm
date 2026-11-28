@@ -92,16 +92,20 @@ async fn no_dot_lvpm(world: &mut CliWorld) {
 }
 
 /// A listening port is not yet a LabVIEW that opens VIs: e2e's overlay check
-/// probes one of LabVIEW's own VIs first, 30 times 2 s apart.
+/// probes one of LabVIEW's own VIs first, 2 s apart. Here each try gets 5 s
+/// and all of them a minute, as the step says.
 #[given("the venv's LabVIEW opens LabVIEW's General Error Handler.vi within a minute")]
 async fn venv_labview_opens_vis(world: &mut CliWorld) {
     let probe = ["vi.lib", "Utility", "error.llb", "General Error Handler.vi"]
         .iter()
         .fold(world.sandbox.labview_dir(), |dir, part| dir.join(part));
     let probe = probe.to_string_lossy();
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
     let mut last = None;
-    for _ in 0..30 {
-        let out = world.sandbox.run_lvpm(&["vi-probe", &probe], None);
+    while std::time::Instant::now() < deadline {
+        let out = world
+            .sandbox
+            .run_lvpm(&["vi-probe", &probe, "--timeout", "5"], None);
         if out.exit_code == 0 {
             return;
         }

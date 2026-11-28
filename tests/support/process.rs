@@ -595,7 +595,9 @@ mod tests {
         ));
     }
 
-    /// A copy of `sleep` named `labview` in the venv, and one named `other`.
+    /// `sleep` linked as `labview` in the venv, and as `other`. A link, not a
+    /// copy: exec'ing a file just written can fail with ETXTBSY while another
+    /// test thread forks.
     #[cfg(target_os = "linux")]
     #[test]
     fn the_linux_sweep_stops_an_allowed_program_in_the_venv_and_nothing_else() {
@@ -606,9 +608,9 @@ mod tests {
         let venv = scratch.path().join("work").join(".lv-venv");
         std::fs::create_dir_all(&venv).unwrap();
         let spawn = |program: &str| {
-            let copy = venv.join(program);
-            std::fs::copy("/bin/sleep", &copy).unwrap();
-            Command::new(copy).arg("60").spawn().unwrap()
+            let link = venv.join(program);
+            std::os::unix::fs::symlink("/bin/sleep", &link).unwrap();
+            Command::new(link).arg("60").spawn().unwrap()
         };
         let (mut labview, mut other) = (spawn("labview"), spawn("other"));
 

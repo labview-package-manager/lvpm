@@ -48,18 +48,22 @@ awk -v port=$port '{ print } $0 == "[LabVIEW]" { print "server.tcp.enabled=True"
 # Without NI's headless switch a container's LabVIEW blocks on an activation
 # prompt nobody sees and never opens VI Server. Only this LabVIEW gets it: the
 # harness picks its children's per scenario.
-LV_RTE_HEADLESS=1 "$labview" > /dev/null 2>&1 &
-deadline=$((SECONDS + 300))
-until (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; do
-  # By name, not by the started process, in case labview hands off and exits.
-  pids=$(grep -lix labview /proc/[0-9]*/comm 2>/dev/null)
-  [ -n "$pids" ] || fail "infrastructure: LabVIEW exited before VI Server answered on port $port"
-  if [ $SECONDS -gt $deadline ]; then
-    dialogs=$(cat /tmp/LabVIEW_*_headless_*_cur.txt 2>/dev/null)
-    fail "infrastructure: LabVIEW did not answer VI Server on port $port within 5 minutes" "$dialogs"
-  fi
-  sleep 5
-done
+answers() { (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; }
+start_labview() {
+  LV_RTE_HEADLESS=1 "$labview" > /dev/null 2>&1 &
+  local deadline=$((SECONDS + 300))
+  until answers; do
+    # By name, not by the started process, in case labview hands off and exits.
+    pids=$(grep -lix labview /proc/[0-9]*/comm 2>/dev/null)
+    [ -n "$pids" ] || fail "infrastructure: LabVIEW exited before VI Server answered on port $port"
+    if [ $SECONDS -gt $deadline ]; then
+      dialogs=$(cat /tmp/LabVIEW_*_headless_*_cur.txt 2>/dev/null)
+      fail "infrastructure: LabVIEW did not answer VI Server on port $port within 5 minutes" "$dialogs"
+    fi
+    sleep 5
+  done
+}
+start_labview
 
 binary=$src/target/acceptance
 [ -x "$binary" ] || fail "no acceptance test binary at $binary"
@@ -76,7 +80,9 @@ echo "$log"
 if grep -q 'no recording `' <<<"$log"; then
   golden=$src/tests/golden
   before=$(ls "$golden")
-  LVPM_RECORD=1 "$binary" > /dev/null 2>&1
+  # The @disposable-labview scenarios may have stopped LabVIEW; they record nothing.
+  answers || start_labview
+  recorded=$(LVPM_TEST_DISPOSABLE_LABVIEW=0 LVPM_RECORD=1 "$binary" 2>&1); rec_status=$?
   new=$(comm -13 <(sort <<<"$before") <(ls "$golden" | sort))
   mkdir -p /out/golden
   shown=
@@ -84,6 +90,7 @@ if grep -q 'no recording `' <<<"$log"; then
     cp -r "$golden/$d" /out/golden/
     for f in "$golden/$d"/*; do shown+="==> $d/$(basename "$f")"$'\n'"$(cat "$f")"$'\n'; done
   done
+  [ $rec_status = 0 ] || shown+=$'\n'"the recording run failed too (exit $rec_status):"$'\n'"$recorded"
   fail "missing recordings, recorded here: $(echo $new) (the golden artifact holds them, to commit)" "$shown"
 fi
 
