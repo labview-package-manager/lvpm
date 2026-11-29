@@ -8,6 +8,10 @@
     zip over HTTPS, verifies its SHA-256, and installs lvpm.exe with the VIs it ships beside
     it (relink-package.vi, build-app.vi).
 
+    It also registers the .lvpkg file type for the user (HKCU\Software\Classes,
+    no elevation): Explorer shows a package as a "LabVIEW package" with
+    lvpkg.ico. Name and icon only; there is no open verb.
+
     The download is verified against every reference available before
     anything is extracted:
       - the SHA-256 digest GitHub records for the release asset,
@@ -114,6 +118,7 @@ if ($BuildLocal) {
         foreach ($vi in @('relink-package.vi', 'build-app.vi')) {
             Copy-Item -LiteralPath (Join-Path $viDir $vi) -Destination $payload
         }
+        Copy-Item -LiteralPath (Join-Path (Split-Path $manifest -Parent) 'docs\assets\lvpkg.ico') -Destination $payload
         foreach ($name in @('README.md', 'LICENSE-MIT', 'LICENSE-APACHE')) {
             Copy-Item -LiteralPath (Join-Path (Split-Path $manifest -Parent) $name) -Destination $payload
         }
@@ -154,6 +159,41 @@ function Select-Release($Releases, [bool]$Stable) {
     @($Releases) |
         Where-Object { -not $_.draft -and (-not $Stable -or -not $_.prerelease) } |
         Select-Object -First 1
+}
+
+# The same keys as the MSI's (wix/main.wxs). CreateSubKey keeps what a key
+# already holds; New-Item -Force would empty it. .lvpkg is written last, so a
+# failure part-way never points it at an unfinished type.
+function Register-LvpkgFileType([string]$Icon) {
+    $classes = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Classes')
+    try {
+        foreach ($entry in @(
+                @('lvpm.lvpkg\DefaultIcon', $Icon),
+                @('lvpm.lvpkg', 'LabVIEW package'),
+                @('.lvpkg', 'lvpm.lvpkg'))) {
+            $key = $classes.CreateSubKey($entry[0])
+            try { $key.SetValue('', $entry[1]) } finally { $key.Close() }
+        }
+    } finally {
+        $classes.Close()
+    }
+}
+
+# Tells Explorer to reload the icons; $false if it could not.
+function Send-AssociationChanged {
+    try {
+        if (-not ('Lvpm.Shell' -as [type])) {
+            Add-Type -Namespace Lvpm -Name Shell -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);'
+        }
+        $SHCNE_ASSOCCHANGED = 0x08000000
+        $SHCNF_IDLIST = 0
+        [Lvpm.Shell]::SHChangeNotify($SHCNE_ASSOCCHANGED, $SHCNF_IDLIST, [IntPtr]::Zero, [IntPtr]::Zero)
+        return $true
+    } catch {
+        # Constrained Language Mode blocks Add-Type; the keys are written.
+        Write-Warning "type:    .lvpkg is registered, but Explorer was not told: $_"
+        return $false
+    }
 }
 
 # ------------------------------------------------------ resolve release ----
@@ -251,6 +291,23 @@ try {
     Copy-Item -Path (Join-Path $exe.DirectoryName '*') -Destination $InstallDir -Recurse -Force
     Get-ChildItem -Path $InstallDir -Recurse -File | Unblock-File
     Write-Host "install: $InstallDir"
+
+    # Releases before the icon shipped have no lvpkg.ico.
+    # Absolute: Explorer reads DefaultIcon from any working directory.
+    $icon = Join-Path (Resolve-Path -LiteralPath $InstallDir).ProviderPath 'lvpkg.ico'
+    if (Test-Path -LiteralPath $icon -PathType Leaf) {
+        # Only a name and an icon: a failure must not stop the install halfway.
+        try {
+            Register-LvpkgFileType $icon
+            if (Send-AssociationChanged) {
+                Write-Host "type:    .lvpkg is a LabVIEW package (told Explorer)"
+            }
+        } catch {
+            Write-Warning "type:    .lvpkg may not be registered: $_"
+        }
+    } else {
+        Write-Host "type:    .lvpkg not registered: this release has no lvpkg.ico"
+    }
 
     if (-not $NoPath) {
         $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')

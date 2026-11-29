@@ -18,10 +18,16 @@ is out, but never installs it
 
 [scripts/install.ps1](https://github.com/ThatsTheEnd/lvpm/blob/main/scripts/install.ps1) fetches the latest release,
 verifies the zip's SHA-256 against the digest GitHub records for it (and
-against a `SHA256SUMS` file when a release ships one), extracts `lvpm.exe` and the VIs it ships beside it
-to `%LOCALAPPDATA%\lvpm\bin`, removes Windows' mark-of-the-web from the
-files and adds the folder to your user `PATH`. It runs nothing it downloaded
-except `lvpm --version` at the end. Read it first; it is short.
+against a `SHA256SUMS` file when a release ships one), extracts `lvpm.exe`,
+the VIs and `lvpkg.ico` it ships beside it to `%LOCALAPPDATA%\lvpm\bin`,
+removes Windows' mark-of-the-web from the files and adds the folder to your
+user `PATH`. It also registers the `.lvpkg`
+file type for you, so Explorer shows a package as a "LabVIEW package" with
+lvpm's icon. It sets no program to open one with. To remove it, delete
+`HKCU\Software\Classes\.lvpkg` and `HKCU\Software\Classes\lvpm.lvpkg`. Releases
+without `lvpkg.ico` in their zip register nothing. It runs
+nothing it downloaded except `lvpm --version` at the end. Read it first; it is
+short.
 
 ```powershell
 cd $env:TEMP
@@ -46,7 +52,8 @@ refuses to run scripts:
 Download `lvpm-x86_64-pc-windows-msvc.msi` from the
 [Releases](https://github.com/ThatsTheEnd/lvpm/releases) page and run it. It
 installs per-user to `%LOCALAPPDATA%\lvpm\bin`, adds that folder to your user
-`PATH`, and upgrades an earlier install in place.
+`PATH`, registers the `.lvpkg` file type as the install script does, and
+upgrades an earlier install in place. Uninstalling it removes the registration.
 
 Or download `lvpm-x86_64-pc-windows-msvc.zip`, right-click it, tick
 **Unblock**, extract, and put the folder on your `PATH`. Releases up to

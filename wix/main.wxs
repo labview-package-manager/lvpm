@@ -19,6 +19,11 @@
       folders are removed on uninstall (ICE64).
     - Ships relink-package.vi and build-app.vi beside lvpm.exe, which
       looks for them there (crates/lvpm-core/src/relink.rs).
+    - Registers the .lvpkg file type for the user (HKCU\Software\Classes):
+      the name "LabVIEW package" and lvpkg.ico, shipped beside lvpm.exe. No
+      open verb. Uninstall removes these values, and the keys once empty;
+      anything else a user keeps there stays. scripts/install.ps1 writes the
+      same ones.
 
   cargo-wix variables used here: Version, CargoTargetBinDir.
 -->
@@ -80,6 +85,17 @@
                             <RegistryValue Root='HKCU' Key='Software\lvpm' Name='build-app.vi'
                                 Type='string' Value='[#buildappvi]' KeyPath='yes'/>
                         </Component>
+                        <Component Id='LvpkgFileType' Guid='F52D4F0F-D262-45EE-A3E8-C40FDC2A73D2'>
+                            <File Id='lvpkgico' Name='lvpkg.ico' DiskId='1' Source='docs\assets\lvpkg.ico'/>
+                            <RegistryValue Root='HKCU' Key='Software\lvpm' Name='lvpkg.ico'
+                                Type='string' Value='[#lvpkgico]' KeyPath='yes'/>
+                            <RegistryValue Root='HKCU' Key='Software\Classes\.lvpkg'
+                                Type='string' Value='lvpm.lvpkg'/>
+                            <RegistryValue Root='HKCU' Key='Software\Classes\lvpm.lvpkg'
+                                Type='string' Value='LabVIEW package'/>
+                            <RegistryValue Root='HKCU' Key='Software\Classes\lvpm.lvpkg\DefaultIcon'
+                                Type='string' Value='[#lvpkgico]'/>
+                        </Component>
                         <Component Id='Path' Guid='5B493AB7-0E84-4A8E-8B3F-A0E99B41FE04'>
                             <Environment
                                 Id='PATH'
@@ -116,6 +132,7 @@
             <ComponentRef Id='binary0'/>
             <ComponentRef Id='RelinkVi'/>
             <ComponentRef Id='BuildAppVi'/>
+            <ComponentRef Id='LvpkgFileType'/>
             <ComponentRef Id='Notices'/>
 
             <Feature

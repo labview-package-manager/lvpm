@@ -65,6 +65,11 @@ skips them. What needs a running
 LabVIEW (relink, hooks, the overlay loading) is covered by the suite in `ci/e2e/`, which CI runs on every pull
 request that changes code (a docs-only pull request skips it).
 
+Scenarios tagged `@registry` write your registry (`HKCU`) and run only on Windows
+with `LVPM_TEST_REGISTRY=1`; each saves the keys it touches and puts them back.
+`@msi` ones also need `LVPM_TEST_MSI=1` and the WiX Toolset v3 (found through
+`WIX`), and refuse to run while an lvpm MSI is installed for you. CI sets both.
+
 ## Contribution workflow
 
 - Keep changes focused and easy to review.
@@ -270,8 +275,8 @@ From a Windows checkout with the build tools installed:
 ```
 
 This runs `cargo build --release --locked`, packages the executable,
-README and licenses into a temporary zip, verifies its SHA-256, and uses
-the normal release installation path. It replaces any existing per-user
+the VIs, lvpkg.ico, README and licenses into a temporary zip, verifies
+its SHA-256, and uses the normal release installation path. It replaces any existing per-user
 lvpm in `%LOCALAPPDATA%\lvpm\bin` and adds that directory to your user
 `PATH`. No GitHub release or cargo-dist setup is required. The version
 remains the one declared in Cargo.toml; temporary packaging files are removed.

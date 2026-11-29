@@ -35,10 +35,14 @@ pr-run-mode = "plan"
 # The two VIs lvpm hands to LabVIEW ship beside the executable, not inside it:
 # Microsoft Defender flagged an unsigned exe that writes a blob out and hands
 # it to another process. build.rs records their hashes (crates/lvpm-core).
+#
+# lvpkg.ico is the icon of the .lvpkg file type, which install.ps1 and the
+# MSI register.
 include = [
   "THIRD-PARTY-LICENSES.txt",
   "crates/lvpm-core/src/lv-src/relink-package.vi",
   "crates/lvpm-core/src/lv-src/build-app.vi",
+  "docs/assets/lvpkg.ico",
 ]
 github-build-setup = "../build-setup.yml"
 

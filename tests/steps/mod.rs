@@ -11,6 +11,7 @@ pub mod core_io;
 pub mod destination;
 pub mod direct_uninstall;
 pub mod docs;
+pub mod file_type;
 pub mod github;
 pub mod global_install;
 pub mod global_labview;
