@@ -57,7 +57,7 @@ start_labview() {
     pids=$(grep -lix labview /proc/[0-9]*/comm 2>/dev/null)
     [ -n "$pids" ] || fail "infrastructure: LabVIEW exited before VI Server answered on port $port"
     if [ $SECONDS -gt $deadline ]; then
-      dialogs=$(cat /tmp/LabVIEW_*_headless_*_cur.txt 2>/dev/null)
+      dialogs=$(cat /tmp/labview_*_headless_*_cur.txt 2>/dev/null)
       fail "infrastructure: LabVIEW did not answer VI Server on port $port within 5 minutes" "$dialogs"
     fi
     sleep 5
@@ -96,7 +96,7 @@ fi
 
 if [ $status != 0 ]; then
   # What a headless LabVIEW that never answered was showing: its dialog logs.
-  for f in /tmp/LabVIEW_*_headless_*_cur.txt; do
+  for f in /tmp/labview_*_headless_*_cur.txt; do
     [ -f "$f" ] && echo "==> $f" && cat "$f"
   done
   fail "the @labview scenarios failed (exit $status)" "$log"

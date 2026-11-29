@@ -72,7 +72,7 @@ const RUN_TIMEOUT: Duration = Duration::from_secs(600);
 const HEADLESS_ENV_VAR: &str = "LV_RTE_HEADLESS";
 /// The only variables a child inherits from the test process: enough for
 /// Windows and the Rust runtime to work, and nothing that names a person, a
-/// machine or a configuration.
+/// machine or a configuration, but the two NI's Linux image gives LabVIEW.
 const INHERITED_ENV_VARS: &[&str] = &[
     "SystemRoot",
     "windir",
@@ -91,6 +91,9 @@ const INHERITED_ENV_VARS: &[&str] = &[
     "ProgramW6432",
     "CommonProgramFiles",
     "ProgramData",
+    // NI's Linux image sets these for its LabVIEW, which a child starts.
+    "USER",
+    "EnableCICDFeaturesForLabVIEW",
 ];
 /// Proxy variables, in the spellings different libraries read.
 const PROXY_ENV_VARS: &[&str] = &["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"];
@@ -754,6 +757,11 @@ impl Sandbox {
         let install = venv::find_labview(&listing.stdout, LABVIEW_YEAR)
             .unwrap_or_else(|| panic!("LabVIEW {LABVIEW_YEAR} is not installed: {listing:?}"));
         self.learned().labview = Some(install);
+        // A venv's ini is copied from the conf in $HOME, so a child must find
+        // the real one there (NI's image keeps `unattended=True` in it).
+        if !cfg!(windows) && real_labview_conf().is_file() {
+            self.copy_labview_conf_into_home();
+        }
     }
 
     fn learn_venv_port(&self) {
