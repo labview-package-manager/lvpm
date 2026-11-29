@@ -690,6 +690,11 @@ impl Sandbox {
                 command.env(name, value);
             }
         }
+        // A LabVIEW started without USER never answers VI Server on Linux. NI's
+        // image runs as root, which names no person; any other user stays out.
+        if !cfg!(windows) && std::env::var_os("USER").is_some_and(|user| user == "root") {
+            command.env("USER", "root");
+        }
         let root = self.root();
         let home = root.join(HOME_DIR);
         let local_sources: Vec<PathBuf> = std::iter::once(root.join(LOCAL_PACKAGES_DIR))
