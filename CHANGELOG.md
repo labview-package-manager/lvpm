@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.4.0-rc.2 (2026-11-29)
+
+Second release candidate of 0.4.0. The notes for 0.3.1 users are under 0.4.0-rc.1.
+
+### Bug Fixes
+
+* **install:** resolve OGPM's `<OpenG.lib>` Target Dir token, so OpenG packages such as `oglib_lvzip` install ([#92](https://github.com/labview-package-manager/lvpm/pull/92)) ([30e6c8e](https://github.com/labview-package-manager/lvpm/commit/30e6c8e7ce409aee8535da4a104e0eb016c092c6))
+
+## 0.4.0-rc.1 (2026-11-29)
+
+Release candidate of 0.4.0, the first release of the merged project: this
+repository's lvpm 0.3.1 and the ThatsTheEnd/lvpm fork (0.27.0). The fork's
+changes are listed under 0.27.0 and earlier.
+
+### What changes for 0.3.1 users
+
+* `lvpm install` and `lvpm uninstall` by name now also lock and sync, and install writes `>=x` into `lvpm.toml`.
+* `lvpm sync` removes installed packages that are not in the lock, after asking.
+* A project without a lock needs one `lvpm sync`.
+* Hooks are off by default.
+* `install --no-hooks`, `--no-save` and `--manifest` are gone.
+* `labview` is required in `lvpm.toml`.
+* The first source wins.
+* venv logs are JSON events.
+
 ## [0.27.0](https://github.com/ThatsTheEnd/lvpm/compare/v0.26.0...v0.27.0) (2026-11-12)
 
 
