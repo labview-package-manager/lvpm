@@ -9,6 +9,9 @@
 //! the test repo on ghcr.io and a login, and run only with `LVPM_TEST_GHCR=1`.
 //! `@registry` scenarios write the user's registry and run only on Windows with
 //! `LVPM_TEST_REGISTRY=1`; `@msi` ones also need `LVPM_TEST_MSI=1` and WiX v3.
+//! `@disposable-labview` scenarios change or stop the LabVIEW installation, and
+//! run only with `LVPM_TEST_DISPOSABLE_LABVIEW=1`, which only CI's throwaway
+//! containers set.
 //! A failed step fails the run, and so does a skipped one: every step has a
 //! definition.
 
@@ -32,9 +35,10 @@ use support::global::GlobalRun;
 use support::golden::{Mode, Output};
 use support::sandbox::{LABVIEW_YEAR, Sandbox};
 use support::selection::{
-    Env, GHCR_ENV_VAR, GHCR_TAG, GLOBAL_TAG, INTERACTIVE_TAG, LABVIEW_TAG, MSI_ENV_VAR, MSI_TAG,
-    PENDING_TAG_PREFIX, PILOT_A_ENV_VAR, PILOT_B_ENV_VAR, PILOT_B_SOURCE_TAG, PILOT_SOURCE_TAG,
-    REGISTRY_ENV_VAR, REGISTRY_TAG, Selection, UNSAFE_TAG, pilot_not_run_line, select,
+    DISPOSABLE_LABVIEW_ENV_VAR, DISPOSABLE_TAG, Env, GHCR_ENV_VAR, GHCR_TAG, GLOBAL_TAG,
+    INTERACTIVE_TAG, LABVIEW_TAG, MSI_ENV_VAR, MSI_TAG, PENDING_TAG_PREFIX, PILOT_A_ENV_VAR,
+    PILOT_B_ENV_VAR, PILOT_B_SOURCE_TAG, PILOT_SOURCE_TAG, REGISTRY_ENV_VAR, REGISTRY_TAG,
+    Selection, UNSAFE_TAG, pilot_not_run_line, select,
 };
 
 /// The features the harness runs, relative to the package root. Later slices
@@ -94,6 +98,10 @@ const FEATURE_FILES: &[&str] = &[
     "tests/features/fork-adoption/47-sync-into-a-folder.feature",
     "tests/features/fork-adoption/54-install-uninstall.feature",
     "tests/features/fork-adoption/55-sync-asks.feature",
+    "tests/features/fork-adoption/57-direct-uninstall.feature",
+    "tests/features/fork-adoption/57-venv-overlay.feature",
+    "tests/features/fork-adoption/57-global-install.feature",
+    "tests/features/fork-adoption/57-public-indexes.feature",
     "tests/features/fork-adoption/68-install-groups.feature",
     "tests/features/fork-adoption/83-lvpkg-file-type.feature",
 ];
@@ -111,6 +119,10 @@ const PROGRAM: &str = "lvpm";
 pub struct CliWorld {
     pub sandbox: Sandbox,
     pub last_output: Option<Output>,
+    /// `last_output` before normalising, for a path a step must use as printed.
+    pub last_raw_output: Option<Output>,
+    /// The LabVIEW folder as a `@disposable-labview` scenario last saw it.
+    pub labview_tree: Option<support::snapshot::Snapshot>,
     /// The first run's output, when a scenario runs a command twice.
     pub first_output: Option<Output>,
     pub comparison: Option<Result<(), String>>,
@@ -172,6 +184,8 @@ impl CliWorld {
         CliWorld {
             sandbox: Sandbox::new(),
             last_output: None,
+            last_raw_output: None,
+            labview_tree: None,
             first_output: None,
             comparison: None,
             recordings: Vec::new(),
@@ -214,11 +228,22 @@ impl CliWorld {
             Some(PROGRAM),
             "a recorded command starts with `{PROGRAM}`: {command_line}"
         );
-        let args: Vec<&str> = words.collect();
+        // `<WORK>/a/b` is the sandbox's work folder joined with a and b,
+        // absolute: lvpm hands a VI path to LabVIEW as given (as e2e's do).
+        let args: Vec<String> = (words.map(|word| match word.strip_prefix("<WORK>/") {
+            Some(rest) => (rest.split('/'))
+                .fold(self.sandbox.work_dir(), |dir, part| dir.join(part))
+                .to_string_lossy()
+                .into_owned(),
+            None => word.to_string(),
+        }))
+        .collect();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
         // The registry's log is of this command alone.
         self.clear_registry_log();
         let output = self.sandbox.run_lvpm(&args, input);
         self.last_output = Some(self.sandbox.normalised(&output));
+        self.last_raw_output = Some(output);
     }
 }
 
@@ -244,6 +269,7 @@ struct ScenarioCounts {
     ghcr_not_run: usize,
     registry_not_run: usize,
     msi_not_run: usize,
+    disposable_not_run: usize,
 }
 
 /// Whatever a scenario started on its venv is stopped, and the MSI and registry
@@ -297,6 +323,8 @@ fn run_feature(
     let counted_registry = registry_not_run.clone();
     let msi_not_run = Arc::new(AtomicUsize::new(0));
     let counted_msi = msi_not_run.clone();
+    let disposable_not_run = Arc::new(AtomicUsize::new(0));
+    let counted_disposable = disposable_not_run.clone();
     let env = Env {
         test_labview: env_flag(TEST_LABVIEW_ENV_VAR),
         only_labview: env_flag(ONLY_LABVIEW_ENV_VAR),
@@ -307,6 +335,7 @@ fn run_feature(
         ghcr: env_flag(GHCR_ENV_VAR),
         registry: cfg!(windows) && env_flag(REGISTRY_ENV_VAR),
         msi: env_flag(MSI_ENV_VAR),
+        disposable_labview: env_flag(DISPOSABLE_LABVIEW_ENV_VAR),
     };
     let writer = futures::executor::block_on(
         CliWorld::cucumber()
@@ -345,6 +374,7 @@ fn run_feature(
                     Selection::NeedsGhcr => (&counted_ghcr, false),
                     Selection::NeedsRegistry => (&counted_registry, false),
                     Selection::NeedsMsi => (&counted_msi, false),
+                    Selection::NeedsDisposable => (&counted_disposable, false),
                 };
                 counter.fetch_add(1, Ordering::SeqCst);
                 runs
@@ -370,6 +400,7 @@ fn run_feature(
         ghcr_not_run: ghcr_not_run.load(Ordering::SeqCst),
         registry_not_run: registry_not_run.load(Ordering::SeqCst),
         msi_not_run: msi_not_run.load(Ordering::SeqCst),
+        disposable_not_run: disposable_not_run.load(Ordering::SeqCst),
     };
     (counts, outcome)
 }
@@ -416,6 +447,7 @@ fn run_features() {
     let (mut labview_ran, mut interactive_not_run, mut pilot_source_not_run) = (0, 0, 0);
     let (mut pilot_b_source_not_run, mut ghcr_not_run) = (0, 0);
     let (mut registry_not_run, mut msi_not_run) = (0, 0);
+    let mut disposable_not_run = 0;
     for feature in FEATURE_FILES {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(feature);
         let (counts, outcome) = run_feature(path, mode, global_busy.is_some());
@@ -429,6 +461,7 @@ fn run_features() {
         ghcr_not_run += counts.ghcr_not_run;
         registry_not_run += counts.registry_not_run;
         msi_not_run += counts.msi_not_run;
+        disposable_not_run += counts.disposable_not_run;
         if let Err(why) = outcome {
             failures.push(format!("{feature}: {why}"));
         }
@@ -469,6 +502,11 @@ fn run_features() {
                 PILOT_B_ENV_VAR,
                 "B"
             )
+        );
+    }
+    if disposable_not_run > 0 {
+        println!(
+            "{disposable_not_run} @{DISPOSABLE_TAG} scenarios not run (set {DISPOSABLE_LABVIEW_ENV_VAR}=1, in a container thrown away afterwards only)"
         );
     }
     if ghcr_not_run > 0 {

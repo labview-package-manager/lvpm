@@ -77,10 +77,7 @@ async fn reach_ghcr(world: &mut CliWorld) {
         Ok("1"),
         "a @ghcr scenario ran without {GHCR_ENV_VAR}=1"
     );
-    // The sandbox sends every request to its own feed unless told not to.
-    for name in ["NO_PROXY", "no_proxy"] {
-        world.sandbox.set_child_env(name, "*");
-    }
+    world.sandbox.reach_the_real_network();
     if let Some(token) = runner_gh_token() {
         world.sandbox.set_child_env("GH_TOKEN", &token);
     }

@@ -41,6 +41,12 @@ pub const REGISTRY_ENV_VAR: &str = "LVPM_TEST_REGISTRY";
 /// so it runs only with `LVPM_TEST_MSI=1`.
 pub const MSI_TAG: &str = "msi";
 pub const MSI_ENV_VAR: &str = "LVPM_TEST_MSI";
+/// A `@labview` scenario that changes the LabVIEW installation beyond the
+/// guarded fixture (global installs, `uninstall --all`, a provider file): it
+/// runs only where `LVPM_TEST_DISPOSABLE_LABVIEW=1` says the machine is
+/// thrown away after the run, which only CI's container scripts set.
+pub const DISPOSABLE_TAG: &str = "disposable-labview";
+pub const DISPOSABLE_LABVIEW_ENV_VAR: &str = "LVPM_TEST_DISPOSABLE_LABVIEW";
 
 /// Whether a scenario runs, and if not, why.
 #[derive(Debug, PartialEq, Eq)]
@@ -67,6 +73,8 @@ pub enum Selection {
     NeedsRegistry,
     /// A `@msi` scenario without `LVPM_TEST_MSI=1`.
     NeedsMsi,
+    /// A `@disposable-labview` scenario without `LVPM_TEST_DISPOSABLE_LABVIEW=1`.
+    NeedsDisposable,
 }
 
 /// What the environment of a run allows.
@@ -90,6 +98,8 @@ pub struct Env {
     pub registry: bool,
     /// `LVPM_TEST_MSI=1`.
     pub msi: bool,
+    /// `LVPM_TEST_DISPOSABLE_LABVIEW=1`.
+    pub disposable_labview: bool,
 }
 
 pub fn select(tags: &[String], env: &Env) -> Selection {
@@ -97,6 +107,7 @@ pub fn select(tags: &[String], env: &Env) -> Selection {
     match () {
         _ if has(UNSAFE_TAG) => Selection::Unsafe,
         _ if tags.iter().any(|tag| tag.starts_with(PENDING_TAG_PREFIX)) => Selection::Pending,
+        _ if has(DISPOSABLE_TAG) && !env.disposable_labview => Selection::NeedsDisposable,
         _ if has(LABVIEW_TAG) && !env.test_labview => Selection::NeedsLabview,
         _ if has(PILOT_SOURCE_TAG) && !env.pilot_a => Selection::NeedsPilotSource,
         _ if has(PILOT_B_SOURCE_TAG) && !env.pilot_b => Selection::NeedsPilotBSource,
@@ -223,6 +234,21 @@ mod tests {
             select(&tags(&["pilot-source"]), &env),
             Selection::NeedsPilotSource
         );
+    }
+
+    #[test]
+    fn a_disposable_scenario_needs_its_flag_even_with_labview() {
+        let labview = Env {
+            test_labview: true,
+            ..Env::default()
+        };
+        let scenario = tags(&["labview", "disposable-labview"]);
+        assert_eq!(select(&scenario, &labview), Selection::NeedsDisposable);
+        let disposable = Env {
+            disposable_labview: true,
+            ..labview
+        };
+        assert_eq!(select(&scenario, &disposable), Selection::Run);
     }
 
     #[test]

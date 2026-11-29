@@ -1,10 +1,12 @@
-//! The one place the characterization touches the LabVIEW installation: a
+//! The one place the characterization touches a developer's LabVIEW
+//! installation (the `@disposable-labview` scenarios change only a CI
+//! container's, see `steps/global_install.rs`): a
 //! fixture package installed with `--labview-version`, run through every
 //! command that acts on the installation, and removed again.
 //!
 //! What it may touch is exactly: `vi.lib/_lvpm_test_fixture` below the
 //! installation, lvpm's own manifest and hook copies for the fixture under
-//! `%ProgramData%/lvpm`, and the marker file the fixture's hook writes into
+//! `%ProgramData%/lvpm` (`/var/lib/lvpm` on Linux), and the marker file the fixture's hook writes into
 //! LabVIEW's temp directory. Everything here names those paths and nothing
 //! wider, and refuses to run when any of them already exists.
 
@@ -23,9 +25,13 @@ pub const FIXTURE_NAME: &str = "lvpm_test_fixture";
 /// The file the fixture's PostInstall hook writes: the `Package Name` it was given.
 const MARKER_FILE: &str = "lvpm-test-hook-marker.txt";
 const STORE_DIR: &str = "lvpm";
-const INSTALLED_DIR: &str = "installed";
+pub const INSTALLED_DIR: &str = "installed";
 const HOOKS_DIR: &str = "hooks";
-const LABVIEW_EXE: &str = "LabVIEW.exe";
+/// LabVIEW's executable, and the name its process runs under.
+#[cfg(windows)]
+pub const LABVIEW_EXE: &str = "LabVIEW.exe";
+#[cfg(not(windows))]
+pub const LABVIEW_EXE: &str = "labview";
 /// What `lvpm` assumes when `LabVIEW.ini` does not name a VI Server port.
 const DEFAULT_VI_SERVER_PORT: u16 = 3363;
 
@@ -35,10 +41,14 @@ pub fn marker_path() -> PathBuf {
     std::env::temp_dir().join(MARKER_FILE)
 }
 
+/// Where lvpm keeps machine-wide state: `%ProgramData%`, `/var/lib` on Linux.
 pub fn program_data() -> PathBuf {
-    std::env::var_os("ProgramData")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
+    match cfg!(windows) {
+        true => std::env::var_os("ProgramData")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData")),
+        false => PathBuf::from("/var/lib"),
+    }
 }
 
 /// The only folder the fixture installs into.
@@ -51,6 +61,12 @@ pub fn fixture_dir(labview_dir: &Path) -> PathBuf {
 /// lvpm's store for installations, `%ProgramData%/lvpm`.
 pub fn store_dir(program_data: &Path) -> PathBuf {
     program_data.join(STORE_DIR)
+}
+
+/// lvpm's store for installations on this machine: `%ProgramData%/lvpm`,
+/// `/var/lib/lvpm` on Linux.
+pub fn store() -> PathBuf {
+    store_dir(&program_data())
 }
 
 /// Every `<store>/<target>/<subdir>/<file>` for the fixture, one per target.
@@ -146,9 +162,11 @@ pub fn vi_server_port(ini: &str) -> u16 {
         .unwrap_or(DEFAULT_VI_SERVER_PORT)
 }
 
-/// Whether a `LabVIEW.ini` leaves VI Server on (it is on when not mentioned).
+/// Whether a `LabVIEW.ini` leaves VI Server on. Not mentioned, it is LabVIEW's
+/// default, as lvpm-core's `VI_SERVER_DEFAULT`: on on Windows, off on Linux.
 pub fn vi_server_enabled(ini: &str) -> bool {
-    ini_value(ini, "server.tcp.enabled").is_none_or(|value| value.eq_ignore_ascii_case("true"))
+    ini_value(ini, "server.tcp.enabled")
+        .map_or(cfg!(windows), |value| value.eq_ignore_ascii_case("true"))
 }
 
 /// The file a test run holds while it may use the global LabVIEW: two
@@ -165,6 +183,7 @@ pub fn claim_path() -> PathBuf {
 /// names its run by both, so a reused id is not mistaken for that run.
 pub type StartOf<'a> = &'a dyn Fn(u32) -> Option<String>;
 
+#[cfg(windows)]
 pub fn process_start(pid: u32) -> Option<String> {
     let script = format!("(Get-Process -Id {pid} -ErrorAction SilentlyContinue).StartTime.Ticks");
     let out = Command::new("powershell")
@@ -172,6 +191,15 @@ pub fn process_start(pid: u32) -> Option<String> {
         .output()
         .ok()?;
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// The start time in `/proc/<pid>/stat`: field 22, the 20th after the
+/// command name, which is in parentheses and may hold spaces.
+#[cfg(not(windows))]
+pub fn process_start(pid: u32) -> Option<String> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, after_name) = stat.rsplit_once(')')?;
+    after_name.split_whitespace().nth(19).map(str::to_string)
 }
 
 /// Take the claim at `path` for `me` (id, start time), or say which live run
@@ -263,7 +291,7 @@ impl GlobalRun {
         let Some(labview) = targets.iter().find(|t| t.year() == year) else {
             return free();
         };
-        let ini = std::fs::read_to_string(labview.path.join("LabVIEW.ini")).unwrap_or_default();
+        let ini = std::fs::read_to_string(labview.ini()).unwrap_or_default();
         let me = std::process::id();
         let Some(my_start) = process_start(me) else {
             return GlobalRun {
@@ -317,6 +345,16 @@ pub fn start_claimed_labview(labview_dir: &Path, port: u16) -> Result<bool, Stri
     if !CLAIMED.load(Ordering::SeqCst) {
         return Ok(false);
     }
+    // One LabVIEW per installation: one this run started earlier, that
+    // stopped answering, is ended first rather than left running untracked.
+    let earlier = STARTED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some(mut earlier) = earlier {
+        earlier.kill().ok();
+        earlier.wait().ok();
+    }
     let exe = labview_dir.join(LABVIEW_EXE);
     let child = Command::new(&exe)
         .spawn()
@@ -343,6 +381,19 @@ mod tests {
             std::env::temp_dir().join(format!("lvpm-claim-test-{tag}-{}.lock", std::process::id()));
         std::fs::remove_file(&path).ok();
         path
+    }
+
+    #[test]
+    #[cfg(not(windows))]
+    fn this_runs_start_time_is_read_and_stays_the_same() {
+        let me = std::process::id();
+        let start = process_start(me);
+        assert!(
+            start.as_deref().is_some_and(|s| s.parse::<u64>().is_ok()),
+            "{start:?}"
+        );
+        assert_eq!(process_start(me), start);
+        assert_eq!(process_start(u32::MAX), None);
     }
 
     #[test]
@@ -437,7 +488,7 @@ mod tests {
                 root: tempfile::tempdir().unwrap(),
             };
             std::fs::create_dir_all(machine.labview()).unwrap();
-            std::fs::write(machine.labview().join("LabVIEW.exe"), b"exe").unwrap();
+            std::fs::write(machine.labview().join(LABVIEW_EXE), b"exe").unwrap();
             machine
         }
 
@@ -549,7 +600,7 @@ mod tests {
     fn nothing_is_removed_from_a_directory_that_is_not_labview() {
         let machine = Machine::new();
         machine.install_the_fixture();
-        std::fs::remove_file(machine.labview().join("LabVIEW.exe")).unwrap();
+        std::fs::remove_file(machine.labview().join(LABVIEW_EXE)).unwrap();
         let error = remove_leftovers(
             &machine.labview(),
             &machine.program_data(),
@@ -592,7 +643,11 @@ mod tests {
         assert_eq!(vi_server_port(ini), 3364);
         assert!(vi_server_enabled(ini));
         assert_eq!(vi_server_port("[LabVIEW]\n"), 3363);
-        assert!(vi_server_enabled("[LabVIEW]\n"), "absent means on");
+        assert_eq!(
+            vi_server_enabled("[LabVIEW]\n"),
+            cfg!(windows),
+            "absent means the default"
+        );
         assert!(!vi_server_enabled("server.tcp.enabled = False\n"));
     }
 }

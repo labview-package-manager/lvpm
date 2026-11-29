@@ -10,7 +10,7 @@ on:
         type: string
         default: ''
       acceptance:
-        description: Also build the acceptance tests for the Windows LabVIEW container
+        description: Also build the acceptance tests for the LabVIEW containers
         type: boolean
         default: false
 
@@ -116,12 +116,36 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: inputs.acceptance && matrix.os == 'windows'
         with:
-          name: lvpm-acceptance
+          name: lvpm-acceptance-windows
           path: |
             C:/src/lvpm/target/debug/lvpm.exe
             C:/src/lvpm/target/acceptance.exe
             C:/src/lvpm/tests
             C:/src/lvpm/crates/lvpm-core/src/lv-src
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      # Linux's twin, built on this job's ubuntu-22.04 so NI's image runs it.
+      - name: Build the acceptance tests at /src/lvpm
+        if: inputs.acceptance && matrix.os == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /src/lvpm && sudo chown "$USER" /src/lvpm
+          rsync -a --exclude target --exclude .git ./ /src/lvpm/
+          exe=$(cargo test --manifest-path /src/lvpm/Cargo.toml -p lvpm --test acceptance --no-run --locked --message-format=json |
+            jq -r 'select(.reason == "compiler-artifact" and .target.name == "acceptance" and .executable) | .executable' | tail -n 1)
+          [ -n "$exe" ] || { echo "::error::cargo reported no acceptance test executable"; exit 1; }
+          cp "$exe" /src/lvpm/target/acceptance
+      - uses: actions/upload-artifact@v4
+        if: inputs.acceptance && matrix.os == 'linux'
+        with:
+          name: lvpm-acceptance-linux
+          path: |
+            /src/lvpm/target/debug/lvpm
+            /src/lvpm/target/acceptance
+            /src/lvpm/tests
+            /src/lvpm/crates/lvpm-core/src/lv-src
           if-no-files-found: error
           retention-days: 7
           overwrite: true

@@ -3,6 +3,7 @@
 #![allow(dead_code, unused_imports)]
 
 pub use lvpm_testkit::{events, feed, fixtures};
+pub mod e2e_packages;
 pub mod global;
 pub mod golden;
 pub mod normalise;
