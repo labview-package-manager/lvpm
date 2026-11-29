@@ -373,9 +373,10 @@ pub struct Roots {
 
 /// Every `Target Dir` token that names a place shared by what is installed
 /// there, rather than the one package's own folder.
-const SHARED_TOKENS: [&str; 19] = [
+const SHARED_TOKENS: [&str; 20] = [
     "<vi.lib>",
     "<user.lib>",
+    "<OpenG.lib>",
     "<instr.lib>",
     "<menus>",
     "<resource>",
@@ -591,6 +592,8 @@ impl Roots {
             "<application>" => app.clone(),
             "<vi.lib>" => app.join("vi.lib"),
             "<user.lib>" => app.join("user.lib"),
+            // OGPM's spelling (docs/ogpm-model.md); VIPM-era specs name the same tree.
+            "<OpenG.lib>" => app.join("user.lib").join("_OpenG.lib"),
             "<instr.lib>" => app.join("instr.lib"),
             "<menus>" => app.join("menus"),
             "<resource>" => app.join("resource"),
@@ -901,6 +904,10 @@ mod tests {
         assert_eq!(
             r.expand("<vi.lib>/_OpenG.lib/error").unwrap(),
             addon.join("vi.lib").join("_OpenG.lib").join("error")
+        );
+        assert_eq!(
+            r.expand("<OpenG.lib>/lvzip").unwrap(),
+            addon.join("user.lib").join("_OpenG.lib").join("lvzip")
         );
         assert_eq!(r.expand("<application>").unwrap(), addon);
         assert!(
