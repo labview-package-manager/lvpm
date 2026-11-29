@@ -417,7 +417,7 @@ async fn neither_key(_world: &mut CliWorld) {
 // ---- the release zip ----
 
 #[when("dist-workspace.toml's include list is read")]
-async fn release_is_packaged(world: &mut CliWorld) {
+async fn read_include_list(world: &mut CliWorld) {
     let dist: toml::Table = std::fs::read_to_string(root().join("dist-workspace.toml"))
         .unwrap()
         .parse()
@@ -440,7 +440,7 @@ async fn include_lists_the_icon(world: &mut CliWorld) {
 }
 
 #[then("lvpkg.ico has a 16 px and a 256 px image")]
-async fn icon_sizes(_world: &mut CliWorld) {
+async fn icon_has_16_and_256_px_images(_world: &mut CliWorld) {
     // ICONDIR: 6 bytes, then one 16-byte entry per image whose first byte is
     // its width (0 for 256).
     let ico = std::fs::read(root().join(ICON)).unwrap();

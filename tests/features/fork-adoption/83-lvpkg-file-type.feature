@@ -36,8 +36,11 @@ Feature: installing lvpm registers the .lvpkg file type
     And the type has no open verb
     And Explorer is told the associations changed
 
-  # dist packs each include entry into the zip's root, beside lvpm.exe.
-  Scenario: dist packs the icon into the release zip
+  # dist packs the include list beside lvpm.exe, as it does the VIs, which
+  # lvpm finds there.
+  Scenario: the release's include list names the icon
     When dist-workspace.toml's include list is read
     Then it lists lvpkg.ico
-    And lvpkg.ico has a 16 px and a 256 px image
+
+  Scenario: the icon has a small and a large image
+    Then lvpkg.ico has a 16 px and a 256 px image

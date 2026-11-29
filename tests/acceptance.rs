@@ -257,9 +257,14 @@ fn after_scenario<'a>(
 ) -> LocalBoxFuture<'a, ()> {
     Box::pin(async move {
         if let Some(world) = world {
-            // The user's registry first: venv's clean-up can panic.
-            steps::file_type::clean_up(world);
+            // Both run: a panic in one must not skip the other's restore.
+            let registry = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                steps::file_type::clean_up(world)
+            }));
             steps::venv::clean_up(world);
+            if let Err(panic) = registry {
+                std::panic::resume_unwind(panic);
+            }
         }
     })
 }
