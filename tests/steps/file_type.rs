@@ -144,8 +144,9 @@ pub fn clean_up(world: &mut CliWorld) {
     let mut failures = Vec::new();
     if let Some(msi) = &state.installed_msi
         && let Err(why) = msiexec(
-            &["/x"],
+            "/x",
             msi,
+            &[],
             &scratch.path().join("cleanup.log"),
             &[ERROR_UNKNOWN_PRODUCT],
         )
@@ -245,11 +246,20 @@ const MSIEXEC_TIMEOUT: Duration = Duration::from_secs(300);
 /// msiexec's exit code for "this product is not installed".
 const ERROR_UNKNOWN_PRODUCT: i32 = 1605;
 
-fn msiexec(action: &[&str], msi: &Path, log: &Path, ok: &[i32]) -> Result<(), String> {
+/// The package goes right after `/i` or `/x`: msiexec takes the next argument
+/// as the package and, on a property there, waits on its usage dialog.
+fn msiexec(
+    action: &str,
+    msi: &Path,
+    properties: &[&str],
+    log: &Path,
+    ok: &[i32],
+) -> Result<(), String> {
     let mut command = Command::new("msiexec");
     command
-        .args(action)
+        .arg(action)
         .arg(msi)
+        .args(properties)
         .args(["/qn", "/norestart", "/l*v"])
         .arg(log);
     let output = process::run_within(command, None, MSIEXEC_TIMEOUT)
@@ -281,12 +291,12 @@ async fn installed_from_the_msi(world: &mut CliWorld) {
     // Set first: a failed or timed-out install is still uninstalled.
     world.file_type.installed_msi = Some(msi.to_path_buf());
     msiexec(
+        "/i",
+        msi,
         &[
-            "/i",
             "ADDLOCAL=Binaries",
             &format!("APPLICATIONFOLDER={}", app.display()),
         ],
-        msi,
         &scratch.join("install.log"),
         &[],
     )
@@ -302,7 +312,7 @@ async fn uninstalled(world: &mut CliWorld) {
         .installed_msi
         .clone()
         .expect("an installed MSI");
-    msiexec(&["/x"], &msi, &scratch.join("uninstall.log"), &[]).unwrap();
+    msiexec("/x", &msi, &[], &scratch.join("uninstall.log"), &[]).unwrap();
     world.file_type.installed_msi = None;
     // clean_up checks this only while installed_msi is set.
     assert!(
