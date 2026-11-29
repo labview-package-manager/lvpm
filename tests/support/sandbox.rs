@@ -14,6 +14,7 @@ use super::golden::Output;
 use super::normalise::{Anchors, normalise};
 use super::process::{self, PORT_CLOSE_DEADLINE};
 use super::project::{MANIFEST_FILE, ProjectManifest};
+use super::selection::DISPOSABLE_LABVIEW_ENV_VAR;
 use super::tree;
 use super::venv::{self, LabviewInstall, VENV_DIR};
 use lvpm_core::config::Config;
@@ -71,7 +72,7 @@ const RUN_TIMEOUT: Duration = Duration::from_secs(600);
 const HEADLESS_ENV_VAR: &str = "LV_RTE_HEADLESS";
 /// The only variables a child inherits from the test process: enough for
 /// Windows and the Rust runtime to work, and nothing that names a person, a
-/// machine or a configuration.
+/// machine or a configuration, but the switch NI's Linux image gives LabVIEW.
 const INHERITED_ENV_VARS: &[&str] = &[
     "SystemRoot",
     "windir",
@@ -90,6 +91,8 @@ const INHERITED_ENV_VARS: &[&str] = &[
     "ProgramW6432",
     "CommonProgramFiles",
     "ProgramData",
+    // NI's Linux image sets it for its LabVIEW, which a child starts.
+    "EnableCICDFeaturesForLabVIEW",
 ];
 /// Proxy variables, in the spellings different libraries read.
 const PROXY_ENV_VARS: &[&str] = &["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"];
@@ -281,6 +284,9 @@ struct Learned {
     global_fixture_armed: bool,
     /// Whether `%ProgramData%/lvpm` existed before the scenario started.
     store_existed: bool,
+    /// A `@disposable-labview` scenario in a container thrown away after the
+    /// run: the guard against changing the installation is off for it.
+    disposable_labview: bool,
 }
 
 #[derive(Debug)]
@@ -550,10 +556,54 @@ impl Sandbox {
         self.write_manifest(&manifest);
     }
 
+    /// Let this scenario's commands change the LabVIEW installation. Panics
+    /// unless `LVPM_TEST_DISPOSABLE_LABVIEW=1` says the machine is thrown away
+    /// after the run, which only CI's container scripts set.
+    pub fn use_disposable_labview(&self) {
+        assert!(
+            std::env::var(DISPOSABLE_LABVIEW_ENV_VAR).is_ok_and(|v| v == "1"),
+            "a disposable LabVIEW needs {DISPOSABLE_LABVIEW_ENV_VAR}=1"
+        );
+        self.copy_labview_conf_into_home();
+        self.learned().disposable_labview = true;
+    }
+
+    /// On Linux lvpm and the LabVIEW it starts read VI Server's settings from
+    /// $HOME, which a child has as the sandbox's home: the real one is copied
+    /// there. Nothing on Windows, where they are beside the exe.
+    fn copy_labview_conf_into_home(&self) {
+        if cfg!(windows) {
+            return;
+        }
+        let real = real_labview_conf();
+        let copy = self.global_labview_conf();
+        std::fs::create_dir_all(copy.parent().unwrap()).expect("create the conf folder");
+        std::fs::copy(&real, &copy)
+            .unwrap_or_else(|e| panic!("copy {} into the sandbox: {e}", real.display()));
+    }
+
+    /// Whether `use_disposable_labview` was called for this scenario.
+    pub fn is_disposable_labview(&self) -> bool {
+        self.learned().disposable_labview
+    }
+
+    /// The global LabVIEW's `labview.conf` as a child sees it, on Linux.
+    pub fn global_labview_conf(&self) -> PathBuf {
+        self.root().join(HOME_DIR).join(labview_conf_below_home())
+    }
+
     /// From now on, run the sandbox's children with `LV_RTE_HEADLESS` set (or
     /// not). The test process's own environment is never touched.
     pub fn set_headless(&self, headless: bool) {
         self.headless.store(headless, Ordering::SeqCst);
+    }
+
+    /// Lets the children past the sandbox's loopback proxy, which keeps every
+    /// other scenario off the network.
+    pub fn reach_the_real_network(&self) {
+        for name in NO_PROXY_ENV_VARS {
+            self.set_child_env(name, "*");
+        }
     }
 
     /// From now on, run the sandbox's children with `name` set to `value`, an
@@ -618,8 +668,12 @@ impl Sandbox {
     }
 
     /// Panics rather than let `lvpm <args>` change a real LabVIEW installation
-    /// (see `real_installation_risk`), whatever scenario asked for it.
+    /// (see `real_installation_risk`), unless the scenario called
+    /// `use_disposable_labview`.
     fn refuse_a_real_installation(&self, args: &[&str], cwd: &Path, targets: &[LvTarget]) {
+        if self.learned().disposable_labview {
+            return;
+        }
         let fixture_armed = self.learned().global_fixture_armed;
         let headless = self.is_headless();
         if let Some(why) = real_installation_risk(args, cwd, targets, fixture_armed, headless) {
@@ -635,6 +689,11 @@ impl Sandbox {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
             }
+        }
+        // A LabVIEW started without USER never answers VI Server on Linux. NI's
+        // image runs as root, which names no person; any other user stays out.
+        if !cfg!(windows) && std::env::var_os("USER").is_some_and(|user| user == "root") {
+            command.env("USER", "root");
         }
         let root = self.root();
         let home = root.join(HOME_DIR);
@@ -702,14 +761,26 @@ impl Sandbox {
         let install = venv::find_labview(&listing.stdout, LABVIEW_YEAR)
             .unwrap_or_else(|| panic!("LabVIEW {LABVIEW_YEAR} is not installed: {listing:?}"));
         self.learned().labview = Some(install);
+        // A venv's ini is copied from the conf in $HOME, so a child must find
+        // the real one there (NI's image keeps `unattended=True` in it).
+        if !cfg!(windows) && real_labview_conf().is_file() {
+            self.copy_labview_conf_into_home();
+        }
     }
 
     fn learn_venv_port(&self) {
         if let Some(port) = venv::read_port(&self.work_dir()) {
+            // The first port is the predicted one (the sandbox's path was
+            // picked for it). A later launch may find it held, in TIME_WAIT
+            // say, and lvpm then takes another port of its venv range.
+            let first_launch = self.learned().venv_port.is_none();
             let predicted = venv::predicted_port(&self.venv_dir());
-            assert_eq!(
-                port, predicted,
-                "lvpm gave the venv another port than `predicted_port`"
+            assert!(
+                match first_launch {
+                    true => port == predicted,
+                    false => venv::VENV_PORTS.contains(&port),
+                },
+                "lvpm gave the venv port {port}: predicted {predicted}, first launch {first_launch}"
             );
             self.learned().venv_port = Some(port);
         }
@@ -787,14 +858,16 @@ impl Sandbox {
             existing.is_empty(),
             "refusing to touch the LabVIEW installation: {existing:?} already exist"
         );
-        let ini = std::fs::read_to_string(labview.dir.join("LabVIEW.ini")).unwrap_or_else(|e| {
-            panic!("reading the LabVIEW.ini of {}: {e}", labview.dir.display())
-        });
+        let prefs = real_labview_prefs(&labview.dir);
+        let ini = std::fs::read_to_string(&prefs)
+            .unwrap_or_else(|e| panic!("reading {}: {e}", prefs.display()));
         let port = global::vi_server_port(&ini);
         assert!(
             global::vi_server_enabled(&ini),
-            "LabVIEW {LABVIEW_YEAR} has VI Server switched off in its LabVIEW.ini"
+            "LabVIEW {LABVIEW_YEAR} has VI Server switched off in {}",
+            prefs.display()
         );
+        self.copy_labview_conf_into_home();
         // A run that holds the claim found nothing on the port, so it starts
         // its own LabVIEW, and ends it when the run is over. A headless run
         // claims nothing: its CI script started the LabVIEW.
@@ -897,6 +970,27 @@ impl Drop for Sandbox {
             process::stop_processes_in(&self.venv_dir());
         }
     }
+}
+
+/// The preferences the global LabVIEW reads: `LabVIEW.ini` beside the exe on
+/// Windows, the test process's own `labview.conf` on Linux.
+fn real_labview_prefs(labview_dir: &Path) -> PathBuf {
+    match cfg!(windows) {
+        true => labview_dir.join("LabVIEW.ini"),
+        false => real_labview_conf(),
+    }
+}
+
+/// The test process's own `labview.conf`, on Linux.
+fn real_labview_conf() -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").expect("HOME is set")).join(labview_conf_below_home())
+}
+
+/// Where LabVIEW on Linux keeps its preferences, below the user's home.
+fn labview_conf_below_home() -> PathBuf {
+    Path::new("natinst/.config")
+        .join(format!("LabVIEW-{LABVIEW_YEAR}"))
+        .join("labview.conf")
 }
 
 #[cfg(test)]
@@ -1518,7 +1612,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "another port than `predicted_port`")]
+    #[should_panic(expected = "lvpm gave the venv port")]
     fn a_venv_port_that_is_not_the_predicted_one_is_an_error() {
         let sandbox = sandbox_with_feed();
         let wrong = venv::predicted_port(&sandbox.venv_dir()) + 1;
@@ -1526,6 +1620,33 @@ mod tests {
         std::fs::create_dir_all(&state).unwrap();
         std::fs::write(state.join("venv.json"), format!(r#"{{"port":{wrong}}}"#)).unwrap();
         sandbox.learn_venv_port();
+    }
+
+    #[test]
+    fn a_later_venv_port_in_the_venv_range_is_accepted() {
+        let sandbox = sandbox_with_feed();
+        let predicted = venv::predicted_port(&sandbox.venv_dir());
+        let state = sandbox.venv_dir();
+        std::fs::create_dir_all(&state).unwrap();
+        // 3400 is where lvpm wraps to from 3999.
+        for port in [predicted, 3400] {
+            std::fs::write(state.join("venv.json"), format!(r#"{{"port":{port}}}"#)).unwrap();
+            sandbox.learn_venv_port();
+        }
+        assert_eq!(sandbox.learned().venv_port, Some(3400));
+    }
+
+    #[test]
+    #[should_panic(expected = "lvpm gave the venv port")]
+    fn a_later_venv_port_outside_the_venv_range_is_an_error() {
+        let sandbox = sandbox_with_feed();
+        let predicted = venv::predicted_port(&sandbox.venv_dir());
+        let state = sandbox.venv_dir();
+        std::fs::create_dir_all(&state).unwrap();
+        for port in [predicted, 3363] {
+            std::fs::write(state.join("venv.json"), format!(r#"{{"port":{port}}}"#)).unwrap();
+            sandbox.learn_venv_port();
+        }
     }
 
     #[test]

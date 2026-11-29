@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   # Whether the PR changes only docs/ and top-level Markdown. A docs-only PR
-  # skips build, e2e and lint, and ci-ok still reports. test still
+  # skips build, e2e, upstream-e2e and lint, and ci-ok still reports. test still
   # runs: the suite reads README.md and docs/.
   changes:
     name: changes
@@ -89,13 +89,14 @@ jobs:
     name: e2e (${{ matrix.os }} ${{ matrix.year }})
     needs: [build]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    # Above the steps' own caps summed, so a slow step fails on its own cap.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: linux, runner: ubuntu-latest, year: 2025, image: "nationalinstruments/labview:2025q3patch1-linux" }
-          - { os: linux, runner: ubuntu-latest, year: 2026, image: "nationalinstruments/labview:2026q3-linux" }
+          - { os: linux, runner: ubuntu-latest, year: 2026, image: "nationalinstruments/labview:2026q3-linux", acceptance: true }
           # Process isolation needs the host's Windows build: ltsc2022 = windows-2022.
           - { os: windows, runner: windows-2022, year: 2026, image: "nationalinstruments/labview:2026q3-windows", acceptance: true }
     env:
@@ -170,17 +171,29 @@ jobs:
             -v "${PWD}\bin:C:\lvpm:ro" -v "${PWD}\ci\e2e:C:\e2e:ro" -v "${PWD}\out:C:\out" `
             $env:IMAGE -NoProfile -ExecutionPolicy Bypass -File C:\e2e\smoke.ps1 C:\lvpm\lvpm.exe C:\e2e\fixture $env:YEAR
           exit $LASTEXITCODE
+      # The tests are mounted at the path they were built at (build.yml).
+      - name: Make /src/lvpm for the acceptance tests
+        if: matrix.acceptance && matrix.os == 'linux'
+        run: sudo mkdir -p /src/lvpm && sudo chown "$USER" /src/lvpm
       - uses: actions/download-artifact@v4
         if: matrix.acceptance
         with:
-          name: lvpm-acceptance
-          path: C:\src\lvpm
+          name: lvpm-acceptance-${{ matrix.os }}
+          path: ${{ matrix.os == 'windows' && 'C:\src\lvpm' || '/src/lvpm' }}
       - name: The @labview acceptance scenarios
-        if: matrix.acceptance
+        if: matrix.acceptance && matrix.os == 'windows'
         shell: pwsh
         # A run that records missing recordings runs the scenarios twice.
         timeout-minutes: 45
         run: ci/e2e/labview-acceptance.ps1 -Image $env:IMAGE -Year $env:YEAR
+      - name: The @labview acceptance scenarios
+        if: matrix.acceptance && matrix.os == 'linux'
+        shell: bash
+        timeout-minutes: 45
+        # An artifact keeps no file modes.
+        run: |
+          chmod +x /src/lvpm/target/acceptance /src/lvpm/target/debug/lvpm
+          bash ci/e2e/labview-acceptance.sh "$IMAGE" "$YEAR"
       - uses: actions/upload-artifact@v4
         if: failure() && matrix.acceptance
         with:

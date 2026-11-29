@@ -38,6 +38,9 @@ pub fn find_labview(targets_output: &str, year: &str) -> Option<LabviewInstall> 
 /// The first port of the range `lvpm` hashes a venv's path into, and its size.
 const PORT_RANGE_START: u16 = 3400;
 const PORT_RANGE_SIZE: u64 = 600;
+/// The ports lvpm gives a venv: it moves off a held one within this range.
+pub const VENV_PORTS: std::ops::Range<u16> =
+    PORT_RANGE_START..PORT_RANGE_START + PORT_RANGE_SIZE as u16;
 /// FNV-1a, 64-bit.
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;

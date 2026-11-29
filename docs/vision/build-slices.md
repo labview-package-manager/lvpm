@@ -54,6 +54,11 @@ as `">=2025"`, and `lvpm build` reports no event (its op returns
     `@pending-<slice>`; the harness counts them as not run.
   - Scenarios that would change the user's own LabVIEW installation are
     tagged `@unsafe` and never run.
+  - Scenarios that change or stop the LabVIEW installation they run on are
+    tagged `@disposable-labview` and run only with
+    `LVPM_TEST_DISPOSABLE_LABVIEW=1`, in a CI container thrown away afterwards.
+    Like `@ghcr`, they are an exception to the loopback rule below: the
+    public index scenario reaches the real public indexes.
   - Network behaviour (GitHub, OCI registries) is tested against a loopback
     fake on `127.0.0.1`, as the existing feed scenarios are. A criterion
     marked *(manual)* needs a real service, VIPM or CI; its evidence goes in

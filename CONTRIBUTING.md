@@ -58,8 +58,11 @@ and each test makes a fake one. A release build never reads it, so the file
 runs only in a debug build. Tests for behaviour the fork has not taken over yet
 are `#[ignore]`d with the number of the issue that brings it. This is not
 `LVPM_TEST_LABVIEW=1`, which turns on the `@labview` scenarios on a machine
-with a real LabVIEW. What needs a running LabVIEW (relink, hooks, the overlay
-loading) is covered by the suite in `ci/e2e/`, which CI runs on every pull
+with a real LabVIEW. `@disposable-labview` scenarios also need
+`LVPM_TEST_DISPOSABLE_LABVIEW=1`, set only in a container thrown away
+afterwards, and take no golden recordings: the e2e jobs' recording rerun
+skips them. What needs a running
+LabVIEW (relink, hooks, the overlay loading) is covered by the suite in `ci/e2e/`, which CI runs on every pull
 request that changes code (a docs-only pull request skips it).
 
 ## Contribution workflow
@@ -120,8 +123,9 @@ Only PRs that followed the agentic dev-team workflow (`/specs`, then
 - cucumber BDD scenarios for the changed behavior, as `.feature` files under
   `tests/features/<slug>/`, registered in `FEATURE_FILES` in
   `tests/acceptance.rs` so `cargo test` runs them. Registering is also what
-  puts their `@labview` scenarios into the Windows e2e job: the job takes the
-  count from the harness, so it keeps no total of its own to update.
+  puts their `@labview` scenarios into the e2e jobs on Windows and Linux: the
+  jobs take the count from the harness, so they keep no total of their own to
+  update.
 
 A PR without them is closed without review. CI does not check this rule;
 maintainers apply it when they review.
@@ -199,12 +203,13 @@ Every PR runs [pr-title.yml](.github/workflows/pr-title.yml) and
 [pr.yml](.github/workflows/pr.yml): `cargo
 test` on Windows and Linux, the release build, the CI lint
 checks, and the CLI smoke flow (targets, search, `lock --check`, install,
-list, uninstall) inside NI's LabVIEW images:
+list, uninstall) inside NI's LabVIEW images, and on Linux a check that
+install.sh installs the build from a release-shaped tarball:
 
 | Image | OS | LabVIEW | Also runs |
 | --- | --- | --- | --- |
 | `nationalinstruments/labview:2025q3patch1-linux` | Linux | 2025 | |
-| `nationalinstruments/labview:2026q3-linux` | Linux | 2026 | |
+| `nationalinstruments/labview:2026q3-linux` | Linux | 2026 | the `@labview` acceptance scenarios |
 | `nationalinstruments/labview:2026q3-windows` | Windows | 2026 | the `@labview` acceptance scenarios |
 
 A PR that changes only `docs/` and top-level Markdown runs `cargo test`

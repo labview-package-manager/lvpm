@@ -121,6 +121,7 @@ fn provider_sentinel() -> PathBuf {
     lv("resource/Framework/Providers/lvpm-e2e-unrelated.vi")
 }
 
+// scenario: slice-1-characterization-harness-and-recorded-cli-output.feature: lvpm targets lists the LabVIEW 2026 installation
 fn targets() -> Check {
     #[cfg(windows)]
     let dir = r"\\LabVIEW 2026";
@@ -132,6 +133,7 @@ fn targets() -> Check {
     )
 }
 
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn global_install() -> Check {
     // Planted first, so the install and every relink after it can be held to
     // leaving it alone.
@@ -148,6 +150,7 @@ fn global_install() -> Check {
     Ok(())
 }
 
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn provider_installed() -> Check {
     exists(&lv(
         "resource/Framework/Providers/lvpm_linux_provider_test.vi",
@@ -155,6 +158,7 @@ fn provider_installed() -> Check {
     provider_untouched()
 }
 
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn provider_untouched() -> Check {
     let before = PROVIDER_HASH
         .lock()
@@ -166,11 +170,13 @@ fn provider_untouched() -> Check {
     })
 }
 
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn files_placed() -> Check {
     exists(&lv("vi.lib/lvpm_linux_test/E2E Call VI.vi"))?;
     exists(&documents().join("lvpm_linux_test").join("readme.txt"))
 }
 
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn hooks_ran() -> Check {
     let log = INSTALL_LOG.lock().unwrap().clone();
     let post = regex(r"lvpm_linux_test \.\.\. ok");
@@ -184,6 +190,7 @@ fn hooks_ran() -> Check {
     )
 }
 
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn install_records() -> Check {
     exists(
         &store()
@@ -193,6 +200,8 @@ fn install_records() -> Check {
     )
 }
 
+// scenario: 57-direct-uninstall.feature: a backslashed Target Dir lands in real subfolders
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn backslashed_target_dir() -> Check {
     ok(
         &global(),
@@ -206,6 +215,7 @@ fn backslashed_target_dir() -> Check {
     exists(&lv("vi.lib/lvpm_linux_relink_test/sub/Relink Packages.vi"))
 }
 
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn list_relinked() -> Check {
     let out = stdout(&ok(&global(), &["list"])?);
     let n = out
@@ -215,6 +225,8 @@ fn list_relinked() -> Check {
     ensure(n == 2, || format!("{n} package(s) relinked, not 2:\n{out}"))
 }
 
+// scenario: slice-1-characterization-harness-and-recorded-cli-output.feature: a package is installed into, run against and removed from the LabVIEW installation
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn run_hooks() -> Check {
     ok(
         &global(),
@@ -233,6 +245,7 @@ fn relink_vi_from_log(log: &str) -> Option<PathBuf> {
     })
 }
 
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn relink_vi_walks() -> Check {
     let log = INSTALL_LOG.lock().unwrap().clone();
     let vi = relink_vi_from_log(&log)
@@ -257,16 +270,20 @@ fn relink_vi_walks() -> Check {
     contains(&a, r"sub[\\/]Relink Packages\.vi")
 }
 
+// scenario: slice-1-characterization-harness-and-recorded-cli-output.feature: a package is installed into, run against and removed from the LabVIEW installation
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn refresh() -> Check {
     let a = lvpm(&global(), &["refresh", "--labview-version", "2026"]);
     contains(&a, r"palettes +ok")?;
     contains(&a, r"menus +ok")
 }
 
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn relink_all() -> Check {
     ok(&global(), &["relink", "--all"]).map(drop)
 }
 
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn vi_save_caller() -> Check {
     ok(
         &global(),
@@ -275,6 +292,7 @@ fn vi_save_caller() -> Check {
     .map(drop)
 }
 
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn uninstall_all() -> Check {
     let result = (|| {
         ok(&global(), &["uninstall", "--all"])?;
@@ -291,6 +309,7 @@ fn uninstall_all() -> Check {
     result
 }
 
+// scenario: 57-global-install.feature: packages are installed into, relinked in and removed from the LabVIEW installation
 fn control_broken() -> Check {
     // The plain LabVIEW has had the package's VIs in memory, and the caller
     // links a subVI of the same name that would still be loaded; only a fresh
@@ -321,10 +340,13 @@ fn control_broken() -> Check {
     result
 }
 
+// scenario: slice-1-characterization-harness-and-recorded-cli-output.feature: LabVIEW-bound command output matches its recording
 fn venv_create() -> Check {
     ok(&venv(), &["venv", "create"]).map(drop)
 }
 
+// scenario: slice-1-characterization-harness-and-recorded-cli-output.feature: LabVIEW-bound command output on a headless venv LabVIEW matches its recording
+// scenario: 57-venv-overlay.feature: an install that relinks in the venv's LabVIEW leaves the venv's packages mounted in its ini
 fn venv_install() -> Check {
     ok(&venv(), &["install", "--relink", "--no-locked"])?;
     let dir = venv_dir()?;
@@ -346,6 +368,7 @@ fn venv_install() -> Check {
     absent(&dir.join(".lvpm"))
 }
 
+// scenario: 57-venv-overlay.feature: an install that relinks in the venv's LabVIEW leaves the venv's packages mounted in its ini
 fn venv_ini() -> Check {
     let dir = venv_dir()?;
     let ini = dir.join("labview.ini");
@@ -362,6 +385,7 @@ fn venv_ini() -> Check {
     })
 }
 
+// scenario: 57-venv-overlay.feature: a LabVIEW launched on the venv straight after an install answers on the venv's VI Server port
 fn venv_launch() -> Check {
     let launched = lvpm(&venv(), &["launch"]);
     // Read after launch: the fork moves the venv to the next port when the
@@ -384,6 +408,7 @@ fn venv_launch() -> Check {
     .into())
 }
 
+// scenario: 57-venv-overlay.feature: a caller linked into <vilib> runs on the venv's LabVIEW, which finds the subVI in the venv
 fn overlay_runs() -> Check {
     let probe = lv("vi.lib/Utility/error.llb/General Error Handler.vi");
     for _ in 0..30 {
@@ -406,6 +431,7 @@ fn addon(name: &str) -> Result<PathBuf, libtest_mimic::Failed> {
     Ok(venv_dir()?.join("packages").join(name))
 }
 
+// scenario: 57-direct-uninstall.feature: the install records hold the dependency graph
 fn uninstall_setup() -> Check {
     contains(
         &ok(&venv(), &["venv", "status"])?,
@@ -443,6 +469,8 @@ fn uninstall_setup() -> Check {
     Ok(())
 }
 
+// scenario: 57-direct-uninstall.feature: without a terminal, an uninstall with dependencies asks for --with-deps or --keep-deps
+// scenario: 57-direct-uninstall.feature: --keep-deps removes the package alone
 fn uninstall_keep_dependencies() -> Check {
     let failed = lvpm(&venv(), &["uninstall", "lvpm_e2e_root", "--no-project"])
         .try_failure()
@@ -464,6 +492,7 @@ fn uninstall_keep_dependencies() -> Check {
     .map(drop)
 }
 
+// scenario: 57-direct-uninstall.feature: --with-deps removes what only the package needed and keeps a shared dependency
 fn uninstall_shared_dependencies() -> Check {
     let result = ok(
         &venv(),
@@ -482,6 +511,8 @@ fn uninstall_shared_dependencies() -> Check {
     exists(&record("lvpm_e2e_other")?)
 }
 
+// scenario: 57-direct-uninstall.feature: a package another one requires is refused, naming --force
+// scenario: 57-direct-uninstall.feature: --force removes a required package and says it was required
 fn uninstall_required_package() -> Check {
     // A package another one requires is refused, naming how to force it; only
     // --force removes it, and says it did.
@@ -514,6 +545,7 @@ fn uninstall_required_package() -> Check {
     exists(&record("lvpm_e2e_other")?)
 }
 
+// scenario: 57-direct-uninstall.feature: an old record without a dependency list refuses a removal that needs it, and list still reads it
 fn uninstall_legacy_records() -> Check {
     ok(
         &venv(),
@@ -545,6 +577,8 @@ fn uninstall_legacy_records() -> Check {
     result
 }
 
+// scenario: 54-install-uninstall.feature: --no-project and --all keep uninstall direct
+// scenario: 57-direct-uninstall.feature: uninstall --all leaves the venv with nothing installed
 fn uninstall_venv_all() -> Check {
     ok(&venv(), &["uninstall", "--all"])?;
     for name in [
@@ -562,6 +596,7 @@ fn uninstall_venv_all() -> Check {
     )
 }
 
+// scenario: 57-direct-uninstall.feature: a direct uninstall keeps what the venv's lvpm.toml declares, in <table>
 fn uninstall_project_dependencies() -> Check {
     let path = venv().join("lvpm.toml");
     let original = std::fs::read_to_string(&path).map_err(fail)?;
@@ -610,6 +645,8 @@ fn uninstall_project_dependencies() -> Check {
 
 /// A named install and uninstall in a project edit lvpm.toml, lock and sync
 /// (#54); `--group` writes [dependency-groups.<name>] (#45).
+// scenario: 54-install-uninstall.feature: a named install edits the project
+// scenario: 54-install-uninstall.feature: uninstall takes the package out of the project
 fn install_saves_to_manifest() -> Check {
     let path = venv().join("lvpm.toml");
     let lock = venv().join("lvpm.lock");
@@ -682,6 +719,7 @@ fn install_saves_to_manifest() -> Check {
     result.and(cleanup)
 }
 
+// scenario: 57-venv-overlay.feature: a venv bound to vipm.toml keeps what vipm.toml declares
 fn uninstall_vipm_manifest() -> Check {
     let dir = env().work.join("vipm-venv");
     std::fs::create_dir_all(&dir).map_err(fail)?;

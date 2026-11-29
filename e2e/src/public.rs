@@ -80,6 +80,7 @@ pub fn trials() -> Vec<Trial> {
     ])
 }
 
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn global_install() -> Check {
     // The baseline is the tree as a first start leaves it: a fresh image's
     // LabVIEW makes user.lib/_probes/default on Windows the first time it
@@ -103,6 +104,7 @@ fn linkfix_only(output: &str) -> Check {
     )
 }
 
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn global_install_for_relink() -> Check {
     ok(&global(), &["install", "--no-linkfix", "--no-locked"]).map(drop)
 }
@@ -118,6 +120,7 @@ fn asked() -> Result<Vec<String>, Failed> {
         .collect())
 }
 
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn list_complete() -> Check {
     let list = stdout(&ok(&global(), &["list"])?);
     let lines: Vec<String> = list.lines().map(str::to_lowercase).collect();
@@ -135,6 +138,7 @@ fn list_complete() -> Check {
 
 /// In `lvpm list`, G-Image's row records its PostInstall as skipped. The
 /// local suite shows that --hooks runs hooks headless.
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn hooks_skipped() -> Check {
     // A --packages list without G-Image has no PostInstall to show skipped.
     if !asked()?.iter().any(|p| p.eq_ignore_ascii_case(G_IMAGE)) {
@@ -153,6 +157,7 @@ fn hooks_skipped() -> Check {
     )
 }
 
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn records_on_disk() -> Check {
     let mut files = Vec::new();
     let mut records = 0;
@@ -194,10 +199,12 @@ fn records_on_disk() -> Check {
     })
 }
 
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn relink_all() -> Check {
     ok(&global(), &["relink", "--all"]).map(drop)
 }
 
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn list_relinked() -> Check {
     let list = stdout(&ok(&global(), &["list"])?);
     ensure(!list.contains("NOT relinked"), || {
@@ -205,6 +212,7 @@ fn list_relinked() -> Check {
     })
 }
 
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn uninstall_all() -> Check {
     close_labview();
     let result = ok(&global(), &["uninstall", "--all"]).map(drop);
@@ -214,19 +222,23 @@ fn uninstall_all() -> Check {
     result
 }
 
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn global_tree_unchanged() -> Check {
     unchanged(&GLOBAL_TREE)
 }
 
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn venv_create() -> Check {
     *VENV_TREE.lock().unwrap() = Some(tree()?);
     ok(&venv(), &["venv", "create"]).map(drop)
 }
 
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn venv_install() -> Check {
     linkfix_only(&stdout(&ok(&venv(), &["install", "--no-locked"])?))
 }
 
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn venv_uninstall() -> Check {
     close_labview();
     let result = ok(&venv(), &["uninstall", "--all"]).map(drop);
@@ -234,6 +246,7 @@ fn venv_uninstall() -> Check {
     result
 }
 
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn venv_install_relinked() -> Check {
     let output = stdout(&ok(&venv(), &["install", "--relink", "--no-locked"])?);
     ensure(
@@ -243,6 +256,7 @@ fn venv_install_relinked() -> Check {
     )
 }
 
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn venv_relinked() -> Check {
     let list = stdout(&ok(&venv(), &["list"])?);
     ensure(
@@ -251,6 +265,7 @@ fn venv_relinked() -> Check {
     )
 }
 
+// scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn venv_tree_unchanged() -> Check {
     unchanged(&VENV_TREE)
 }

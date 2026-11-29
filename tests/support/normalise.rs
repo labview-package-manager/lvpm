@@ -47,6 +47,11 @@ static RELINK_VI_VERSION: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .expect("relink VI pattern is valid")
 });
+/// A VI lvpm copies into its work folder, which is the cache on Linux and the
+/// temp dir on Windows (`OpEnv::work_dir`): recorded as the Windows one.
+static WORK_DIR_VI: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"<SANDBOX>/cache/(lvpm-[^/\s]*\.vi)\b").expect("work dir VI pattern is valid")
+});
 static DURATION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b\d+(\.\d+)?s\b").expect("duration pattern is valid"));
 /// The times lvpm writes into its own JSON files, as seconds since the epoch.
@@ -147,6 +152,10 @@ pub fn normalise(text: &str, anchors: &Anchors) -> String {
         &RELINK_VI_VERSION,
         &format!("lvpm-relink-package-{LVPM_VERSION_TOKEN}.vi"),
     );
+    let text = match cfg!(windows) {
+        true => text,
+        false => replace_regex(&text, &WORK_DIR_VI, &format!("{TEMP_TOKEN}/${{1}}")),
+    };
     let text = replace_regex(&text, &EPOCH_SECONDS, &format!("${{1}}{EPOCH_TOKEN}"));
     // Replace timestamps first so no later pattern sees their digits.
     let text = replace_regex(&text, &TIMESTAMP, TIMESTAMP_TOKEN);
@@ -191,8 +200,11 @@ fn replace_path(text: &str, path: &Path, token: &str) -> String {
     let spelled = spelled.trim_end_matches(['/', '\\']);
     let backslashed = spelled.replace('/', "\\");
     let slashed = spelled.replace('\\', "/");
+    // As JSON writes it: venv.json's `target_path` on Windows.
+    let escaped = backslashed.replace('\\', r"\\");
     let pattern = format!(
-        "(?:{}|{}){BOUNDARY}",
+        "(?:{}|{}|{}){BOUNDARY}",
+        path_pattern(&escaped),
         path_pattern(&backslashed),
         path_pattern(&slashed)
     );
@@ -379,6 +391,11 @@ mod tests {
             sandbox("C:/Program Files/National Instruments/LabVIEW 2026/vi.lib"),
             "<LABVIEW>/vi.lib"
         );
+        assert_eq!(
+            sandbox(r#""target_path": "C:\\Program Files\\National Instruments\\LabVIEW 2026","#),
+            r#""target_path": "<LABVIEW>","#,
+            "as JSON escapes it"
+        );
         let other = r"C:\Program Files\National Instruments\LabVIEW 2025";
         assert_eq!(sandbox(other), other);
         let longer = r"C:\Program Files\National Instruments\LabVIEW 2026 Run-Time";
@@ -420,6 +437,17 @@ mod tests {
             ),
             "at <TEMP>/lvpm-relink.vi"
         );
+    }
+
+    #[test]
+    fn a_vi_in_the_linux_work_folder_reads_as_in_the_temp_dir() {
+        let linux = "with <SANDBOX>/cache/lvpm-relink-package-<LVPM_VERSION>.vi\n";
+        assert_eq!(
+            replace_regex(linux, &WORK_DIR_VI, &format!("{TEMP_TOKEN}/${{1}}")),
+            "with <TEMP>/lvpm-relink-package-<LVPM_VERSION>.vi\n"
+        );
+        let other = "<SANDBOX>/cache/index.json";
+        assert_eq!(replace_regex(other, &WORK_DIR_VI, "x"), other);
     }
 
     #[test]

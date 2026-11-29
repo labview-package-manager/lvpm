@@ -120,14 +120,32 @@ pub fn bad_vi_lines(log: &str) -> Vec<String> {
 const LABVIEWCLI_DEFAULT: &str =
     r"C:\Program Files (x86)\National Instruments\Shared\LabVIEW CLI\LabVIEWCLI.exe";
 
-/// The LabVIEWCLI to run: the one on `PATH`, else NI's default location.
+/// The LabVIEWCLI to run: the one on `PATH`, else where NI installs it on
+/// Windows (both Program Files folders, as e2e looks), else NI's default
+/// location on Windows and the bare name elsewhere.
 pub fn labviewcli() -> PathBuf {
-    std::env::var_os("PATH")
+    let name = format!("LabVIEWCLI{}", std::env::consts::EXE_SUFFIX);
+    let on_path = std::env::var_os("PATH")
         .into_iter()
         .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
-        .map(|dir| dir.join("LabVIEWCLI.exe"))
+        .map(|dir| dir.join(&name));
+    let installed = ["ProgramFiles(x86)", "ProgramFiles"]
+        .into_iter()
+        .filter(|_| cfg!(windows))
+        .filter_map(std::env::var_os)
+        .map(|dir| {
+            PathBuf::from(dir).join(r"National Instruments\Shared\LabVIEW CLI\LabVIEWCLI.exe")
+        });
+    on_path
+        .chain(installed)
         .find(|candidate| candidate.is_file())
-        .unwrap_or_else(|| PathBuf::from(LABVIEWCLI_DEFAULT))
+        .unwrap_or_else(|| {
+            PathBuf::from(if cfg!(windows) {
+                LABVIEWCLI_DEFAULT
+            } else {
+                "LabVIEWCLI"
+            })
+        })
 }
 
 /// Pilot A's pinned commit; README.md beside the build-slice features names it.
