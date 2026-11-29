@@ -37,6 +37,7 @@ TOKEN_DIRS = {
     "<vilib>": "vi.lib",
     "<user.lib>": "user.lib",
     "<userlib>": "user.lib",
+    "<openg.lib>": "user.lib/_OpenG.lib",
     "<instr.lib>": "instr.lib",
     "<instrlib>": "instr.lib",
     "<menus>": "menus",
