@@ -867,6 +867,13 @@ mod tests {
             r.expand("<menus>/Categories").unwrap(),
             Path::new(LV).join("menus").join("Categories")
         );
+        assert_eq!(
+            r.expand("<OpenG.lib>/lvzip").unwrap(),
+            Path::new(LV)
+                .join("user.lib")
+                .join("_OpenG.lib")
+                .join("lvzip")
+        );
     }
 
     #[test]
