@@ -72,7 +72,7 @@ const RUN_TIMEOUT: Duration = Duration::from_secs(600);
 const HEADLESS_ENV_VAR: &str = "LV_RTE_HEADLESS";
 /// The only variables a child inherits from the test process: enough for
 /// Windows and the Rust runtime to work, and nothing that names a person, a
-/// machine or a configuration, but the two NI's Linux image gives LabVIEW.
+/// machine or a configuration, but the switch NI's Linux image gives LabVIEW.
 const INHERITED_ENV_VARS: &[&str] = &[
     "SystemRoot",
     "windir",
@@ -91,8 +91,7 @@ const INHERITED_ENV_VARS: &[&str] = &[
     "ProgramW6432",
     "CommonProgramFiles",
     "ProgramData",
-    // NI's Linux image sets these for its LabVIEW, which a child starts.
-    "USER",
+    // NI's Linux image sets it for its LabVIEW, which a child starts.
     "EnableCICDFeaturesForLabVIEW",
 ];
 /// Proxy variables, in the spellings different libraries read.
