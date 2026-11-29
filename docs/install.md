@@ -18,7 +18,7 @@ is out, but never installs it
 
 [scripts/install.ps1](https://github.com/ThatsTheEnd/lvpm/blob/main/scripts/install.ps1) fetches the latest release,
 verifies the zip's SHA-256 against the digest GitHub records for it (and
-against a `SHA256SUMS` file when a release ships one), extracts `lvpm.exe` and the VIs it ships beside it
+against a `SHA256SUMS` file when a release ships one), extracts `lvpm.exe` and the VIs and `lvpkg.ico` it ships beside it
 to `%LOCALAPPDATA%\lvpm\bin`, removes Windows' mark-of-the-web from the
 files and adds the folder to your user `PATH`. It also registers the `.lvpkg`
 file type for you, so Explorer shows a package as a "LabVIEW package" with

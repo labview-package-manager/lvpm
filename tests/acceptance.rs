@@ -257,8 +257,9 @@ fn after_scenario<'a>(
 ) -> LocalBoxFuture<'a, ()> {
     Box::pin(async move {
         if let Some(world) = world {
-            steps::venv::clean_up(world);
+            // The user's registry first: venv's clean-up can panic.
             steps::file_type::clean_up(world);
+            steps::venv::clean_up(world);
         }
     })
 }
@@ -310,8 +311,10 @@ fn run_feature(
             // Recording shares files, a LabVIEW is one process the machine
             // has only so many of, and the user has one registry: those
             // scenarios take turns.
-            .which_scenario(move |_, _, scenario| {
-                let registry = scenario.tags.iter().any(|tag| tag == REGISTRY_TAG);
+            .which_scenario(move |feature, _, scenario| {
+                let registry = (feature.tags.iter())
+                    .chain(&scenario.tags)
+                    .any(|tag| tag == REGISTRY_TAG);
                 match mode.is_recording() || has_labview_tag(scenario) || registry {
                     true => ScenarioType::Serial,
                     false => ScenarioType::Concurrent,

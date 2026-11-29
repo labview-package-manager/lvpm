@@ -87,8 +87,10 @@
                         </Component>
                         <Component Id='LvpkgFileType' Guid='F52D4F0F-D262-45EE-A3E8-C40FDC2A73D2'>
                             <File Id='lvpkgico' Name='lvpkg.ico' DiskId='1' Source='docs\assets\lvpkg.ico'/>
+                            <RegistryValue Root='HKCU' Key='Software\lvpm' Name='lvpkg.ico'
+                                Type='string' Value='[#lvpkgico]' KeyPath='yes'/>
                             <RegistryValue Root='HKCU' Key='Software\Classes\.lvpkg'
-                                Type='string' Value='lvpm.lvpkg' KeyPath='yes'/>
+                                Type='string' Value='lvpm.lvpkg'/>
                             <RegistryValue Root='HKCU' Key='Software\Classes\lvpm.lvpkg'
                                 Type='string' Value='LabVIEW package'/>
                             <RegistryValue Root='HKCU' Key='Software\Classes\lvpm.lvpkg\DefaultIcon'

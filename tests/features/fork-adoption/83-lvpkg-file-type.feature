@@ -13,7 +13,7 @@ Feature: installing lvpm registers the .lvpkg file type
 
   @registry @msi
   Scenario: the MSI registers .lvpkg
-    Given lvpm is installed from the MSI
+    When lvpm is installed from the MSI
     Then HKCU\Software\Classes\.lvpkg names the lvpm.lvpkg type
     And that type is called "LabVIEW package"
     And its DefaultIcon is lvpkg.ico beside lvpm.exe
@@ -36,6 +36,8 @@ Feature: installing lvpm registers the .lvpkg file type
     And the type has no open verb
     And Explorer is told the associations changed
 
-  Scenario: the release zip carries the icon
-    When the release is packaged
-    Then the Windows zip has lvpkg.ico beside lvpm.exe
+  # dist packs each include entry into the zip's root, beside lvpm.exe.
+  Scenario: dist packs the icon into the release zip
+    When dist-workspace.toml's include list is read
+    Then it lists lvpkg.ico
+    And lvpkg.ico has a 16 px and a 256 px image

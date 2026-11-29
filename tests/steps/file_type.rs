@@ -94,10 +94,10 @@ fn default_value(key: &str) -> Option<String> {
         .map(|(_, value)| value.trim().to_string())
 }
 
-/// The scenario's scratch folder. The first call makes it, exports the user's
-/// own keys into it and then deletes them from the registry; [`clean_up`]
-/// imports them back.
-fn scratch_saving_user_keys(world: &mut CliWorld) -> PathBuf {
+/// The scenario's scratch folder. The first call also claims the registry,
+/// exports the user's own keys into the folder and deletes them from the
+/// registry; [`clean_up`] imports them back.
+fn claim_registry_and_save_keys(world: &mut CliWorld) -> PathBuf {
     let state = &mut world.file_type;
     if state.scratch.is_none() {
         let scratch = tempfile::tempdir().expect("make a scratch folder");
@@ -178,8 +178,7 @@ pub fn clean_up(world: &mut CliWorld) {
         }
     }
     if !failures.is_empty() {
-        let kept = scratch.path().to_path_buf();
-        std::mem::forget(state);
+        let kept = state.scratch.unwrap().keep();
         panic!(
             "restoring the registry failed (the saved keys stay in {}):\n{}",
             kept.display(),
@@ -267,8 +266,9 @@ fn msiexec(action: &[&str], msi: &Path, log: &Path, ok: &[i32]) -> Result<(), St
 }
 
 #[given(regex = r"^lvpm (?:is|was) installed from the MSI$")]
+#[when("lvpm is installed from the MSI")]
 async fn installed_from_the_msi(world: &mut CliWorld) {
-    let scratch = scratch_saving_user_keys(world);
+    let scratch = claim_registry_and_save_keys(world);
     assert!(
         !key_exists(MSI_KEY),
         "an lvpm MSI is installed for this user ({MSI_KEY}); this scenario's MSI \
@@ -296,7 +296,7 @@ async fn installed_from_the_msi(world: &mut CliWorld) {
 
 #[when("it is uninstalled")]
 async fn uninstalled(world: &mut CliWorld) {
-    let scratch = scratch_saving_user_keys(world);
+    let scratch = claim_registry_and_save_keys(world);
     let msi = world
         .file_type
         .installed_msi
@@ -316,7 +316,7 @@ async fn uninstalled(world: &mut CliWorld) {
 /// `install.ps1 <args>` with `<zip>`, `<hash>` and `<dir>` filled in: a zip
 /// laid out as the release's, its SHA-256, and a scratch install folder.
 pub fn run_install_ps1(world: &mut CliWorld, args: &str) {
-    let scratch = scratch_saving_user_keys(world);
+    let scratch = claim_registry_and_save_keys(world);
     let payload = scratch.join("payload");
     std::fs::create_dir_all(&payload).unwrap();
     std::fs::copy(env!("CARGO_BIN_EXE_lvpm"), payload.join("lvpm.exe")).unwrap();
@@ -416,10 +416,8 @@ async fn neither_key(_world: &mut CliWorld) {
 
 // ---- the release zip ----
 
-#[when("the release is packaged")]
+#[when("dist-workspace.toml's include list is read")]
 async fn release_is_packaged(world: &mut CliWorld) {
-    // dist packs each `include` entry into the archive's root, beside the
-    // executable; dist-workspace.toml says what it packs.
     let dist: toml::Table = std::fs::read_to_string(root().join("dist-workspace.toml"))
         .unwrap()
         .parse()
@@ -432,17 +430,26 @@ async fn release_is_packaged(world: &mut CliWorld) {
         .collect();
 }
 
-#[then("the Windows zip has lvpkg.ico beside lvpm.exe")]
-async fn zip_has_the_icon(world: &mut CliWorld) {
+#[then("it lists lvpkg.ico")]
+async fn include_lists_the_icon(world: &mut CliWorld) {
     let include = &world.file_type.include;
     assert!(
         include.iter().any(|entry| entry == ICON),
         "dist-workspace.toml's include lacks {ICON}: {include:?}"
     );
-    // An ICO with a 16 px and a 256 px (stored as 0) image.
+}
+
+#[then("lvpkg.ico has a 16 px and a 256 px image")]
+async fn icon_sizes(_world: &mut CliWorld) {
+    // ICONDIR: 6 bytes, then one 16-byte entry per image whose first byte is
+    // its width (0 for 256).
     let ico = std::fs::read(root().join(ICON)).unwrap();
-    assert_eq!(ico[..4], [0, 0, 1, 0], "{ICON} is not an icon");
+    assert!(
+        ico.len() >= 6 && ico[..4] == [0, 0, 1, 0],
+        "{ICON} is not an icon"
+    );
     let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
+    assert!(ico.len() >= 6 + 16 * count, "{ICON} is truncated");
     let widths: Vec<u8> = (0..count).map(|i| ico[6 + 16 * i]).collect();
     assert!(
         widths.contains(&16) && widths.contains(&0),

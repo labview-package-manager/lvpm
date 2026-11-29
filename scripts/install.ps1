@@ -177,13 +177,16 @@ function Register-LvpkgFileType([string]$Icon) {
     } finally {
         $classes.Close()
     }
+}
+
+# Tells Explorer to reload the icons; $false if it could not.
+function Send-AssociationChanged {
     try {
         if (-not ('Lvpm.Shell' -as [type])) {
             Add-Type -Namespace Lvpm -Name Shell -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);'
         }
         $SHCNE_ASSOCCHANGED = 0x08000000
         $SHCNF_IDLIST = 0
-        # Explorer reloads the icons.
         [Lvpm.Shell]::SHChangeNotify($SHCNE_ASSOCCHANGED, $SHCNF_IDLIST, [IntPtr]::Zero, [IntPtr]::Zero)
         return $true
     } catch {
@@ -295,7 +298,8 @@ try {
     if (Test-Path -LiteralPath $icon -PathType Leaf) {
         # Only a name and an icon: a failure must not stop the install halfway.
         try {
-            if (Register-LvpkgFileType $icon) {
+            Register-LvpkgFileType $icon
+            if (Send-AssociationChanged) {
                 Write-Host "type:    .lvpkg is a LabVIEW package (told Explorer)"
             }
         } catch {

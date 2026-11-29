@@ -270,7 +270,7 @@ From a Windows checkout with the build tools installed:
 ```
 
 This runs `cargo build --release --locked`, packages the executable,
-README and licenses into a temporary zip, verifies its SHA-256, and uses
+the VIs, lvpkg.ico, README and licenses into a temporary zip, verifies its SHA-256, and uses
 the normal release installation path. It replaces any existing per-user
 lvpm in `%LOCALAPPDATA%\lvpm\bin` and adds that directory to your user
 `PATH`. No GitHub release or cargo-dist setup is required. The version
