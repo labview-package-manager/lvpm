@@ -332,8 +332,9 @@ fn would_empty_the_destination(plan: &SyncPlan, installed_count: usize) -> bool 
 /// note of a first sync, which the question would have said itself. With no
 /// one to ask, a plan that `would_empty` the destination is refused: an empty
 /// selection is more often a mistake than a wish. Only a sync that asks gets
-/// here, so emptying it through `--no-dev` or a group selection, which the
-/// user typed, is not refused.
+/// here, so emptying it only through `--no-dev` or a group selection, which
+/// the user typed, is not refused; together with a removal the lock does not
+/// list, it is.
 fn confirm_removals(
     env: &OpEnv,
     ask: &dyn Fn(&[SyncStep]) -> anyhow::Result<Answer>,

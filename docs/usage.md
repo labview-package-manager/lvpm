@@ -357,7 +357,7 @@ that a `--global` sync then needs `--yes`, and so does a sync that would remove
 every installed package and install none, as after an emptied
 `[dependencies]`: it fails and changes nothing. `--yes` or `LVPM_YES` answers
 the question. Removals that `--no-dev` or `--group` select do not ask, and are
-not refused either, even when they remove everything: you typed the flag. `--dry-run`
+not refused either when they alone remove everything: you typed the flag. `--dry-run`
 prints that plan and changes nothing, not even the lock. Each archive is taken
 from the cache by SHA-256, else from any source with the same name and version
 whose SHA-256 matches; one that does not match is never installed. If none
