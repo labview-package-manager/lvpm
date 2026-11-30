@@ -182,8 +182,13 @@ impl Selection {
 pub enum Answer {
     /// The user was asked, and said yes or no.
     Asked(bool),
-    /// The front end went ahead without asking: `--yes`, or no terminal.
+    /// The front end went ahead without asking: `--yes` said so.
     NotAsked,
+    /// The front end went ahead because there is no one to ask (no terminal,
+    /// or `--json`) and nothing said yes. Enough for a removal, but not for a
+    /// sync that would remove every installed package and install none: that
+    /// fails with [`SyncError::WouldEmpty`].
+    Unattended,
 }
 
 /// Make the destination `env` settles hold exactly the packages `lvpm.lock`
@@ -250,9 +255,11 @@ pub fn sync_asking(
         });
     }
 
-    let plan = plan_sync(&settled.lock, &install::list_installed(&store)?, &selection);
+    let installed = install::list_installed(&store)?;
+    let plan = plan_sync(&settled.lock, &installed, &selection);
     // A sync that asks says what it removes in its question, after the plan.
     let removals = removals_to_ask(&plan);
+    let empties = empties_the_destination(&plan, installed.len());
     let asks = !removals.is_empty() && !opts.install.dry_run;
     if settled.first_sync && !asks {
         announce_migration(env, &plan);
@@ -281,7 +288,7 @@ pub fn sync_asking(
         steps: plan.steps.clone(),
         dry_run: false,
     });
-    if asks && !confirm_removals(env, ask, &plan, &removals, settled.first_sync)? {
+    if asks && !confirm_removals(env, ask, &plan, &removals, settled.first_sync, empties)? {
         return Ok(());
     }
 
@@ -310,15 +317,27 @@ pub fn sync_asking(
     Ok(())
 }
 
+/// The sync would leave the destination, which holds `installed` packages,
+/// with none: it removes all of them and installs nothing.
+fn empties_the_destination(plan: &SyncPlan, installed: usize) -> bool {
+    let removes = (plan.steps.iter())
+        .filter(|step| matches!(step, SyncStep::Remove { .. }))
+        .count();
+    installed > 0 && plan.wanted.is_empty() && removes == installed
+}
+
 /// Put `removals` to `ask`: whether the sync goes ahead. On a "no" it says so
 /// and stops; a front end that went ahead without asking is followed by the
-/// note of a first sync, which the question would have said itself.
+/// note of a first sync, which the question would have said itself. With no
+/// one to ask, a plan that `empties` the destination is refused: an empty
+/// selection is more often a mistake than a wish.
 fn confirm_removals(
     env: &OpEnv,
     ask: &dyn Fn(&[SyncStep]) -> anyhow::Result<Answer>,
     plan: &SyncPlan,
     removals: &[SyncStep],
     first_sync: bool,
+    empties: bool,
 ) -> Result<bool, SyncError> {
     match ask(removals).map_err(SyncError::Other)? {
         Answer::Asked(false) => {
@@ -328,7 +347,10 @@ fn confirm_removals(
             Ok(false)
         }
         Answer::Asked(true) => Ok(true),
-        Answer::NotAsked => {
+        Answer::Unattended if empties => Err(SyncError::WouldEmpty {
+            removing: package_refs(&plan.steps),
+        }),
+        Answer::NotAsked | Answer::Unattended => {
             if first_sync {
                 announce_migration(env, plan);
             }

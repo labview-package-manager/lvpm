@@ -108,16 +108,39 @@ pub fn removal_refusal(
 ) -> String {
     let (packages, list) = counted_and_listed(removing);
     let from = target.map(|target| format!(" from {target}"));
-    let why = match json {
-        true => "--json gives no terminal to ask in",
-        false => "no terminal to ask in",
-    };
+    let why = no_terminal(json);
     format!(
         "sync would remove {packages}{}: {list}
 {why}
 next: {rerun}",
         from.unwrap_or_default()
     )
+}
+
+/// What a sync with no one to ask says when it would remove every installed
+/// package, `removing`, and install none: an empty selection is more often a
+/// mistake than a wish. `rerun` is the command to go ahead; `json` as in
+/// [`removal_refusal`].
+pub fn emptying_refusal(removing: &[PackageRef], json: bool, rerun: &str) -> String {
+    let (_, list) = counted_and_listed(removing);
+    let all = match removing.len() {
+        1 => "the only installed package".to_string(),
+        n => format!("all {n} installed packages"),
+    };
+    let why = no_terminal(json);
+    format!(
+        "sync would remove {all} and install none, as the selection lists no package: {list}
+{why}
+next: {rerun}"
+    )
+}
+
+/// Why a sync could not ask.
+fn no_terminal(json: bool) -> &'static str {
+    match json {
+        true => "--json gives no terminal to ask in",
+        false => "no terminal to ask in",
+    }
 }
 
 /// What the user said no to, and the two ways on: the manifest, or `rerun`, the
@@ -202,6 +225,9 @@ pub fn error(error: &SyncError) -> String {
         SyncError::Incomplete { done, left, cause } => incomplete_text(done, left, cause),
         SyncError::Cancelled => {
             format!("{error}; nothing was changed\nnext: run `lvpm sync` again")
+        }
+        SyncError::WouldEmpty { removing } => {
+            emptying_refusal(removing, false, "run the command again with --yes")
         }
         SyncError::Other(cause) => format!("{cause:#}"),
     }

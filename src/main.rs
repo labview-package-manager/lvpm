@@ -1568,8 +1568,12 @@ fn cmd_sync(env: &OpEnv, cli: &Cli, options: &SyncOptions, rerun: &str) -> Resul
         || std::io::stdin().lock(),
         std::io::stderr(),
     );
-    ops::sync::sync_asking(env, options, &ask)
-        .map_err(|why| sync_failure(&why, options.headless_implied))
+    ops::sync::sync_asking(env, options, &ask).map_err(|why| match &why {
+        lvpm_core::errors::SyncError::WouldEmpty { removing } => {
+            anyhow!(render::sync::emptying_refusal(removing, cli.json, rerun))
+        }
+        _ => sync_failure(&why, options.headless_implied),
+    })
 }
 
 /// What `lvpm sync` prints of an error of core.
@@ -1697,6 +1701,9 @@ fn stdin_is_terminal() -> bool {
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum OnRemoval {
     GoAhead,
+    /// Go ahead with no one to ask, unless the sync would empty the
+    /// destination: core decides that, see [`Answer::Unattended`].
+    Unattended,
     Ask,
     Refuse,
 }
@@ -1704,13 +1711,13 @@ enum OnRemoval {
 /// The flags half of the rule for a removal that asks. "No removal" and
 /// `--dry-run` are decided before this. `--yes` answers; a terminal (and not
 /// `--json`) is asked; with none, a `--global` target is refused and anything
-/// else goes ahead.
+/// else goes ahead unattended.
 fn on_removal(yes: bool, json: bool, terminal: bool, global: bool) -> OnRemoval {
     match (yes, terminal && !json, global) {
         (true, _, _) => OnRemoval::GoAhead,
         (false, true, _) => OnRemoval::Ask,
         (false, false, true) => OnRemoval::Refuse,
-        (false, false, false) => OnRemoval::GoAhead,
+        (false, false, false) => OnRemoval::Unattended,
     }
 }
 
@@ -1752,8 +1759,10 @@ fn sync_ask<R: std::io::BufRead, W: std::io::Write>(
     );
     let output = RefCell::new(output);
     move |removals| {
-        if decision == OnRemoval::GoAhead {
-            return Ok(Answer::NotAsked);
+        match decision {
+            OnRemoval::GoAhead => return Ok(Answer::NotAsked),
+            OnRemoval::Unattended => return Ok(Answer::Unattended),
+            OnRemoval::Ask | OnRemoval::Refuse => {}
         }
         let removing = ops::sync::package_refs(removals);
         if decision == OnRemoval::Refuse {
@@ -2434,16 +2443,16 @@ mod tests {
 
     #[test]
     fn on_removal_decides_from_all_sixteen_flag_combinations() {
-        use OnRemoval::{Ask, GoAhead, Refuse};
+        use OnRemoval::{Ask, GoAhead, Refuse, Unattended};
         // (yes, json, terminal, global) -> what sync does
         let table = [
-            ((false, false, false, false), GoAhead),
+            ((false, false, false, false), Unattended),
             ((false, false, false, true), Refuse),
             ((false, false, true, false), Ask),
             ((false, false, true, true), Ask),
-            ((false, true, false, false), GoAhead),
+            ((false, true, false, false), Unattended),
             ((false, true, false, true), Refuse),
-            ((false, true, true, false), GoAhead),
+            ((false, true, true, false), Unattended),
             ((false, true, true, true), Refuse),
             ((true, false, false, false), GoAhead),
             ((true, false, false, true), GoAhead),
@@ -2594,7 +2603,8 @@ mod tests {
         for json in [false, true] {
             let decision = on_removal(false, json, false, false);
             let (result, written) = put_from(decision, &context(json, None, ""), unread, &extra);
-            assert_eq!(result.unwrap(), Answer::NotAsked, "json={json}");
+            // Unattended: core still refuses a sync that would empty the destination (#95).
+            assert_eq!(result.unwrap(), Answer::Unattended, "json={json}");
             assert_eq!(written, "", "json={json}");
         }
         let global = context(false, Some(LABVIEW), "lvpm sync --global --yes");
