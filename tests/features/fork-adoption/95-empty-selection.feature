@@ -9,21 +9,23 @@ Feature: an empty selection does not empty a destination unasked
     Given dest has "alpha" 1.0 and "extra" 1.0 installed
     When I run "<command>" with no terminal
     Then the command fails naming "would remove all 2 installed packages"
+    And the command fails naming "<why>"
     And the command fails naming "next: <command> --yes"
     And dest's lvpm-installed packages are exactly "alpha" 1.0 and "extra" 1.0
     And no lvpm.lock exists
 
     Examples:
-      | command                         |
-      | lvpm sync --prefix dest         |
-      | lvpm install --prefix dest      |
-      | lvpm sync --prefix dest --json  |
+      | command                         | why                               |
+      | lvpm sync --prefix dest         | no terminal to ask in             |
+      | lvpm install --prefix dest      | no terminal to ask in             |
+      | lvpm sync --prefix dest --json  | --json gives no terminal to ask in |
 
   Scenario Outline: --yes and LVPM_YES empty it
     Given dest has "alpha" 1.0 and "extra" 1.0 installed
     And LVPM_YES is set to "<env>"
     When I run "<command>" with no terminal
-    Then dest has no lvpm-installed packages
+    Then the command succeeds
+    And dest has no lvpm-installed packages
 
     Examples:
       | command                        | env |
@@ -34,6 +36,7 @@ Feature: an empty selection does not empty a destination unasked
     Given dest has "alpha" 1.0 and "extra" 1.0 installed
     When I run "lvpm sync --prefix dest" in a terminal and answer "y"
     Then it asked "remove 2 packages (alpha 1.0, extra 1.0)? [y/N]"
+    And the command succeeds
     And dest has no lvpm-installed packages
 
   Scenario: a sync that keeps a package goes ahead with no terminal

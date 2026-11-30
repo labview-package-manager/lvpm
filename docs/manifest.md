@@ -413,7 +413,8 @@ pass:
 - Every root that cannot be found is collected and reported together, so one
   typo does not hide the others. A missing transitive dependency is reported
   and skipped.
-- An empty selection is an error for a manifest-driven install.
+- An empty selection that would remove every installed package is refused
+  without a terminal unless `--yes` is given (docs/usage.md, "Syncing").
 
 In this fork, `lvpm install <name>[@<version>]` inside a project writes the
 package into `lvpm.toml`, locks and syncs; `--prefix`, `--global` and

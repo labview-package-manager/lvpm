@@ -108,7 +108,7 @@ pub fn removal_refusal(
 ) -> String {
     let (packages, list) = counted_and_listed(removing);
     let from = target.map(|target| format!(" from {target}"));
-    let why = no_terminal(json);
+    let why = no_terminal_reason(json);
     format!(
         "sync would remove {packages}{}: {list}
 {why}
@@ -122,21 +122,24 @@ next: {rerun}",
 /// mistake than a wish. `rerun` is the command to go ahead; `json` as in
 /// [`removal_refusal`].
 pub fn emptying_refusal(removing: &[PackageRef], json: bool, rerun: &str) -> String {
+    let why = no_terminal_reason(json);
+    format!("{}\n{why}\nnext: {rerun}", would_empty(removing))
+}
+
+/// The first line of [`emptying_refusal`]: what the sync would remove.
+fn would_empty(removing: &[PackageRef]) -> String {
     let (_, list) = counted_and_listed(removing);
     let all = match removing.len() {
         1 => "the only installed package".to_string(),
         n => format!("all {n} installed packages"),
     };
-    let why = no_terminal(json);
     format!(
-        "sync would remove {all} and install none, as the selection lists no package: {list}
-{why}
-next: {rerun}"
+        "sync would remove {all} and install none, as lvpm.lock lists nothing for the selected groups: {list}"
     )
 }
 
 /// Why a sync could not ask.
-fn no_terminal(json: bool) -> &'static str {
+fn no_terminal_reason(json: bool) -> &'static str {
     match json {
         true => "--json gives no terminal to ask in",
         false => "no terminal to ask in",
@@ -226,9 +229,12 @@ pub fn error(error: &SyncError) -> String {
         SyncError::Cancelled => {
             format!("{error}; nothing was changed\nnext: run `lvpm sync` again")
         }
-        SyncError::WouldEmpty { removing } => {
-            emptying_refusal(removing, false, "run the command again with --yes")
-        }
+        // `lvpm sync` words this one itself, with the command typed and why it
+        // could not ask (`emptying_refusal`); this is for any other caller.
+        SyncError::WouldEmpty { removing } => format!(
+            "{}\nnext: run the command again with --yes",
+            would_empty(removing)
+        ),
         SyncError::Other(cause) => format!("{cause:#}"),
     }
 }

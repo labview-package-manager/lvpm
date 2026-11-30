@@ -418,7 +418,7 @@ fn manifest_install_brings_in_main_and_the_selected_groups_only() {
 
 #[test]
 fn manifest_install_removes_what_is_no_longer_listed_but_does_not_empty_the_venv_unasked() {
-    let lab = Lab::new("groups-additive");
+    let lab = Lab::new("install-removes-unlisted");
     lab.package("app", "1.0.0.1", "lib");
     lab.package("lib", "1.0.0.1", "");
     lab.write_manifest(

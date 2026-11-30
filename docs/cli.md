@@ -190,7 +190,8 @@ Proposed: commands that remove more than the user named ask, unless
 `-y/--yes` is given or stdin is not a terminal (CI never blocks). Applies
 to `uninstall --all`, `venv remove` and `sync` (removals of packages
 `lvpm.lock` does not list; a `--global` sync without a terminal needs `--yes`
-instead of going ahead, see docs/usage.md, "Syncing"). Breaking: an interactive
+instead of going ahead, and so does a sync that would remove every installed
+package and install none, see docs/usage.md, "Syncing"). Breaking: an interactive
 `uninstall --all` now asks.
 
 ### 10. Output streams, verbosity and colour

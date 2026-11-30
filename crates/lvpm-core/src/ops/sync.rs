@@ -182,26 +182,27 @@ impl Selection {
 pub enum Answer {
     /// The user was asked, and said yes or no.
     Asked(bool),
-    /// The front end went ahead without asking: `--yes` said so.
-    NotAsked,
-    /// The front end went ahead because there is no one to ask (no terminal,
-    /// or `--json`) and nothing said yes. Enough for a removal, but not for a
-    /// sync that would remove every installed package and install none: that
-    /// fails with [`SyncError::WouldEmpty`].
+    /// Yes in advance: the caller consented before anything was asked, or asks
+    /// nothing at all, as [`sync`] does.
+    PreApproved,
+    /// Nobody could be asked, and nothing consented in advance. Enough for a
+    /// removal, but not for a plan that removes every installed package and
+    /// installs none: that fails with [`SyncError::WouldEmpty`].
     Unattended,
 }
 
 /// Make the destination `env` settles hold exactly the packages `lvpm.lock`
 /// lists: install what is missing, replace what is at another version or from
 /// another archive, and take out what the lock does not list, saying so first.
-/// It asks nothing: [`sync_asking`] is the sync that does.
+/// It asks nothing and answers yes to everything, so it also empties a
+/// destination unasked: [`sync_asking`] is the sync that asks.
 ///
 /// Every archive is in hand before the first change, so a missing or altered
 /// archive fails the sync with the destination, and `lvpm.lock`, as they were:
 /// a lock made here is written once the archives are in hand. A dry run reports
 /// the plan, and changes nothing.
 pub fn sync(env: &OpEnv, opts: &SyncOptions) -> Result<(), SyncError> {
-    sync_asking(env, opts, &|_| Ok(Answer::NotAsked))
+    sync_asking(env, opts, &|_| Ok(Answer::PreApproved))
 }
 
 /// [`sync`], except that a plan that removes a package the lock does not list
@@ -259,7 +260,7 @@ pub fn sync_asking(
     let plan = plan_sync(&settled.lock, &installed, &selection);
     // A sync that asks says what it removes in its question, after the plan.
     let removals = removals_to_ask(&plan);
-    let empties = empties_the_destination(&plan, installed.len());
+    let would_empty = would_empty_the_destination(&plan, installed.len());
     let asks = !removals.is_empty() && !opts.install.dry_run;
     if settled.first_sync && !asks {
         announce_migration(env, &plan);
@@ -288,7 +289,7 @@ pub fn sync_asking(
         steps: plan.steps.clone(),
         dry_run: false,
     });
-    if asks && !confirm_removals(env, ask, &plan, &removals, settled.first_sync, empties)? {
+    if asks && !confirm_removals(env, ask, &plan, &removals, settled.first_sync, would_empty)? {
         return Ok(());
     }
 
@@ -317,27 +318,29 @@ pub fn sync_asking(
     Ok(())
 }
 
-/// The sync would leave the destination, which holds `installed` packages,
-/// with none: it removes all of them and installs nothing.
-fn empties_the_destination(plan: &SyncPlan, installed: usize) -> bool {
-    let removes = (plan.steps.iter())
+/// The sync would leave the destination, which holds `installed_count`
+/// packages, with none: it removes all of them and installs nothing.
+fn would_empty_the_destination(plan: &SyncPlan, installed_count: usize) -> bool {
+    let removal_count = (plan.steps.iter())
         .filter(|step| matches!(step, SyncStep::Remove { .. }))
         .count();
-    installed > 0 && plan.wanted.is_empty() && removes == installed
+    installed_count > 0 && plan.wanted.is_empty() && removal_count == installed_count
 }
 
 /// Put `removals` to `ask`: whether the sync goes ahead. On a "no" it says so
 /// and stops; a front end that went ahead without asking is followed by the
 /// note of a first sync, which the question would have said itself. With no
-/// one to ask, a plan that `empties` the destination is refused: an empty
-/// selection is more often a mistake than a wish.
+/// one to ask, a plan that `would_empty` the destination is refused: an empty
+/// selection is more often a mistake than a wish. Only a sync that asks gets
+/// here, so emptying it through `--no-dev` or a group selection, which the
+/// user typed, is not refused.
 fn confirm_removals(
     env: &OpEnv,
     ask: &dyn Fn(&[SyncStep]) -> anyhow::Result<Answer>,
     plan: &SyncPlan,
     removals: &[SyncStep],
     first_sync: bool,
-    empties: bool,
+    would_empty: bool,
 ) -> Result<bool, SyncError> {
     match ask(removals).map_err(SyncError::Other)? {
         Answer::Asked(false) => {
@@ -347,10 +350,10 @@ fn confirm_removals(
             Ok(false)
         }
         Answer::Asked(true) => Ok(true),
-        Answer::Unattended if empties => Err(SyncError::WouldEmpty {
+        Answer::Unattended if would_empty => Err(SyncError::WouldEmpty {
             removing: package_refs(&plan.steps),
         }),
-        Answer::NotAsked | Answer::Unattended => {
+        Answer::PreApproved | Answer::Unattended => {
             if first_sync {
                 announce_migration(env, plan);
             }
@@ -3822,7 +3825,7 @@ beta = \"*\"
         let answers = [
             ("yes", Question::answering(Answer::Asked(true))),
             ("no", Question::answering(Answer::Asked(false))),
-            ("not asked", Question::answering(Answer::NotAsked)),
+            ("not asked", Question::answering(Answer::PreApproved)),
             ("an error", Question::failing("needs --yes")),
         ];
         for (label, question) in answers {
@@ -3838,7 +3841,7 @@ beta = \"*\"
     fn the_question_comes_after_the_plan_and_before_any_write_and_a_note_follows_only_when_not_asked()
      {
         for (answer, says_what_it_takes_out) in
-            [(Answer::Asked(true), false), (Answer::NotAsked, true)]
+            [(Answer::Asked(true), false), (Answer::PreApproved, true)]
         {
             let project = project_whose_new_lock_drops_gamma("question-order");
             std::fs::remove_file(project.lock_path()).unwrap();

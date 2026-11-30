@@ -346,8 +346,9 @@ enum Cmd {
     /// lock does not list, saying so first.
     ///
     /// In a terminal it asks before removing a package the lock does not list;
-    /// without one it goes ahead, except that --global needs --yes. --yes
-    /// answers the question.
+    /// without one it goes ahead, except that --global needs --yes, and so
+    /// does a sync that would remove every installed package and install none.
+    /// --yes answers the question.
     ///
     /// With no lvpm.lock, or one that is out of date, a new one is made first.
     Sync {
@@ -1548,8 +1549,11 @@ fn cmd_build(env: &OpEnv, no_check: bool, app: bool, package: bool, json: bool) 
 }
 
 /// `sync` and a bare `install`: asks, goes ahead or refuses before it removes a
-/// package lvpm.lock does not keep (see [`on_removal`]). A dry run is never
-/// asked or refused: core puts the question only to a sync that would remove.
+/// package lvpm.lock does not keep (see [`on_removal`]). With no one to ask, a
+/// sync that would empty the destination is refused as well: core decides that
+/// (`SyncError::WouldEmpty`), and this words it with the command typed. A dry
+/// run is never asked or refused: core puts the question only to a sync that
+/// would remove.
 fn cmd_sync(env: &OpEnv, cli: &Cli, options: &SyncOptions, rerun: &str) -> Result<()> {
     let global = env.flags.global;
     let decision = on_removal(cli.yes, cli.json, stdin_is_terminal(), global);
@@ -1700,7 +1704,8 @@ fn stdin_is_terminal() -> bool {
 /// What `sync` does about the packages it would remove.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum OnRemoval {
-    GoAhead,
+    /// `--yes` answered in advance.
+    PreApproved,
     /// Go ahead with no one to ask, unless the sync would empty the
     /// destination: core decides that, see [`Answer::Unattended`].
     Unattended,
@@ -1714,7 +1719,7 @@ enum OnRemoval {
 /// else goes ahead unattended.
 fn on_removal(yes: bool, json: bool, terminal: bool, global: bool) -> OnRemoval {
     match (yes, terminal && !json, global) {
-        (true, _, _) => OnRemoval::GoAhead,
+        (true, _, _) => OnRemoval::PreApproved,
         (false, true, _) => OnRemoval::Ask,
         (false, false, true) => OnRemoval::Refuse,
         (false, false, false) => OnRemoval::Unattended,
@@ -1760,7 +1765,7 @@ fn sync_ask<R: std::io::BufRead, W: std::io::Write>(
     let output = RefCell::new(output);
     move |removals| {
         match decision {
-            OnRemoval::GoAhead => return Ok(Answer::NotAsked),
+            OnRemoval::PreApproved => return Ok(Answer::PreApproved),
             OnRemoval::Unattended => return Ok(Answer::Unattended),
             OnRemoval::Ask | OnRemoval::Refuse => {}
         }
@@ -2443,7 +2448,7 @@ mod tests {
 
     #[test]
     fn on_removal_decides_from_all_sixteen_flag_combinations() {
-        use OnRemoval::{Ask, GoAhead, Refuse, Unattended};
+        use OnRemoval::{Ask, PreApproved, Refuse, Unattended};
         // (yes, json, terminal, global) -> what sync does
         let table = [
             ((false, false, false, false), Unattended),
@@ -2454,14 +2459,14 @@ mod tests {
             ((false, true, false, true), Refuse),
             ((false, true, true, false), Unattended),
             ((false, true, true, true), Refuse),
-            ((true, false, false, false), GoAhead),
-            ((true, false, false, true), GoAhead),
-            ((true, false, true, false), GoAhead),
-            ((true, false, true, true), GoAhead),
-            ((true, true, false, false), GoAhead),
-            ((true, true, false, true), GoAhead),
-            ((true, true, true, false), GoAhead),
-            ((true, true, true, true), GoAhead),
+            ((true, false, false, false), PreApproved),
+            ((true, false, false, true), PreApproved),
+            ((true, false, true, false), PreApproved),
+            ((true, false, true, true), PreApproved),
+            ((true, true, false, false), PreApproved),
+            ((true, true, false, true), PreApproved),
+            ((true, true, true, false), PreApproved),
+            ((true, true, true, true), PreApproved),
         ];
         for ((yes, json, terminal, global), expected) in table {
             assert_eq!(
@@ -2597,7 +2602,7 @@ mod tests {
     }
 
     #[test]
-    fn without_a_terminal_a_sync_that_is_not_global_goes_ahead_unasked_under_json_too() {
+    fn without_a_terminal_a_sync_that_is_not_global_answers_unattended_under_json_too() {
         // A venv, a headless LabVIEW without --global and a --prefix all have global false.
         let extra = [removal("extra", "1.0")];
         for json in [false, true] {
@@ -2610,7 +2615,10 @@ mod tests {
         let global = context(false, Some(LABVIEW), "lvpm sync --global --yes");
         let decision = on_removal(true, false, true, true);
         let (result, written) = put_from(decision, &global, unread, &extra);
-        assert_eq!((result.unwrap(), written.as_str()), (Answer::NotAsked, ""));
+        assert_eq!(
+            (result.unwrap(), written.as_str()),
+            (Answer::PreApproved, "")
+        );
     }
 
     #[test]
