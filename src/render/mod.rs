@@ -88,11 +88,7 @@ impl Renderer {
             | Event::LinkfixPlanned { .. }
             | Event::LinkfixFailed { .. }
             | Event::LinkfixReportWritten { .. }
-            | Event::LinkfixDone { .. }
-            | Event::LoadCheckStarting { .. }
-            | Event::LoadCheckBroken { .. }
-            | Event::LoadCheckDone { .. }
-            | Event::LoadCheckIncomplete { .. } => linkfix::render(self, event),
+            | Event::LinkfixDone { .. } => linkfix::render(self, event),
             Event::RelinkDoneNotClearable { .. }
             | Event::RelinkProgress { .. }
             | Event::RelinkProgressUnreadable { .. }
