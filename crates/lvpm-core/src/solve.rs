@@ -412,11 +412,15 @@ impl Provider<'_> {
 
 /// The LabVIEW year `entry` needs, when that is newer than the project's
 /// (`gate`, in the index's own units).
+///
+/// Only the year counts. The manifest's `labview` is a year, so a package
+/// that needs a later release of that year (`LabVIEW>=25.3`, 2025 Q3) still
+/// runs on the project's LabVIEW.
 pub(crate) fn gated(entry: &Entry, gate: f64) -> Option<Gated> {
-    let needs = entry.lv_min?;
-    (gate + 1e-9 < needs).then(|| Gated {
-        needs_year: lv_year(needs),
-        project_year: lv_year(gate),
+    let (needs_year, project_year) = (lv_year(entry.lv_min?), lv_year(gate));
+    (project_year < needs_year).then_some(Gated {
+        needs_year,
+        project_year,
     })
 }
 

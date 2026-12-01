@@ -20,9 +20,11 @@ Feature: The solver finds a set that satisfies every constraint or explains why 
     Then the resolution holds "alpha" <chosen>
 
     Examples:
-      | alpha2 | chosen |
-      | 2026   | 1.0    |
-      | 2024   | 2.0    |
+      | alpha2  | chosen |
+      | 2026    | 1.0    |
+      | 2024    | 2.0    |
+      | 2024 Q3 | 2.0    |
+      | 2025 Q3 | 1.0    |
 
   Scenario: the gate also applies to transitive packages
     Given "beta" 1.0 requires "alpha" >= 1.0, and "alpha" 2.0 needs LabVIEW 2026 and "alpha" 1.0 needs LabVIEW 2020
