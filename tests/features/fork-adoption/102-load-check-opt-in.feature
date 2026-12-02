@@ -16,10 +16,14 @@ Feature: the load check runs only when asked for (#102)
     And the command's output does not match "load check"
     And the command's output does not match "starting LabVIEW"
 
-  Scenario: --load-check opens the VIs linkfix made source-only
+  # The fixture's VI is already source-only, so linkfix separates nothing and
+  # the check has nothing to open. The check itself is covered by the unit
+  # tests in ops/load_check.rs.
+  Scenario: --load-check with no VI linkfix made source-only starts no LabVIEW
     Given a venv for LabVIEW 2026 and the VI fixture package
     And LV_RTE_HEADLESS is set
     When I run "lvpm install lvpm_vi_fixture --no-relink --no-project --labview-version 2026 --load-check"
     Then the exit code is 0
-    And the command's output matches "linkfix: preparing installed files"
-    And the command's output matches "load check: "
+    And the command's output matches "compiled code separated 0"
+    And the command's output does not match "load check"
+    And the command's output does not match "starting LabVIEW"
