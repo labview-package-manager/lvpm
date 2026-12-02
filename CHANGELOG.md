@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.4.0-rc.3 (2026-12-02)
+
+Third release candidate of 0.4.0. The notes for 0.3.1 users are under 0.4.0-rc.1.
+
+### ⚠ BREAKING CHANGES
+
+* **install:** the load check is opt-in. A venv install no longer starts the venv's LabVIEW after linkfix to open each VI linkfix made source-only; pass `--load-check` to `install`, `sync` or `add` to run it ([#105](https://github.com/labview-package-manager/lvpm/pull/105)) ([f977e20](https://github.com/labview-package-manager/lvpm/commit/f977e2011649f3d91c5d3bb8e33f221bff8ba5d7))
+
+### Bug Fixes
+
+* **lock:** gate packages by LabVIEW year, not release, so a package for `LabVIEW>=25.3` locks in a project with `labview = ">=2025"` ([#104](https://github.com/labview-package-manager/lvpm/pull/104)) ([7e64f55](https://github.com/labview-package-manager/lvpm/commit/7e64f55ce02cf46f0cd47c1178707bb6e6000bcf))
+
+## 0.4.0-rc.2 (2026-11-29)
+
+Second release candidate of 0.4.0. The notes for 0.3.1 users are under 0.4.0-rc.1.
+
+### Bug Fixes
+
+* **install:** resolve OGPM's `<OpenG.lib>` Target Dir token, so OpenG packages such as `oglib_lvzip` install ([#92](https://github.com/labview-package-manager/lvpm/pull/92)) ([30e6c8e](https://github.com/labview-package-manager/lvpm/commit/30e6c8e7ce409aee8535da4a104e0eb016c092c6))
+
+## 0.4.0-rc.1 (2026-11-29)
+
+Release candidate of 0.4.0, the first release of the merged project: this
+repository's lvpm 0.3.1 and the ThatsTheEnd/lvpm fork (0.27.0). The fork's
+changes are listed under 0.27.0 and earlier.
+
+### What changes for 0.3.1 users
+
+* `lvpm install` and `lvpm uninstall` by name now also lock and sync, and install writes `>=x` into `lvpm.toml`.
+* `lvpm sync` removes installed packages that are not in the lock, after asking.
+* A project without a lock needs one `lvpm sync`.
+* Hooks are off by default.
+* `install --no-hooks`, `--no-save` and `--manifest` are gone.
+* `labview` is required in `lvpm.toml`.
+* The first source wins.
+* venv logs are JSON events.
+
 ## [0.27.0](https://github.com/ThatsTheEnd/lvpm/compare/v0.26.0...v0.27.0) (2026-11-12)
 
 
