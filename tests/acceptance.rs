@@ -104,7 +104,7 @@ const FEATURE_FILES: &[&str] = &[
     "tests/features/fork-adoption/57-public-indexes.feature",
     "tests/features/fork-adoption/68-install-groups.feature",
     "tests/features/fork-adoption/83-lvpkg-file-type.feature",
-    "tests/features/fork-adoption/102-no-load-check.feature",
+    "tests/features/fork-adoption/102-load-check-opt-in.feature",
 ];
 const TEST_LABVIEW_ENV_VAR: &str = "LVPM_TEST_LABVIEW";
 const ONLY_LABVIEW_ENV_VAR: &str = "LVPM_TEST_ONLY_LABVIEW";
