@@ -54,7 +54,7 @@ static CLAUSE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r#""(?P<name>[^"]+)" (?P<version>\d[\w.\-]*)(?P<more>(?: and \d[\w.\-]*)*)"#,
         r#"(?: requir(?:ing|es) "(?P<dep>[^"]+)" >= (?P<floor>\d[\w.\-]*))?"#,
-        r#"(?: needs LabVIEW (?P<year>\d{4}))?"#,
+        r#"(?: needs LabVIEW (?P<year>\d{4})(?: Q(?P<quarter>\d))?)?"#,
     ))
     .expect("the clause pattern")
 });
@@ -104,7 +104,11 @@ fn entries_described(text: &str) -> Vec<Entry> {
             }
             if let Some(year) = clause.name("year") {
                 let year: f64 = year.as_str().parse().expect("a year");
-                described.lv_min = Some(year - 2000.0);
+                // NI numbers 2025 Q3 as 25.3, as a package's spec gates it.
+                let quarter = clause
+                    .name("quarter")
+                    .map_or(0.0, |q| f64::from(q.as_str().parse::<u8>().expect("a quarter")));
+                described.lv_min = Some(year - 2000.0 + quarter / 10.0);
             }
             entries.push(described);
         }
@@ -118,7 +122,7 @@ fn entries_described(text: &str) -> Vec<Entry> {
 /// merely starts with a name and a version (`"gamma" 1.5 needs LabVIEW 2024
 /// and the project depends on ...`), and it is not this one.
 #[given(
-    regex = r#"^(?:the catalog has (?:only )?)?("[^"]+" \d[\w.\-]*(?:"[^"]*"|\d[\w.\-]*|[\s,<>=]|\b(?:and|requiring|requires|needs|LabVIEW|which|no|source|lists)\b)*)$"#
+    regex = r#"^(?:the catalog has (?:only )?)?("[^"]+" \d[\w.\-]*(?:"[^"]*"|\d[\w.\-]*|[\s,<>=]|\b(?:and|requiring|requires|needs|LabVIEW|Q\d|which|no|source|lists)\b)*)$"#
 )]
 async fn the_catalog(world: &mut CliWorld, text: String) {
     world.solver.entries.extend(entries_described(&text));
