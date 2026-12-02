@@ -863,8 +863,10 @@ yet fixed. It was seen with `ni_lib_rt_management` (LabVIEW 13.0 files) in a
 venv of 20 packages. The same package alone in a fresh venv loads clean, so
 the trigger also depends on what else is installed.
 
-So after linkfix, a venv install opens the VIs linkfix made source-only, once,
-in a LabVIEW it starts fresh on the venv. It reads whether each VI can run,
+With `--load-check` (on `install`, `sync` and `add`), a venv install opens
+the VIs linkfix made source-only after linkfix, once, in a LabVIEW it starts
+fresh on the venv. It is off by default: on a large project it opens
+thousands of VIs on every install that adds packages. It reads whether each VI can run,
 closes it, and saves nothing. A package with broken VIs gets one warning:
 
 ```console
@@ -873,7 +875,7 @@ warning: 26 of ni_lib_rt_management's 101 source-only VIs are broken in the venv
 load check: 101 VIs, 1 package(s) with broken VIs (see the warnings)
 ```
 
-- It runs only for a venv install that linkfix changed VIs in. `--no-linkfix`,
+- It runs only for a venv install with `--load-check` that linkfix changed VIs in. `--no-linkfix`,
   `--relink`, `--dry-run`, `--global` and `--prefix` installs have no check.
 - It costs one LabVIEW start per run, headless where LabVIEW runs headless.
 - The warning does not fail the install: the exit code stays 0.

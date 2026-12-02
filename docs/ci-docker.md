@@ -55,8 +55,9 @@ Together those mean a headless `lvpm install` into the LabVIEW installation,
 without `--hooks` or `--relink` and with no package marked `relink = true`,
 never starts LabVIEW: it is downloads, MD5
 checks, file copies and linkfix, and takes seconds. (A headless install into
-a venv starts a headless LabVIEW for [the load check](usage.md#the-load-check),
-and resaves each package in one only with `--resave`; see
+a venv starts a headless LabVIEW only for `--load-check`, see
+[the load check](usage.md#the-load-check), or to resave each package with
+`--resave`; see
 [The resave](usage.md#the-resave).)
 Earlier timings on a DQMH project, from before linkfix was the default: two
 minutes with hooks, twelve with relink as well, and the mass compile

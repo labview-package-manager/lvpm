@@ -139,6 +139,11 @@ struct ApplyArgs {
     /// --relink replaces it.
     #[arg(long)]
     resave: bool,
+    /// Venv installs: after linkfix, open the VIs it made source-only in the
+    /// venv's LabVIEW, save nothing, and warn of any that load broken. Starts
+    /// the venv's LabVIEW and opens every such VI, so it is off by default.
+    #[arg(long)]
+    load_check: bool,
     /// Run every package's install hooks for this command. They are package
     /// code, run inside LabVIEW with your rights, and are off by default for
     /// any package not allowed by `hooks = "run"` in lvpm.toml or `hooks.run`
@@ -176,6 +181,7 @@ impl ApplyArgs {
             no_relink: self.no_relink,
             force_relink: self.force_relink,
             resave: self.resave,
+            load_check: self.load_check,
             run_hooks: self.run_hooks,
             allow_downgrade,
             relink: (&self.relink).into(),
@@ -2349,6 +2355,22 @@ mod tests {
         assert!(!resave(&["lvpm", "add", "x"]));
         assert!(resave(&["lvpm", "uninstall", "x", "--resave"]));
         assert!(!resave(&["lvpm", "uninstall", "x"]));
+    }
+
+    #[test]
+    fn the_load_check_is_asked_for_by_flag_and_off_by_default() {
+        let load_check = |args: &[&str]| match Cli::try_parse_from(args).unwrap().cmd {
+            Cmd::Install { apply, .. } | Cmd::Sync { apply, .. } => {
+                apply.options(false, false).load_check
+            }
+            _ => unreachable!(),
+        };
+        assert!(load_check(&["lvpm", "install", "x", "--load-check"]));
+        assert!(load_check(&["lvpm", "sync", "--load-check"]));
+        assert!(load_check(&["lvpm", "add", "x", "--load-check"]));
+        assert!(!load_check(&["lvpm", "install", "x"]));
+        assert!(!load_check(&["lvpm", "sync"]));
+        assert!(!load_check(&["lvpm", "add", "x"]));
     }
 
     #[test]

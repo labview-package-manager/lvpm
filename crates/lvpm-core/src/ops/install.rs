@@ -49,6 +49,10 @@ pub struct InstallOptions {
     /// Resave each venv package in the venv's LabVIEW before it lands
     /// (`--resave`). Off by default: linkfix prepares the files on its own.
     pub resave: bool,
+    /// Venv installs: open the VIs linkfix made source-only in the venv's
+    /// LabVIEW, save nothing, and warn of the broken ones (`--load-check`).
+    /// Off by default: it starts a LabVIEW and opens every such VI.
+    pub load_check: bool,
     /// The packages the manifest marks `relink = true`: without
     /// `force_relink`, LabVIEW's relink pass runs for these alone, after
     /// linkfix. For VIs only LabVIEW can re-resolve, such as .NET invoke
@@ -999,7 +1003,9 @@ pub fn finish(
 ) -> Result<()> {
     session.close_hook_connection();
     let separated = linkfix::after_install(env, session, applied, opts);
-    super::load_check::after_linkfix(env, session, &separated);
+    if opts.load_check {
+        super::load_check::after_linkfix(env, session, &separated);
+    }
     relink_pass(env, session, applied, opts)?;
     post_install_hooks(env, session, opts);
     refresh_palettes(env, session, applied)?;

@@ -66,7 +66,7 @@ any LabVIEW from 2020 on can load it.
 
 ## The load check
 
-After linkfix, a venv install checks the VIs it made source-only (see
+After linkfix, a venv install with `--load-check` checks the VIs it made source-only (see
 [the load check](usage.md#the-load-check) and issue #77). A second helper VI,
 `check-broken.vi`, is embedded the same way as the relink VI and saved for
 LabVIEW 2020. lvpm writes the paths, one per line, into its `Files to check`
