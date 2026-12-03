@@ -43,7 +43,7 @@ import is not declared anywhere. It is one machine's copy of a file.
    which source wins. A name only imports list is taken from them.
 3. **A declared source wins for a version both list.** `[sources]`,
    `sources.local`, a path source and the public defaults all count as
-   declared. The lock holds the version and its SHA-256 and nothing else
+   declared. The lock holds the version and its SHA-256, and no source
    (ADR 10), so it works on every machine. `sync` still finds the bytes by
    SHA-256 in the cache first, so an import that matches downloads nothing.
    An import with other bytes than the declared source's is not used: the lock

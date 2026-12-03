@@ -80,7 +80,7 @@ Replace "This slice" with:
   locked at are the first declared source's, plus imported versions it does
   not list.
 - A declared source wins for a version both list. `lvpm.lock` holds the
-  version and SHA-256 only. Sync finds the imported bytes by SHA-256 and
+  version and SHA-256 and no source. Sync finds the imported bytes by SHA-256 and
   downloads nothing.
 - An import is locked only for a version no declared source lists. `lvpm lock`
   warns, naming the file; `sync` on another machine fails with ADR 10's
