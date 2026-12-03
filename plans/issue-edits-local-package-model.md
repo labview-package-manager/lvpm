@@ -200,8 +200,9 @@ Add to "Proposal: `lvpm cache list`":
 Change in "Proposal: `lvpm cache remove`":
 
 - "The archive's bytes are deleted only when no other entry refers to them":
-  also "and a blob sync stored under that SHA-256 goes with it, so a removed
-  package is not found by SHA-256 either."
+  also "and a blob sync stored under that SHA-256 goes with it, unless another
+  entry still refers to that SHA-256, so a removed package is not found by
+  SHA-256 either."
 - Blobs with no entry are never matched by name. `lvpm cache prune` removes
   them (below).
 - "A version the current project's lock can get only from the cache": define

@@ -110,7 +110,7 @@ when it changes, and stays.
      A community index entry keeps it only if the locked `sha256` equals the
      SHA-256 the index entry pins. Any other entry keeps it as today.
    - the `from_pinned_feed` closure: a pinned name keeps its locked package only if
-     `previous.inputs.source_pins[name]` names the same source as the
+     `previous.inputs.source_pins[name]` (the `[inputs] index` table) names the same source as the
      manifest's pin now. A name that was not pinned before and is now is
      locked fresh.
      shortcut: the pin is compared by its name, not by the URL behind it, so

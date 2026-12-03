@@ -153,8 +153,8 @@ import is not declared anywhere. It is one machine's copy of a file.
       `lvpm.toml` or `lvpm.lock`. A pruned archive that a lock needs is
       fetched again by the next `sync`; one that exists only as an import has
       an entry and is not pruned. It is part of #98.
-    - After `remove`, a blob that sync stored for the same SHA-256 as a
-      removed entry is also deleted, since the entry's SHA-256 names it. So a
+    - The blob of a removed entry is deleted whether sync or an import
+      stored it, unless another entry still refers to that SHA-256. So a
       removed package is no longer found by SHA-256 either, and `sync`
       fetches it again from the sources.
 15. **A removal the lock needs asks.** When the current project's `lvpm.lock`
