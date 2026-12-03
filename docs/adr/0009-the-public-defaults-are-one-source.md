@@ -4,7 +4,9 @@ Date: 2026-11-11
 
 ## Status
 
-Accepted 2026-11-11. Amends [ADR 4](0004-sources-first-wins-and-pinning.md).
+Accepted 2026-11-11. Amends [ADR 4](0004-sources-first-wins-and-pinning.md). Its consequence about
+the cache is amended by [ADR 11](0011-the-model-for-local-packages.md)
+(proposed): a cache import hides nothing.
 
 ## Context
 

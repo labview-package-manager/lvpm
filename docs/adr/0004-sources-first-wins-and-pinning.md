@@ -16,6 +16,10 @@ Amended by [ADR 9](0009-the-public-defaults-are-one-source.md) on 2026-11-11:
 the public NI and JKI indexes count as one source, so a name both list has
 the versions of both.
 
+Amended by [ADR 11](0011-the-model-for-local-packages.md) (proposed): imports
+have no rank and add their versions to the winning source's (decision 1's
+"never merged"), and a path source ranks ahead of `sources.local`.
+
 ## Context
 
 `[sources]` in `lvpm.toml` lists hosted index folders, loaded after the
