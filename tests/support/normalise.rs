@@ -52,6 +52,9 @@ static RELINK_VI_VERSION: LazyLock<Regex> = LazyLock::new(|| {
 static WORK_DIR_VI: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"<SANDBOX>/cache/(lvpm-[^/\s]*\.vi)\b").expect("work dir VI pattern is valid")
 });
+/// The `log` line of `venv status`: the file's name holds the sandbox's path.
+static LOG_FILE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^(  log {12})\S.*$").expect("log line pattern is valid"));
 static DURATION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b\d+(\.\d+)?s\b").expect("duration pattern is valid"));
 /// The times lvpm writes into its own JSON files, as seconds since the epoch.
@@ -146,6 +149,7 @@ pub fn normalise(text: &str, anchors: &Anchors) -> String {
             text = replace_port(&text, port, token);
         }
     }
+    let text = replace_regex(&text, &LOG_FILE, "${1}<LOG>");
     let text = replace_regex(&text, &ARCHIVE_SHA256, "");
     let text = replace_regex(
         &text,
@@ -248,6 +252,18 @@ mod tests {
         assert_eq!(
             normalise("oci://127.0.0.1:41000/team and 127.0.0.1:410001", &anchors),
             "oci://<registry>/team and 127.0.0.1:410001"
+        );
+    }
+
+    #[test]
+    fn the_venv_status_log_line_loses_its_machine_specific_name() {
+        assert_eq!(
+            sandbox(
+                "  log            <SANDBOX>/home/.local/state/c--tmp-x.log
+next"
+            ),
+            "  log            <LOG>
+next"
         );
     }
 
