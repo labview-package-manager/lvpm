@@ -242,7 +242,10 @@ pub fn cache_list(contents: &Contents, name: Option<&str>) -> String {
         _ => {}
     }
     let width = |f: fn(&CacheEntry) -> usize| contents.entries.iter().map(f).max().unwrap_or(0);
-    let (name_width, version_width) = (width(|e| e.name.len()), width(|e| e.version.len()));
+    let (name_width, version_width) = (
+        width(|e| e.name.chars().count()),
+        width(|e| e.version.chars().count()),
+    );
     for entry in &contents.entries {
         let kind = match entry.kind {
             EntryKind::Imported => "imported",

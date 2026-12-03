@@ -247,9 +247,10 @@ impl Cache {
         })
     }
 
-    /// Every stored blob no `packages` row and no index (`sources` row) refers
-    /// to, with its size. shortcut: an OCI manifest sync kept counts as an
-    /// archive; both are fetched again when needed.
+    /// Every stored package archive no `packages` row and no index (`sources`
+    /// row) refers to, with its size. An archive is a zip (`PK` magic): index
+    /// bodies, listings and attestation bundles are text and are not counted.
+    /// shortcut: a zip that is no package would count; none is stored today.
     fn unreferenced(&self) -> Result<Vec<(String, u64)>> {
         let mut statement = self.db.prepare(
             "SELECT sha256 FROM packages UNION SELECT sha256 FROM sources WHERE sha256 IS NOT NULL",
@@ -265,7 +266,7 @@ impl Cache {
             for blob in std::fs::read_dir(shard?.path())? {
                 let blob = blob?;
                 let sha = blob.file_name().to_string_lossy().into_owned();
-                if valid_sha256(&sha) && !referenced.contains(&sha) {
+                if valid_sha256(&sha) && !referenced.contains(&sha) && is_zip(&blob.path()) {
                     blobs.push((sha, blob.metadata()?.len()));
                 }
             }
@@ -610,6 +611,14 @@ impl Cache {
     }
 }
 
+fn is_zip(path: &Path) -> bool {
+    use std::io::Read;
+    let mut magic = [0u8; 4];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .is_ok_and(|()| magic == *b"PK")
+}
+
 fn valid_sha256(sha: &str) -> bool {
     sha.len() == 64
         && sha
@@ -687,7 +696,9 @@ mod tests {
             .unwrap();
         c.record_import(Path::new("A.vip"), None, &entry("A", "1.0"), &shared, "m")
             .unwrap();
-        let held = c.store(b"kept by sync").unwrap();
+        let held = c.store(b"PKkept by sync").unwrap();
+        // A superseded index body is text: not an archive held for sync.
+        c.store(b"an old index body").unwrap();
         let body = c.store(b"an index body").unwrap();
         c.record(
             "http://feed/",
@@ -712,7 +723,7 @@ mod tests {
             all.held_for_sync,
             Archives {
                 count: 1,
-                bytes: 12
+                bytes: 16
             }
         );
         assert!(c.blob_path(&held).is_file());
