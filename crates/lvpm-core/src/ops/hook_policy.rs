@@ -987,10 +987,16 @@ mod installation {
         let events = sink.events();
         assert_eq!(started(&events), []);
         assert!(
-            events
-                .iter()
-                .any(|e| matches!(e, Event::HooksNotRun { hooks } if hooks.len() == 1)),
+            events.iter().any(
+                |e| matches!(e, Event::VenvHooksNotRun { packages } if packages == &["hooked"])
+            ),
             "{events:?}"
+        );
+        // Told once for the install, not for the package.
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, Event::HooksNotRun { .. }))
         );
     }
 

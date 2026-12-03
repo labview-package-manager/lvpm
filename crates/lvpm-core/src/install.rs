@@ -235,6 +235,15 @@ pub fn records_without_dependencies(roots: &Roots) -> Result<Vec<PathBuf>> {
 }
 
 pub fn list_installed(roots: &Roots) -> Result<Vec<Manifest>> {
+    list_installed_noting(roots, &mut |_, _| {})
+}
+
+/// [`list_installed`], telling `ignored` each record it could not read: its
+/// path and why.
+pub fn list_installed_noting(
+    roots: &Roots,
+    ignored: &mut dyn FnMut(&Path, String),
+) -> Result<Vec<Manifest>> {
     let dir = roots.store_dir();
     if !dir.exists() {
         return Ok(Vec::new());
@@ -242,11 +251,15 @@ pub fn list_installed(roots: &Roots) -> Result<Vec<Manifest>> {
     let mut out = Vec::new();
     for e in std::fs::read_dir(&dir)? {
         let p = e?.path();
-        if p.extension().is_some_and(|x| x == "json")
-            && let Ok(text) = std::fs::read_to_string(&p)
-            && let Ok(m) = serde_json::from_str::<Manifest>(&text)
-        {
-            out.push(m);
+        if p.extension().is_none_or(|x| x != "json") {
+            continue;
+        }
+        let read = std::fs::read_to_string(&p)
+            .map_err(anyhow::Error::from)
+            .and_then(|text| Ok(serde_json::from_str::<Manifest>(&text)?));
+        match read {
+            Ok(m) => out.push(m),
+            Err(why) => ignored(&p, format!("{why:#}")),
         }
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));

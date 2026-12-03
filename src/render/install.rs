@@ -260,9 +260,49 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
         ),
         Event::InstallDone {
             files,
+            took,
             dry_run: false,
             ..
-        } => r.line(Stream::Out, &format!("\ndone. {files} files written.")),
+        } => r.line(
+            Stream::Out,
+            &format!("\ndone. {files} files written in {}.", super::took(*took)),
+        ),
+        Event::InstallTook {
+            took,
+            dry_run,
+            failed,
+        } => {
+            let took = super::took(*took);
+            let text = match (failed, dry_run) {
+                (true, _) => format!("\ninstall stopped after {took}"),
+                (false, true) => format!("\ndry run took {took}"),
+                (false, false) => format!("\ninstall took {took}"),
+            };
+            r.line(Stream::Out, &text)
+        }
+        Event::VenvHooksNotRun { packages } => r.line(
+            Stream::Out,
+            &format!(
+                "\n{} post-install hook(s) not run (a venv runs no hooks); `lvpm list` shows which",
+                packages.len()
+            ),
+        ),
+        Event::DownloadRetrying {
+            name,
+            version,
+            error,
+            wait,
+        } => r.line(
+            Stream::Err,
+            &super::printable(format!(
+                "download of {name} {version} failed ({error}); retrying in {}s",
+                wait.as_secs()
+            )),
+        ),
+        Event::InstallRecordIgnored { path, error } => r.line(
+            Stream::Err,
+            &super::printable(format!("! ignoring {}: {error}", path.display())),
+        ),
         Event::PhaseSkipped {
             phase,
             reason,
@@ -533,6 +573,16 @@ mod tests {
         (out.text(), err.text())
     }
 
+    /// As `text_of`, with `-v`.
+    fn verbose_text_of(events: &[Event]) -> (String, String) {
+        let (renderer, out, err) = renderer();
+        let mut renderer = renderer.verbose(true);
+        for event in events {
+            renderer.render(event);
+        }
+        (out.text(), err.text())
+    }
+
     #[test]
     fn a_palette_merge_is_at_most_three_lines() {
         let merged = |moved, dir_mnu, restart| Event::PalettesMerged {
@@ -680,18 +730,71 @@ mod tests {
         let (out, _) = text_of(&[
             Event::InstallDone {
                 files: 2,
+                took: std::time::Duration::ZERO,
                 dry_run: true,
                 resave_failed: Vec::new(),
             },
             Event::InstallDone {
                 files: 2,
+                took: std::time::Duration::from_millis(1300),
                 dry_run: false,
                 resave_failed: Vec::new(),
             },
         ]);
         assert_eq!(
             out,
-            "\ndry run: 2 files would be written, nothing changed\n\ndone. 2 files written.\n"
+            "\ndry run: 2 files would be written, nothing changed\n\ndone. 2 files written in 1.3s.\n"
+        );
+    }
+
+    #[test]
+    fn the_command_says_how_long_it_took_or_that_it_stopped() {
+        let took = |dry_run, failed, secs| {
+            text_of(&[Event::InstallTook {
+                took: std::time::Duration::from_secs(secs),
+                dry_run,
+                failed,
+            }])
+            .0
+        };
+        assert_eq!(took(false, false, 2), "\ninstall took 2.0s\n");
+        assert_eq!(took(true, false, 2), "\ndry run took 2.0s\n");
+        assert_eq!(took(false, true, 192), "\ninstall stopped after 3m 12s\n");
+    }
+
+    #[test]
+    fn a_venv_counts_its_unrun_hooks_once_and_names_no_package() {
+        let (out, _) = text_of(&[Event::VenvHooksNotRun {
+            packages: vec!["alpha".into(), "beta".into()],
+        }]);
+        assert_eq!(
+            out,
+            "\n2 post-install hook(s) not run (a venv runs no hooks); `lvpm list` shows which\n"
+        );
+    }
+
+    #[test]
+    fn a_retried_download_and_an_ignored_record_are_one_warning_each() {
+        let (out, err) = text_of(&[
+            Event::DownloadRetrying {
+                name: "alpha".into(),
+                version: "1.0".into(),
+                error: "503 Service Unavailable".into(),
+                wait: std::time::Duration::from_secs(2),
+            },
+            Event::InstallRecordIgnored {
+                path: PathBuf::from("store").join("alpha.json"),
+                error: "expected value at line 1".into(),
+            },
+        ]);
+        assert_eq!(out, "");
+        assert_eq!(
+            err,
+            format!(
+                "download of alpha 1.0 failed (503 Service Unavailable); retrying in 2s\n\
+                 ! ignoring {}: expected value at line 1\n",
+                PathBuf::from("store").join("alpha.json").display()
+            )
         );
     }
 
@@ -823,6 +926,21 @@ mod tests {
             "warning: the venv's LabVIEW could not start (no LabVIEW.exe in LabVIEW 2026). 2 \
              packages were installed without a resave: alpha, beta. Fix the start problem, then \
              reinstall them.\n"
+        );
+    }
+
+    #[test]
+    fn a_relink_left_out_for_linkfix_is_said_only_with_verbose() {
+        let skipped = [Event::PhaseSkipped {
+            phase: Phase::Relink,
+            reason: SkipReason::Declined,
+            skipped: 1,
+        }];
+        // Linkfix is the default, so leaving LabVIEW's relink out is not news.
+        assert_eq!(text_of(&skipped).0, "");
+        assert_eq!(
+            verbose_text_of(&skipped).0,
+            "\nLabVIEW relink: skipped (pass --relink to use LabVIEW instead of linkfix)\n"
         );
     }
 

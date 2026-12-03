@@ -11,3 +11,5 @@ resolved 2 packages:
 dry run: 2 files would be written, nothing changed
 
 linkfix: would prepare newly written LabVIEW-tree files (repair links and separate compiled code; no LabVIEW needed)
+
+dry run took <DUR>

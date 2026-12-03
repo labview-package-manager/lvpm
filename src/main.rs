@@ -33,6 +33,7 @@ use std::sync::Arc;
 
 #[derive(Parser)]
 #[command(
+    styles = help_styles(),
     name = "lvpm",
     version,
     about = "Open-source package manager for LabVIEW packages (.lvpkg; reads .vip and .ogp) — proof of concept"
@@ -70,6 +71,11 @@ struct Cli {
     #[arg(long, global = true)]
     refresh: bool,
 
+    /// Also print the detail lvpm leaves out by default, such as each file
+    /// linkfix changed. The run log always has it.
+    #[arg(long, short = 'v', global = true)]
+    verbose: bool,
+
     /// Write JSON Lines to stdout: one `{"event", "data"}` object per event,
     /// then one `{"result"}` or `{"error"}`. The diagnostics commands
     /// (app-probe, vi-probe, vi-save, vi-run) do not take it.
@@ -84,6 +90,17 @@ struct Cli {
 
     #[command(subcommand)]
     cmd: Cmd,
+}
+
+/// Help in colour: bold yellow headings, green commands and flags. clap drops
+/// the colour for a pipe and under `NO_COLOR`.
+fn help_styles() -> clap::builder::Styles {
+    use clap::builder::styling::{AnsiColor, Effects, Styles};
+    Styles::styled()
+        .header(AnsiColor::Yellow.on_default() | Effects::BOLD)
+        .usage(AnsiColor::Yellow.on_default() | Effects::BOLD)
+        .literal(AnsiColor::Green.on_default() | Effects::BOLD)
+        .placeholder(AnsiColor::Cyan.on_default())
 }
 
 /// The parser `--yes` reads LVPM_YES with, shared with its test.
@@ -646,9 +663,6 @@ enum Cmd {
         /// Report what would change, write nothing.
         #[arg(long)]
         dry_run: bool,
-        /// Name every changed and every skipped file.
-        #[arg(long, short)]
-        verbose: bool,
         /// Leave compiled-code settings unchanged. Same as leaving
         /// `source-only` out of `--fix`.
         #[arg(long)]
@@ -911,6 +925,7 @@ fn tui_gets_options(cli: &Cli) -> bool {
         || cli.global
         || cli.project.is_some()
         || cli.refresh
+        || cli.verbose
         || cli.json
 }
 
@@ -1015,7 +1030,12 @@ fn main() -> std::process::ExitCode {
         // As `main() -> Result` would print it, but a feed's text in an error
         // cannot drive the terminal.
         (Err(error), false) => {
-            eprintln!("{}", error_line(&error, false));
+            // Red "Error:" on a terminal; anstream drops it for a pipe.
+            let line = error_line(&error, false);
+            match line.strip_prefix("Error:") {
+                Some(rest) => anstream::eprintln!("\x1b[31mError:\x1b[0m{rest}"),
+                None => eprintln!("{line}"),
+            }
             ExitCode::FAILURE
         }
         (Err(error), true) => {
@@ -1042,7 +1062,7 @@ fn run(cli: &Cli) -> Result<Report> {
         render::rerun_command(std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()));
     let console: Box<dyn EventSink> = match cli.json {
         true => Box::new(render::json::JsonSink),
-        false => Box::new(render::CliSink::stdio(rerun.clone())),
+        false => Box::new(render::CliSink::stdio(rerun.clone(), cli.verbose)),
     };
     let log = logfile::LogSink::new(console);
     let env = op_env(cli, &log)?;
@@ -1062,6 +1082,15 @@ fn run(cli: &Cli) -> Result<Report> {
     let result = dispatch(cli, env, &rerun);
     log.finish(&result);
     result
+}
+
+/// Tell the front ends how long an install or sync took, and whether it stopped.
+fn emit_took(env: &OpEnv, started: std::time::Instant, dry_run: bool, result: &Result<()>) {
+    env.sink.emit(Event::InstallTook {
+        took: started.elapsed(),
+        dry_run,
+        failed: result.is_err(),
+    });
 }
 
 fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
@@ -1102,6 +1131,7 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
             apply,
             sync,
         } => {
+            let started = std::time::Instant::now();
             let request = InstallRequest {
                 package: package.as_deref(),
                 manifest: manifest.as_deref(),
@@ -1112,7 +1142,7 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
             };
             let mode = route::install_mode(&env, &request)
                 .map_err(|why| anyhow!(render::sync::route_error(&why)))?;
-            match (mode, package.as_deref()) {
+            let result = match (mode, package.as_deref()) {
                 (InstallMode::Sync, _) => {
                     cmd_sync(&env, cli, &sync.options(apply, env.headless), rerun)
                 }
@@ -1124,11 +1154,17 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
                 (InstallMode::Add | InstallMode::Additive, package) => {
                     ops::install::install(&env, package, &apply.options(*no_deps, *allow_downgrade))
                 }
-            }
-            .map(|()| Report::done("install"))
+            };
+            emit_took(&env, started, apply.dry_run, &result);
+            result.map(|()| Report::done("install"))
         }
-        Cmd::Sync { apply, sync } => cmd_sync(&env, cli, &sync.options(apply, env.headless), rerun)
-            .map(|()| Report::done("sync")),
+        Cmd::Sync { apply, sync } => {
+            // As `install` does: a bare `install` is a sync and prints the same.
+            let started = std::time::Instant::now();
+            let result = cmd_sync(&env, cli, &sync.options(apply, env.headless), rerun);
+            emit_took(&env, started, apply.dry_run, &result);
+            result.map(|()| Report::done("sync"))
+        }
         Cmd::Relink {
             package,
             all,
@@ -1138,7 +1174,6 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
         Cmd::Linkfix {
             tree,
             dry_run,
-            verbose,
             keep_compiled_code,
             fix,
             report,
@@ -1155,7 +1190,6 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
             let opts = ops::linkfix::LinkfixOptions {
                 tree: tree.clone(),
                 dry_run: *dry_run,
-                verbose: *verbose,
                 methods,
                 report: report.clone(),
                 bitness: *bitness,
@@ -1622,7 +1656,11 @@ fn cmd_venv(env: &OpEnv, sub: &VenvCmd, under_json: bool, yes: bool) -> Result<R
         }
         VenvCmd::Status => {
             let status = ops::venv_cmd::status(env)?;
-            let text = render::venv::status(status.as_ref(), &env.cwd);
+            let log = status
+                .as_ref()
+                .map(|s| logfile::path(&env.config.log_dir, Some(&s.venv)))
+                .unwrap_or_default();
+            let text = render::venv::status(status.as_ref(), &env.cwd, &log);
             Report::new(
                 text,
                 json!({ "exists": status.is_some(), "status": status }),
