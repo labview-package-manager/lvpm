@@ -286,6 +286,7 @@ pub(super) fn listed(name: &str, repo: &str, file: &ReleaseFile) -> Entry {
         released: None,
         source: index::github_source(repo),
         index_pin: None,
+        imported_from: None,
     }
 }
 
@@ -354,6 +355,7 @@ mod tests {
             released: None,
             source: index::github_source("o/r"),
             index_pin: None,
+            imported_from: None,
         }
     }
 

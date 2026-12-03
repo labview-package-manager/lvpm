@@ -43,6 +43,17 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
                  as unresolved and not locked"
             ),
         ),
+        Event::ImportLocked {
+            name,
+            version,
+            file,
+        } => r.line(
+            Stream::Err,
+            &format!(
+                "warning: {name} {version} is locked from {file}, which no source lists: it can be \
+                 synced only on this machine, or where that file is added with `lvpm cache add`"
+            ),
+        ),
         Event::HeldBack {
             name,
             version,
