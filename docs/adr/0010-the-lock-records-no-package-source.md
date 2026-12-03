@@ -14,10 +14,10 @@ OCI source). [ADR 11](0011-the-model-for-local-packages.md) builds on it.
 
 Every `[[package]]` in `lvpm.lock` has a required `source`
 (`LockedPackage.source`): a feed's index URL, `https://github.com/<repo>`, an
-`oci://` URL, `github-index:<owner>/<repo>`, or `local` / `cache`. A package is
+`oci://` URL, `github-index:<owner>/<repo>`, or `local`. A package is
 identified by its name, version and SHA-256. Where the bytes came from is
 configuration, and configuration lives in `lvpm.toml`. A recorded source goes
-stale when a feed moves or a mirror is used, and `local` and `cache` name
+stale when a feed moves or a mirror is used, and `local` names
 nothing another machine can use. A lock should be the same on every machine.
 
 Today `source` is used in four places:
@@ -110,7 +110,7 @@ when it changes, and stays.
      A community index entry keeps it only if the locked `sha256` equals the
      SHA-256 the index entry pins. Any other entry keeps it as today.
    - the `from_pinned_feed` closure: a pinned name keeps its locked package only if
-     `previous.inputs.source_pins[name]` names the same source as the
+     `previous.inputs.source_pins[name]` (the `[inputs] index` table) names the same source as the
      manifest's pin now. A name that was not pinned before and is now is
      locked fresh.
      shortcut: the pin is compared by its name, not by the URL behind it, so
@@ -123,11 +123,17 @@ when it changes, and stays.
    - `index::oci_reference(entry)` reads the entry's `url`, not the lock, and
      does not change.
 
-8. **`lvpm sbom` leaves each package's URL out.** It takes name, version and
-   hashes from the lock. A URL taken from the sources when `sbom` runs would
-   differ between machines and between days, and the SBOM would claim a
-   provenance the lock does not hold. `lvpm sbom` is not in
-   `integration/fork` yet; this applies when it is adopted.
+8. **The SBOM leaves each package's URL out.** It takes name, version and
+   hashes from the lock. A URL taken from the sources when the SBOM is made
+   would differ between machines and between days, and the SBOM would claim a
+   provenance the lock does not hold. `crates/lvpm-core/src/sbom.rs` is in
+   `integration/fork` and reads `LockedPackage.source` into each component's
+   `distribution` external reference (`component()`); its tests build a
+   `LockedPackage` with a `source` and assert `local` is given verbatim. #106
+   changes it: no `external_references`, and that test goes. `lvpm build` and
+   an application build write it as `bom.cdx.json` (`ops/build.rs`,
+   `ops/build_app.rs`), so the change reaches users on the next build.
+   No `lvpm sbom` command calls it.
 
 9. **`sync` names the sources it asked** when no archive with the locked
    SHA-256 is found, as it does today: the package, version, SHA-256 and the
@@ -145,5 +151,8 @@ when it changes, and stays.
   removes the string.
 - A package that no source lists any more cannot say where it came from. The
   error names the sources that were asked (point 9).
+- `sbom.rs` loses the URL it took from `source` (point 8): `bom.cdx.json`
+  no longer carries a `distribution` reference, and README.md's description
+  of it ("an SBOM of the locked packages") stays true.
 - docs/usage.md (Lock format, Out of date) and docs/manifest.md describe
   format 3 in the slice that implements it.

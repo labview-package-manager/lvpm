@@ -24,13 +24,13 @@ been posted. Order of work: #106, #100, #101, #98.
 | Proposal, Reading a v2 lock | "`lock --check` reports it as outdated" | Add: "`sync --locked` and `--frozen` still accept a v2 lock that is otherwise current. Today `format_is_outdated` (`version < FORMAT_VERSION`) is the first rule of `staleness()` and the only rule of `--frozen`, so it is split: `format_is_unreadable` (`version < 2`) for sync, `format_is_outdated` (`version < 3`) for `lock --check` and `lock`." |
 | Today, table | "`Source::answers_for`" is listed for OCI | Right symbol (`ops/sync.rs`). Also list `moved_tag`: the table has three uses, there are four. `answers_for` also keeps feeds from answering for OCI and community-index rows; ADR 10 point 5 says what replaces it. |
 | Today, "For an ordinary feed package, `sync` doesn't use it" | | Not quite: `answers_for` reads `source` to pick which sources are asked. |
-| Today, the list of values | `https://github.com/<repo>`, `oci://`, `local`, `cache` | Add `github-index:<owner>/<repo>` (ADR 8, point 6). It is the fifth value. |
+| Today, the list of values | a feed's index URL, `https://github.com/<repo>`, `oci://`, `local` | Add `github-index:<owner>/<repo>` (ADR 8, point 6). It is the fifth value. `cache` is not a lock value (see #100, error 1). |
 | Today, `source` matters in three places | "a community-index package is fetched only from the index the lock names" | Confirm against the code: `from_same_repo` compares `github-index:` rows, and `moved_tag` is a fourth use. List both. |
 | Open question 1 | "Does `sync` name the sources it asked?" | Answered: yes (ADR 10, point 9). |
 | Open question 2 | marker of the kind of source | Answered: no (ADR 10, point 1). |
-| Open question 3 | SBOM URL | Answered: the SBOM leaves the URL out (ADR 10, point 8). `lvpm sbom` is not in `integration/fork` yet, so this applies when it is adopted. |
-| Done when | "docs/usage.md and docs/manifest.md describe lock format 3" | Add: "`LOCAL_SOURCE`, `source_of`, `entry_source` and `github_lock_source` are removed, and the fixtures that build a `LockedPackage` lose `source`." |
-| Effect on other slices, #100 | "drop … 'an import that is gone fails naming its path'" | The sync failure still names the package, version, SHA-256 and sources asked, and suggests `lvpm cache add <file>` or a path source; it cannot name a path. `lvpm lock` names the import's file at lock time instead (ADR 11, point 4). |
+| Open question 3 | SBOM URL | Answered: the SBOM leaves the URL out (ADR 10, point 8). `crates/lvpm-core/src/sbom.rs` is in `integration/fork` but no `lvpm sbom` command calls it, but `lvpm build` writes it as `bom.cdx.json`. #106 changes `sbom.rs` (see Done when). |
+| Done when | "docs/usage.md and docs/manifest.md describe lock format 3" | Add: "`sbom.rs` no longer reads `LockedPackage.source` (line 117, `component()`): components carry no `distribution` external reference, and the test `a_local_package_gives_its_source_verbatim` and the fixture at line 213 change with it. `lvpm build` and application builds stop writing component external references into `bom.cdx.json`; their `LockedPackage` fixtures (`ops/build.rs:331`, `ops/build_app.rs:519`) lose `source`." Also: "`LOCAL_SOURCE`, `source_of`, `entry_source` and `github_lock_source` are removed, and the fixtures that build a `LockedPackage` lose `source`." |
+| Effect on other slices, #100 | "drop … 'an import that is gone fails naming its path'" | The sync failure still names the package, version, SHA-256 and sources asked, and suggests `lvpm cache add <file>` or a path source; it cannot name a path, and it says the version may exist only as a file imported on the machine that locked it (ADR 11, point 4). `lvpm lock` names the import's file at lock time instead (ADR 11, point 4). |
 
 Add a scenario:
 
@@ -71,7 +71,7 @@ Replace the table with:
 | Folder inside the project (`lvpm import` extracts a `.vipc`'s archives into one) | `[sources]` as `{ path = "…" }` (#101) | first-source-wins, ahead of `sources.local` (ADR 11) |
 | Per-user folder | `sources.local` | first-source-wins, ahead of `[sources]` (unchanged) |
 | Imported file (`lvpm cache add`) | nowhere: one machine's cache | **no rank; adds a version, hides nothing** |
-| Download | none | the cache entry of the source it came from |
+| Download | the index it came from | by the source it came from (its declared rank) |
 
 Replace "This slice" with:
 
@@ -80,7 +80,7 @@ Replace "This slice" with:
   locked at are the first declared source's, plus imported versions it does
   not list.
 - A declared source wins for a version both list. `lvpm.lock` holds the
-  version and SHA-256 only. Sync finds the imported bytes by SHA-256 and
+  version and SHA-256 and no source. Sync finds the imported bytes by SHA-256 and
   downloads nothing.
 - An import is locked only for a version no declared source lists. `lvpm lock`
   warns, naming the file; `sync` on another machine fails with ADR 10's
@@ -100,14 +100,14 @@ Scenario changes (`lvpm.lock takes … from …` becomes `lvpm.lock takes …`):
   last, keep "no archive was downloaded".
 - "an import that is gone from cache and disk fails naming its path": the
   lock holds no path. It now says: `sync` fails naming "alpha" 1.0 and its
-  SHA-256, says the sources asked, and suggests `lvpm cache add <file>`. Drop
+  SHA-256, says the sources asked, says the version may exist only as a file imported on the machine that locked it, and suggests `lvpm cache add <file>` or a path source. Drop
   "naming C:/pkgs/alpha-1.0.vip".
 - "a local folder still hides a later source": unchanged.
 - Add: "the failure for a public later source names it and suggests no pin".
 
 Open questions, answered:
 
-- Locks that record `"cache"`: ADR 10 reads and rewrites any v2 lock with
+- Locks that record `local`: ADR 10 reads and rewrites any v2 lock with
   `lvpm lock`. No `lock --upgrade` needed.
 - The same version imported twice: the newer import (`added_at`) is used and
   `lvpm lock` warns naming both files. The path is not recorded.
@@ -133,7 +133,7 @@ Errors in the current text:
    cause. Keep "Private names: unprotected" as B's reason.
 4. "Builds on #100, whose ADR 0010": the model is ADR 0011.
 5. The "[sources]" entry that today "takes only http(s):// index folders and
-   oci:// registries": add `github:` (ADR 8); it takes three kinds, not two.
+   oci:// registries": add `github:` (ADR 8) and `{ path = … }` (this change); it takes four kinds, not two.
 6. "Read live, never cached … `fetch.rs`": confirm the file. `Downloads::keep`
    (`ops/session.rs`, called from `ops/sync.rs`) stores the bytes a sync read
    from any source, a live-read folder included, as a blob with no entry. The
@@ -165,7 +165,8 @@ Add to "Done when" and the scenarios:
   Scenario: a path source that sits behind a link out of the project is refused
     Given "deps" is a junction to a folder outside the project
     When I run "lvpm lock"
-    Then the command fails naming "inside the project"
+    Then the command fails naming "sources.local" and "lvpm cache add"
+    # the manifest read refuses it, so any command that reads lvpm.toml does
 ```
 
 - A path source is ranked ahead of `sources.local`:
@@ -194,15 +195,16 @@ Errors in the current text:
 Add to "Proposal: `lvpm cache list`":
 
 - The last line also counts the archives held with no entry: "and 4 archives
-  kept by sync, 12 MB". `--json` gives it as a final event.
+  held for sync, 12 MB". `--json` gives it as a final event.
 
 Change in "Proposal: `lvpm cache remove`":
 
 - "The archive's bytes are deleted only when no other entry refers to them":
-  also "and a blob sync stored under that SHA-256 goes with it, so a removed
-  package is not found by SHA-256 either."
-- Blobs with no entry are never matched by name. Removing them is a later
-  `lvpm cache prune`, not this slice.
+  also "and a blob sync stored under that SHA-256 goes with it, unless another
+  entry still refers to that SHA-256, so a removed package is not found by
+  SHA-256 either."
+- Blobs with no entry are never matched by name. `lvpm cache prune` removes
+  them (below).
 - "A version the current project's lock can get only from the cache": define
   it as: `lvpm.lock` lists the removed name and version at the SHA-256 of a
   removed imported entry, and no downloaded entry holds that SHA-256. It is
@@ -221,7 +223,32 @@ Scenario changes: none of the existing ones change meaning. Add:
     Given sync kept the archive of "beta" 1.0 from a path source
     When I run "lvpm cache list"
     Then the output has no line for "beta"
-    And the last line counts 1 archive kept by sync
+    And the last line counts 1 archive held for sync
+```
+
+Add "Proposal: `lvpm cache prune`" (decided by the user 2026-12-03, ADR 11
+point 14):
+
+- Removes every archive no entry refers to, and prints the count and size
+  freed. Entries, installed packages, `lvpm.toml` and `lvpm.lock` are not
+  touched. A pruned archive a lock needs is fetched by the next `sync`.
+- `--json` gives the same as a final event.
+- `lvpm cache list` shows the count it would free (above).
+
+```gherkin
+  Scenario: prune removes archives no entry refers to
+    Given sync kept the archive of "beta" 1.0 from a path source
+    And "alpha" 1.0 was imported with "lvpm cache add"
+    When I run "lvpm cache prune"
+    Then the output says it removed 1 archive
+    And the cache holds no archive with the SHA-256 of "beta" 1.0
+    And "lvpm cache list" still shows "alpha" 1.0
+
+  Scenario: prune on a cache with nothing to remove
+    Given every archive in the cache has an entry
+    When I run "lvpm cache prune"
+    Then the output says it removed 0 archives
+    And the command succeeds
 ```
 
 Open question, answered: no narrowing by kind or origin in this slice, as
