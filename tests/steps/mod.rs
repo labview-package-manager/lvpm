@@ -4,6 +4,7 @@
 
 pub mod add_remove;
 pub mod build;
+pub mod cache;
 pub mod cancel;
 pub mod check;
 pub mod community;
