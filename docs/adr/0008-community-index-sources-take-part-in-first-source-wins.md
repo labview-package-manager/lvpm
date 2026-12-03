@@ -9,6 +9,10 @@ Accepted 2026-11-07. It amends [ADR 4](0004-sources-first-wins-and-pinning.md)
 [ADR 7](0007-oci-sources-are-explicit.md), which keeps OCI sources out of the
 order.
 
+Decision 6 is amended by
+[ADR 10](0010-the-lock-records-no-package-source.md) (proposed): no
+`github-index:` string is written, and the lock format becomes 3.
+
 ## Context
 
 S8 adds a `github:owner/repo` entry to `[sources]`: a community index, a GitHub
