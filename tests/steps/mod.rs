@@ -29,6 +29,7 @@ pub mod oci_install;
 pub mod oci_logins;
 pub mod oci_referrers;
 pub mod output;
+pub mod output_regressions;
 pub mod pilots;
 pub mod public_indexes;
 pub mod publish;

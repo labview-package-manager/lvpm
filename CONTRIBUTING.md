@@ -272,11 +272,11 @@ mdbook serve --open        # target/book
 
 ### Release failed
 
-A release is two runs on [Actions](https://github.com/ThatsTheEnd/lvpm/actions):
+A release is two runs on [Actions](https://github.com/labview-package-manager/lvpm/actions):
 **Tag release** on `main`, then **Release** on the tag.
 
 1. If **Tag release**'s guard says `tag v<version> already exists`, open the
-   [Releases](https://github.com/ThatsTheEnd/lvpm/releases) list first. A
+   [Releases](https://github.com/labview-package-manager/lvpm/releases) list first. A
    published `v<version>` means the release is done. Otherwise the version is
    taken: fix the version in the next release PR (a `Release-As: X.Y.Z`
    footer sets it).
