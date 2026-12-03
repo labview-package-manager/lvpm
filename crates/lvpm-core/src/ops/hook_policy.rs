@@ -61,8 +61,8 @@ pub struct HookSkip {
 
 /// Whether a venv runs the hook called `name`: PostInstall only. PreInstall
 /// needs the files not yet landed, and an uninstall hook acts on a LabVIEW
-/// installation, not on an overlay. One place for the rule, which the
-/// installer and the uninstaller both follow.
+/// installation, not on an overlay. One place for the rule; the
+/// uninstaller skips every hook in a venv, which is the same thing.
 pub fn venv_runs(name: &str) -> bool {
     name == HookKind::PostInstall.name()
 }

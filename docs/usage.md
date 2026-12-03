@@ -130,7 +130,7 @@ The allowlist applies from the next install or upgrade. For a package that
 is already installed, run `lvpm run-hooks <pkg>`. A venv follows the same
 rules, and runs PostInstall only. A scratch `--prefix` tree runs no hooks, and
 a headless LabVIEW runs them only with `--hooks`. Up to 0.3.1 a global install ran
-every hook by default; now it runs none.
+every hook by default; now it runs none unless the package is allowed.
 
 ## Starting a project
 

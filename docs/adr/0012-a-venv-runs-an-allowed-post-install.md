@@ -5,8 +5,7 @@ Date: 2026-12-03
 ## Status
 
 Proposed 2026-12-03. Amends [ADR 3](0003-install-hooks-off-by-default.md)
-decision 1 ("Venvs never run them"). Settles #115, after the maintainers
-agreed in Discord (Jonathan Graesser, Felipe Silva, Niko).
+decision 1 ("Venvs never run them"). Settles #115.
 
 ## Context
 

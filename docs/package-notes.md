@@ -48,8 +48,9 @@ of them.
   ([Keeping the LabVIEW installation clean](venvs.md#keeping-the-labview-installation-clean)).
 - **Hooks that set something up.** Install hooks were written for VIPM
   installing into LabVIEW: many edit palette files in `menus/`, write
-  LabVIEW's ini or run installers. A venv runs none of them, so setup that a
-  package does only in its hook is missing
+  LabVIEW's ini or run installers. A venv runs only an allowed PostInstall, so
+  setup that a package does only in another hook, or that is not allowed, is
+  missing
   (see [AsciiDoc for LabVIEW](#wovalab_lib_asciidoc_for_labview)).
 - **.NET invoke nodes built against another assembly build.** Only a load
   and save in LabVIEW re-resolves them: set
@@ -168,10 +169,8 @@ AsciiDoc for LabVIEW. Checked: 1.12.1.492.
   venv and LabVIEW installation of that user, and removing the venv leaves it
   behind.
 - **Run it once by hand.** In the project, `lvpm run-hooks
-  wovalab_lib_asciidoc_for_labview` runs the PostInstall the venv kept. It
-  runs in the LabVIEW installation the venv is bound to, not in the venv's
-  own LabVIEW, which is fine here: what it installs is per user, not per
-  LabVIEW.
+  wovalab_lib_asciidoc_for_labview` runs the PostInstall the venv kept, in a
+  LabVIEW started on the venv.
 
 ## Adding an entry
 

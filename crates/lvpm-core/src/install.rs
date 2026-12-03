@@ -644,12 +644,28 @@ pub fn mark_hook_ran(roots: &Roots, name: &str, hook: crate::events::HookKind) -
 // them (or within the same second) is not caught; add a store lock if lvpm ever
 // supports two commands on one installation at once.
 pub fn clear_skipped_hooks(roots: &Roots, ran_for: &Manifest) -> Result<()> {
-    let mut m = read_manifest(roots, &ran_for.name)?;
+    let mut m = read_current_record(roots, ran_for)?;
+    m.clear_skipped_hooks();
+    write_manifest(roots, &m)
+}
+
+/// Like [`clear_skipped_hooks`], for the one `hook` a venv runs by hand.
+pub fn mark_hook_ran_for(
+    roots: &Roots,
+    ran_for: &Manifest,
+    hook: crate::events::HookKind,
+) -> Result<()> {
+    read_current_record(roots, ran_for)?;
+    mark_hook_ran(roots, &ran_for.name, hook)
+}
+
+/// The record on disk, which must still be the one the hook ran from.
+fn read_current_record(roots: &Roots, ran_for: &Manifest) -> Result<Manifest> {
+    let m = read_manifest(roots, &ran_for.name)?;
     if (m.installed_at, &m.version) != (ran_for.installed_at, &ran_for.version) {
         bail!("{} was reinstalled while its hook ran", m.name);
     }
-    m.clear_skipped_hooks();
-    write_manifest(roots, &m)
+    Ok(m)
 }
 
 /// The install record is a file on disk, and uninstall deletes and runs what
