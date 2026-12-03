@@ -86,16 +86,17 @@ proposals until the pull request that makes them.
 
 Today `install`, `uninstall`, `list`, `relink`, `launch` and `vi-*` use the
 venv when there is one (`destination()`), but `start`, `refresh`,
-`run-hooks` and `app-probe` only look at `--labview-version` / `--prefix`
-(`roots_for()`). So inside a project, `lvpm start` starts the global
+`run-hooks` (which also takes a venv) and `app-probe` only look at
+`--labview-version` / `--prefix` (`roots_for()`). So inside a project, `lvpm start` starts the global
 LabVIEW while `lvpm launch` starts the venv's, and `lvpm refresh` without a
 flag fails.
 
 Proposed: every command that touches a target goes through one
 `Context` (`context.rs`). Where a command cannot act on a venv, it says so
 and names the alternative instead of failing on a missing flag. `run-hooks`
-in a venv refuses until hooks run in venvs (roadmap, *Install hooks in a
-venv*). Breaking: no; commands that failed now work.
+already uses the venv when there is one and no destination flag: it runs the
+PostInstall in a LabVIEW started on the venv. Breaking: no; commands that
+failed now work.
 
 ### 2. `--refresh` and `refresh` mean different things
 

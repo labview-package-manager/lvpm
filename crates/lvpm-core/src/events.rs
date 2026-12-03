@@ -203,8 +203,8 @@ pub enum Event {
     /// Hooks a package declares that this install did not run, as `Name=path`.
     HooksNotRun { hooks: Vec<String> },
     /// A venv install is done, and these packages declare a PostInstall hook
-    /// that a venv never runs. Never empty. One event for the install, not one
-    /// for each package.
+    /// that was held back because nothing allowed it. Never empty. One event
+    /// for the install, not one for each package.
     VenvHooksNotRun { packages: Vec<String> },
     /// An install record in the destination cannot be read, is not valid JSON
     /// or is not a record, so the package it describes is not listed. `error` is the cause's text.

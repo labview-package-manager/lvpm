@@ -286,8 +286,8 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
         Event::VenvHooksNotRun { packages } => r.line(
             Stream::Out,
             &format!(
-                "\nhint: a venv runs no hooks by default; to run a package's PostInstall, add \
-                 hooks = \"run\" to its line in lvpm.toml\n\
+                "\nhint: a venv runs no hooks by default; allow a package as the warnings above \
+                 say, or add --hooks to run all of them once\n\
                  {} post-install hook(s) not run; `lvpm list` shows which",
                 packages.len()
             ),
@@ -787,8 +787,8 @@ mod tests {
         }]);
         assert_eq!(
             out,
-            "\nhint: a venv runs no hooks by default; to run a package's PostInstall, add \
-             hooks = \"run\" to its line in lvpm.toml\n\
+            "\nhint: a venv runs no hooks by default; allow a package as the warnings above \
+             say, or add --hooks to run all of them once\n\
              2 post-install hook(s) not run; `lvpm list` shows which\n"
         );
     }

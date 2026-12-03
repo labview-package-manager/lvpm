@@ -56,7 +56,16 @@ pub struct PostInstallHook {
 /// any did. Hooks write palette files, so the palettes and menus are
 /// refreshed afterwards, as an install does.
 pub fn run_hooks(env: &OpEnv, package: Option<&str>, all: bool, timeout_secs: u64) -> Result<()> {
-    let roots = env.write_roots()?;
+    // With no destination flag, a venv at or above here is where the hook
+    // runs, in a LabVIEW started on it; otherwise the installation.
+    let venv = match env.flags.global || env.flags.prefix.is_some() {
+        true => None,
+        false => env.find_venv()?,
+    };
+    let roots = match &venv {
+        Some(v) => v.store(),
+        None => env.write_roots()?,
+    };
     let Some(target) = roots.target.clone() else {
         bail!("run-hooks needs a real LabVIEW target, not --prefix");
     };
@@ -108,8 +117,16 @@ pub fn run_hooks(env: &OpEnv, package: Option<&str>, all: bool, timeout_secs: u6
             package: m.name.clone(),
         });
         let info = hook_action_info(&m.name, m.display_name.as_deref(), &target, &m.files);
-        let ran = run_hook_vi(env, &mut conn, &target, None, timeout_secs, vi, &info);
-        match settle_rerun(&roots, m, ran) {
+        let ran = run_hook_vi(
+            env,
+            &mut conn,
+            &target,
+            venv.as_ref(),
+            timeout_secs,
+            vi,
+            &info,
+        );
+        match settle_rerun(&roots, m, ran, venv.is_some()) {
             Ok(took) => env.sink.emit(Event::RerunHookRan {
                 package: m.name.clone(),
                 took,
@@ -128,7 +145,10 @@ pub fn run_hooks(env: &OpEnv, package: Option<&str>, all: bool, timeout_secs: u6
     }
     // A hook that writes palette files needs the same refresh an install
     // gives it, otherwise re-running one by hand fixes nothing visible.
-    refresh_palettes_and_menus(env, &target, timeout_secs);
+    match &venv {
+        Some(v) => super::install::merge_palettes(env, v)?,
+        None => refresh_palettes_and_menus(env, &target, timeout_secs),
+    }
     if failed > 0 {
         bail!("{failed} hook(s) failed");
     }
@@ -136,17 +156,22 @@ pub fn run_hooks(env: &OpEnv, package: Option<&str>, all: bool, timeout_secs: u6
 }
 
 /// A hook run by hand that succeeded counts as run: the record stops listing
-/// hooks as skipped, which lets uninstall run its hooks again. A failed run
+/// hooks as skipped, which lets uninstall run its hooks again. A venv never
+/// runs the others, so there only PostInstall stops being listed. A failed run
 /// leaves the record as it was. Returns `ran` unchanged, except that a record
 /// that cannot be written turns the success into a failure.
 pub(crate) fn settle_rerun(
     roots: &Roots,
     ran_for: &Manifest,
     ran: Result<Duration>,
+    in_venv: bool,
 ) -> Result<Duration> {
     let took = ran?;
-    install::clear_skipped_hooks(roots, ran_for)
-        .context("the hook ran, but its install record could not be updated")?;
+    match in_venv {
+        true => install::mark_hook_ran(roots, &ran_for.name, HookKind::PostInstall),
+        false => install::clear_skipped_hooks(roots, ran_for),
+    }
+    .context("the hook ran, but its install record could not be updated")?;
     Ok(took)
 }
 
@@ -262,7 +287,12 @@ pub(crate) fn run_hook_vi(
     if conn.is_none() {
         *conn = Some(match venv {
             // A fresh LabVIEW on the venv: it reads the addon's files at start.
-            Some(v) => HookLink::Venv(launch::connect_venv(v, env.headless, env.sink)?),
+            Some(v) => HookLink::Venv(launch::connect_venv_within(
+                v,
+                env.headless,
+                env.sink,
+                timeout,
+            )?),
             None => {
                 let port = viserver::ensure_vi_server(
                     target,
@@ -376,12 +406,15 @@ mod tests {
         let record = install::read_manifest(&roots, "hooked").unwrap();
         let before = std::fs::read(&file).unwrap();
 
-        let failed = settle_rerun(&roots, &record, Err(anyhow::anyhow!("boom")));
+        let failed = settle_rerun(&roots, &record, Err(anyhow::anyhow!("boom")), false);
         assert_eq!(failed.unwrap_err().to_string(), "boom");
         assert_eq!(std::fs::read(&file).unwrap(), before);
 
         let took = Duration::from_secs(2);
-        assert_eq!(settle_rerun(&roots, &record, Ok(took)).unwrap(), took);
+        assert_eq!(
+            settle_rerun(&roots, &record, Ok(took), false).unwrap(),
+            took
+        );
         let cleared = install::read_manifest(&roots, "hooked").unwrap();
         assert_eq!(cleared.skipped_hooks, Vec::<String>::new());
         assert_eq!(cleared.post_install_vi, record.post_install_vi);
@@ -399,7 +432,7 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir_all(&file).unwrap();
 
-        let why = settle_rerun(&roots, &record, Ok(Duration::from_secs(2))).unwrap_err();
+        let why = settle_rerun(&roots, &record, Ok(Duration::from_secs(2)), false).unwrap_err();
         assert_eq!(
             why.to_string(),
             "the hook ran, but its install record could not be updated"
@@ -419,7 +452,7 @@ mod tests {
         install::write_manifest(&roots, &newer).unwrap();
         let before = std::fs::read(&file).unwrap();
 
-        let why = settle_rerun(&roots, &ran_for, Ok(Duration::from_secs(2))).unwrap_err();
+        let why = settle_rerun(&roots, &ran_for, Ok(Duration::from_secs(2)), false).unwrap_err();
         assert_eq!(
             format!("{why:#}"),
             "the hook ran, but its install record could not be updated: hooked was reinstalled while its hook ran"

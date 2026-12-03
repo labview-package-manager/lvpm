@@ -10,9 +10,9 @@ each hook VI's link table and diagram strings (`tools/linkfix/linkobjs.py`,
 [lvkit](https://github.com/Freddd13/lvkit) `describe`) and running the hooks
 that matter in a LabVIEW installation.
 
-A venv install runs no install hook, and nothing allows one there
-([Hooks](labview-integration.md#hooks)); `lvpm run-hooks` runs a kept one by
-hand. "Hook not needed" below means the package works without it.
+A venv install runs PostInstall only, and only for a package the root
+`lvpm.toml` allows or with `--hooks` ([Hooks](labview-integration.md#hooks));
+`lvpm run-hooks` runs a kept one by hand. "Hook not needed" below means the package works without it.
 
 | Package | Checked | Status |
 | ------- | ------- | ------ |
@@ -159,7 +159,7 @@ Antidoc. Checked: 3.3.2.887.
 
 AsciiDoc for LabVIEW. Checked: 1.12.1.492.
 
-- **Its PostInstall hook must run, and a venv install does not run it.** The hook
+- **Its PostInstall hook must run, and a venv install runs it only when allowed.** The hook
   checks for the Asciidoctor toolchain (Ruby) and installs or updates it.
   Windows only; takes about 40 s. Without it, the toolkit, and Antidoc on top
   of it, cannot render HTML or PDF.

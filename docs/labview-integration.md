@@ -90,6 +90,7 @@ hook; it no longer does.
 | A LabVIEW installation, outside a project, or with `--no-project` (`lvpm install <name> --global`) | The name is in the user config `hooks.run` (`lvpm config set hooks.run <name>...`; [configuration](usage.md#configuration)) |
 | Either of those, for one command | The command has `--hooks`, which allows every package |
 | A venv, from a project (`sync`, a named `install`) | The package's line in the project's `lvpm.toml` has `hooks = "run"`, or the command has `--hooks`. Only PostInstall runs, in a LabVIEW lvpm starts on the venv. PreInstall and the uninstall hooks never run in a venv |
+| A venv, outside a project or with `--no-project` | The name is in the user config `hooks.run`, or the command has `--hooks`. Only PostInstall runs, as above |
 | A LabVIEW that runs headless (`LV_RTE_HEADLESS`) | Only with `--hooks`. `hooks = "run"` and `hooks.run` do not apply there |
 | A scratch `--prefix` tree | Never. No warning; a plain note says the scratch tree has no LabVIEW to run them |
 

@@ -187,8 +187,8 @@ pub struct InstallSession {
     /// PostInstall hooks extracted so far, executed only after the relink
     /// pass has made them runnable.
     pub(super) post_install_hooks: Vec<PostInstallHook>,
-    /// Packages of a venv install that declare a PostInstall hook, which a venv
-    /// never runs; told once, as a count, when the install is done.
+    /// Packages of a venv install whose PostInstall hook was held back because
+    /// nothing allowed it; told once, as a count, when the install is done.
     pub(super) venv_hooks_not_run: Vec<String>,
     /// The LabVIEW a venv install with `--resave` resaves its staged packages in.
     pub(super) resaver: Resaver,

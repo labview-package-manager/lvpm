@@ -33,8 +33,8 @@ pub struct Manifest {
     /// [`records_without_dependencies`].
     #[serde(default)]
     pub dependencies: Vec<String>,
-    /// Hooks the package declares that were not run: every one in a venv
-    /// (hooks act on a LabVIEW installation, and a venv is not one), every
+    /// Hooks the package declares that were not run: every one in a venv but
+    /// a PostInstall that ran (a venv runs no other), every
     /// one of a package the install skipped (nothing allowed its hooks, or
     /// LabVIEW ran headless), and otherwise only a PostInstall that failed.
     /// Uninstall hooks of a package that ran its install hooks are not

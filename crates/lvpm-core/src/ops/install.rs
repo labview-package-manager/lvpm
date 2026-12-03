@@ -8,7 +8,7 @@
 //! [`InstallSession`], and [`install`] runs them in that order.
 
 use super::env::{Destination, OpEnv};
-use super::hook_policy::{HookAllow, HookContext, HookSkip, Verdict};
+use super::hook_policy::{HookAllow, HookContext, HookSkip, Verdict, venv_runs};
 use super::hooks::{HOOK_TIMEOUT_SECS, HookCall, PostInstallHook, hook_action_info};
 use super::linkfix;
 use super::refresh::refresh_palettes_and_menus;
@@ -659,13 +659,18 @@ fn install_one(
     }
     report_leftovers(env, &pkg.plan);
     let headless_hooks = match verdict {
-        // A LabVIEW installation warns per package, once the install is done.
+        // A LabVIEW installation or a venv warns per package, once the install
+        // is done.
         Verdict::Skip(reason) if session.target().is_some() => {
             let venv = session.venv().is_some();
             let skip = hook_skip_for(&pkg, venv, reason, opts);
-            // A venv counts what it held back, once, at the end.
-            if venv && skip.is_some() {
-                session.venv_hooks_not_run.push(pkg.entry.name.clone());
+            if venv {
+                // A venv counts what it held back once, at the end; a preview
+                // held nothing back. The hooks it never runs are named here.
+                if skip.is_some() && !opts.dry_run {
+                    session.venv_hooks_not_run.push(pkg.entry.name.clone());
+                }
+                report_hooks_a_venv_never_runs(env, &pkg);
             }
             skipped.extend(skip);
             false
@@ -707,19 +712,15 @@ fn hook_verdict(
 /// None when it declares none: an uninstall hook is told at its uninstall.
 fn hook_skip_for(
     pkg: &Unpacking,
-    venv: bool,
+    in_venv: bool,
     reason: SkipReason,
     opts: &InstallOptions,
 ) -> Option<HookSkip> {
     let declared = |hook: HookKind| pkg.spec.script_vis.iter().any(|(h, _)| h == hook.name());
     // A venv runs PostInstall only, so only that one is held back.
-    let install_hooks: &[HookKind] = match venv {
-        true => &[HookKind::PostInstall],
-        false => &[HookKind::PreInstall, HookKind::PostInstall],
-    };
-    let hooks: Vec<HookKind> = install_hooks
-        .iter()
-        .copied()
+    let hooks: Vec<HookKind> = [HookKind::PreInstall, HookKind::PostInstall]
+        .into_iter()
+        .filter(|h| !in_venv || venv_runs(h.name()))
         .filter(|h| declared(*h))
         .collect();
     (!hooks.is_empty()).then(|| HookSkip {
@@ -987,16 +988,27 @@ fn report_leftovers(env: &OpEnv, plan: &install::Plan) {
     }
 }
 
+/// Name the hooks `pkg` declares that a venv never runs, as one line.
+fn report_hooks_a_venv_never_runs(env: &OpEnv, pkg: &Unpacking) {
+    let never: Vec<String> = (pkg.spec.script_vis.iter())
+        .filter(|(h, _)| !venv_runs(h))
+        .map(|(h, v)| format!("{h}={v}"))
+        .collect();
+    if !never.is_empty() {
+        env.sink.emit(Event::HooksNotRun { hooks: never });
+    }
+}
+
 /// Warn only about hooks this install owes and will not run. Where they run,
 /// PreInstall has run, PostInstall runs after the relink pass, and the
 /// uninstall hooks are extracted for `lvpm uninstall` to run — nothing to say.
 /// Where the verdict is anything else, no hook runs at all, so every declared
-/// one is reported, except on a LabVIEW installation, whose skipped install
-/// hooks are warned about by [`Event::HooksSkipped`] once the install is done.
-/// Whether there was any.
+/// one is reported, except on a LabVIEW installation or a venv, whose skipped
+/// install hooks are warned about by [`Event::HooksSkipped`] once the install
+/// is done. Whether there was any.
 fn report_unrun_hooks(
     env: &OpEnv,
-    session: &mut InstallSession,
+    session: &InstallSession,
     pkg: &Unpacking,
     verdict: Verdict,
 ) -> bool {
@@ -1007,7 +1019,7 @@ fn report_unrun_hooks(
         .filter(|(h, _)| {
             verdict != Verdict::Run
                 // A venv never runs PreInstall or an uninstall hook.
-                || (session.venv().is_some() && h != "PostInstall")
+                || (session.venv().is_some() && !venv_runs(h))
                 || (h == "PostInstall"
                     && !session
                         .post_install_hooks
@@ -1019,9 +1031,7 @@ fn report_unrun_hooks(
     if unrun.is_empty() {
         return false;
     }
-    if !unrun.is_empty() {
-        env.sink.emit(Event::HooksNotRun { hooks: unrun });
-    }
+    env.sink.emit(Event::HooksNotRun { hooks: unrun });
     true
 }
 

@@ -50,13 +50,21 @@ struct Listed {
 }
 
 /// A package whose install hooks an install did not run on a LabVIEW
-/// installation: what [`HookAllow::warnings`] turns into events.
+/// installation or a venv: what [`HookAllow::warnings`] turns into events.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HookSkip {
     pub package: String,
     pub hooks: Vec<HookKind>,
     pub reason: SkipReason,
     pub run_now: bool,
+}
+
+/// Whether a venv runs the hook called `name`: PostInstall only. PreInstall
+/// needs the files not yet landed, and an uninstall hook acts on a LabVIEW
+/// installation, not on an overlay. One place for the rule, which the
+/// installer and the uninstaller both follow.
+pub fn venv_runs(name: &str) -> bool {
+    name == HookKind::PostInstall.name()
 }
 
 /// What the install is, as far as hooks are concerned.
@@ -71,8 +79,9 @@ pub struct HookContext {
 /// What an install does about one package's install hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
-    /// Its hooks run: PreInstall just before its files are written, PostInstall
-    /// after the relink pass.
+    /// Its hooks may run: PreInstall just before its files are written,
+    /// PostInstall after the relink pass. A venv runs the PostInstall only
+    /// ([`venv_runs`]).
     Run,
     /// Its hooks do not run, for this reason; the install records and reports
     /// each one it declares.
@@ -1053,6 +1062,114 @@ pre = {RUN}
     }
 
     #[test]
+    fn a_venv_package_nobody_allowed_still_names_the_hooks_a_venv_never_runs() {
+        let bed = Bed::new("venv-never");
+        bed.package("pre", "1.0", "", &["PreInstall", "PreUninstall"]);
+        bed.manifest(
+            "pre = \"*\"
+",
+        );
+        let events = sync_into_venv(&bed, &[], false);
+        assert_eq!(started(&events), []);
+        // Only a PostInstall is held back, so a package without one is not counted.
+        assert!(skipped_packages(&events).is_empty(), "{events:?}");
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, Event::VenvHooksNotRun { .. })),
+            "{events:?}"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::HooksNotRun { hooks }
+                if hooks == &["PreInstall=PreInstall.vi", "PreUninstall=PreUninstall.vi"])),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn a_venv_dry_run_starts_nothing_and_counts_nothing_held_back() {
+        let bed = Bed::new("venv-dry");
+        bed.package("hooked", "1.0", "", POST);
+        bed.manifest(
+            "hooked = \"*\"
+",
+        );
+        let _venv = venv_in(&bed.root);
+        let sink = Recorded::default();
+        let env = bed.env(&sink, &[]);
+        let opts = SyncOptions {
+            install: InstallOptions {
+                dry_run: true,
+                ..options(false)
+            },
+            ..SyncOptions::default()
+        };
+        install_package(&env, Some("hooked"), &opts.install).unwrap();
+        let events = sink.events();
+        assert_eq!(started(&events), []);
+        assert!(
+            events.iter().any(|e| matches!(e, Event::HooksSkipped {
+                package, dry_run: true, run_now: false, ..
+            } if package == "hooked")),
+            "{events:?}"
+        );
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, Event::VenvHooksNotRun { .. })),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn a_headless_venv_skips_an_allowed_package_unless_hooks_is_given() {
+        for (forced, started_hooks) in [(false, vec![]), (true, vec![post("hooked")])] {
+            let bed = Bed::new("venv-headless");
+            bed.package("hooked", "1.0", "", POST);
+            bed.manifest(&format!(
+                "hooked = {RUN}
+"
+            ));
+            let _venv = venv_in(&bed.root);
+            let sink = Recorded::default();
+            let mut env = bed.env(&sink, &[]);
+            env.headless = true;
+            let opts = SyncOptions {
+                install: options(forced),
+                ..SyncOptions::default()
+            };
+            sync(&env, &opts).unwrap();
+            assert_eq!(started(&sink.events()), started_hooks, "forced: {forced}");
+        }
+    }
+
+    #[test]
+    fn run_hooks_inside_a_project_with_a_venv_runs_the_hook_in_the_venv() {
+        let bed = Bed::new("venv-rerun");
+        bed.package("hooked", "1.0", "", POST);
+        bed.manifest(
+            "hooked = \"*\"
+",
+        );
+        let events = sync_into_venv(&bed, &[], false);
+        assert_eq!(started(&events), []);
+        // No destination flag: the venv at the project is where the hook runs.
+        let sink = Recorded::default();
+        let env = bed.env(&sink, &[]);
+        let why = crate::ops::hooks::run_hooks(&env, Some("hooked"), false, 1).unwrap_err();
+        assert_eq!(why.to_string(), "1 hook(s) failed");
+        let events = sink.events();
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::RerunHookStarting { package } if package == "hooked")),
+            "{events:?}"
+        );
+    }
+
+    #[test]
     fn a_scratch_install_keeps_its_scratch_note_and_records_no_skipped_hook() {
         let bed = Bed::new("scratch");
         bed.package("hooked", "1.0", "", POST);
@@ -1416,7 +1533,8 @@ pre = {RUN}
         let roots = bed.fake.roots();
         let record = bed.record("hooked");
         assert!(record.hook_skipped(HookKind::PostInstall));
-        crate::ops::hooks::settle_rerun(&roots, &record, Ok(std::time::Duration::ZERO)).unwrap();
+        crate::ops::hooks::settle_rerun(&roots, &record, Ok(std::time::Duration::ZERO), false)
+            .unwrap();
         let again = install_into(&bed, &["hooked"], "hooked", false);
         assert_eq!(told(&again), []);
     }

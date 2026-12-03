@@ -608,12 +608,23 @@ impl Drop for VenvLabview {
 /// connection is made, the LabVIEW this started is ended before the error
 /// returns.
 pub(crate) fn connect_venv(v: &Venv, headless: bool, sink: &dyn EventSink) -> Result<VenvLabview> {
+    connect_venv_within(v, headless, sink, CALL_TIMEOUT)
+}
+
+/// [`connect_venv`] with `call_timeout` for how long a call may go unanswered:
+/// a hook is one long call.
+pub(crate) fn connect_venv_within(
+    v: &Venv,
+    headless: bool,
+    sink: &dyn EventSink,
+    call_timeout: Duration,
+) -> Result<VenvLabview> {
     let instance = ensure_instance(v, true, CALL_TIMEOUT, headless, sink)?;
     // `ensure_instance` waited for one handshake; a LabVIEW still settling
     // can refuse the next (error 63) for a moment.
     let mut last = None;
     for _ in 0..10 {
-        match Connection::connect("127.0.0.1", instance.port, CALL_TIMEOUT) {
+        match Connection::connect("127.0.0.1", instance.port, call_timeout) {
             Ok(connection) => {
                 return Ok(VenvLabview {
                     connection: Some(connection),
