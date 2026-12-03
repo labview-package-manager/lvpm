@@ -123,11 +123,16 @@ when it changes, and stays.
    - `index::oci_reference(entry)` reads the entry's `url`, not the lock, and
      does not change.
 
-8. **`lvpm sbom` leaves each package's URL out.** It takes name, version and
-   hashes from the lock. A URL taken from the sources when `sbom` runs would
-   differ between machines and between days, and the SBOM would claim a
-   provenance the lock does not hold. `lvpm sbom` is not in
-   `integration/fork` yet; this applies when it is adopted.
+8. **The SBOM leaves each package's URL out.** It takes name, version and
+   hashes from the lock. A URL taken from the sources when the SBOM is made
+   would differ between machines and between days, and the SBOM would claim a
+   provenance the lock does not hold. `crates/lvpm-core/src/sbom.rs` is in
+   `integration/fork` and reads `LockedPackage.source` into each component's
+   `distribution` external reference (`component()`); its tests build a
+   `LockedPackage` with a `source` and assert `local` is given verbatim. #106
+   changes it: no `external_references`, and that test goes. No `lvpm sbom`
+   command calls it yet (nothing in `lvpm-cli` refers to it), so no user sees
+   the change until one does.
 
 9. **`sync` names the sources it asked** when no archive with the locked
    SHA-256 is found, as it does today: the package, version, SHA-256 and the
@@ -145,5 +150,6 @@ when it changes, and stays.
   removes the string.
 - A package that no source lists any more cannot say where it came from. The
   error names the sources that were asked (point 9).
+- `sbom.rs` loses the URL it took from `source` (point 8).
 - docs/usage.md (Lock format, Out of date) and docs/manifest.md describe
   format 3 in the slice that implements it.

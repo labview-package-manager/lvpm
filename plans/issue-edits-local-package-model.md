@@ -28,9 +28,9 @@ been posted. Order of work: #106, #100, #101, #98.
 | Today, `source` matters in three places | "a community-index package is fetched only from the index the lock names" | Confirm against the code: `from_same_repo` compares `github-index:` rows, and `moved_tag` is a fourth use. List both. |
 | Open question 1 | "Does `sync` name the sources it asked?" | Answered: yes (ADR 10, point 9). |
 | Open question 2 | marker of the kind of source | Answered: no (ADR 10, point 1). |
-| Open question 3 | SBOM URL | Answered: the SBOM leaves the URL out (ADR 10, point 8). `lvpm sbom` is not in `integration/fork` yet, so this applies when it is adopted. |
-| Done when | "docs/usage.md and docs/manifest.md describe lock format 3" | Add: "`LOCAL_SOURCE`, `source_of`, `entry_source` and `github_lock_source` are removed, and the fixtures that build a `LockedPackage` lose `source`." |
-| Effect on other slices, #100 | "drop … 'an import that is gone fails naming its path'" | The sync failure still names the package, version, SHA-256 and sources asked, and suggests `lvpm cache add <file>` or a path source; it cannot name a path. `lvpm lock` names the import's file at lock time instead (ADR 11, point 4). |
+| Open question 3 | SBOM URL | Answered: the SBOM leaves the URL out (ADR 10, point 8). `crates/lvpm-core/src/sbom.rs` is in `integration/fork` but no `lvpm sbom` command calls it yet. #106 changes `sbom.rs` (see Done when). |
+| Done when | "docs/usage.md and docs/manifest.md describe lock format 3" | Add: "`sbom.rs` no longer reads `LockedPackage.source` (line 117, `component()`): components carry no `distribution` external reference, and the test `a_local_package_gives_its_source_verbatim` and the fixture at line 213 change with it." Also: "`LOCAL_SOURCE`, `source_of`, `entry_source` and `github_lock_source` are removed, and the fixtures that build a `LockedPackage` lose `source`." |
+| Effect on other slices, #100 | "drop … 'an import that is gone fails naming its path'" | The sync failure still names the package, version, SHA-256 and sources asked, and suggests `lvpm cache add <file>` or a path source; it cannot name a path, and it says the version may exist only as a file imported on the machine that locked it (ADR 11, point 4). `lvpm lock` names the import's file at lock time instead (ADR 11, point 4). |
 
 Add a scenario:
 
@@ -201,8 +201,8 @@ Change in "Proposal: `lvpm cache remove`":
 - "The archive's bytes are deleted only when no other entry refers to them":
   also "and a blob sync stored under that SHA-256 goes with it, so a removed
   package is not found by SHA-256 either."
-- Blobs with no entry are never matched by name. Removing them is a later
-  `lvpm cache prune`, not this slice.
+- Blobs with no entry are never matched by name. `lvpm cache prune` removes
+  them (below).
 - "A version the current project's lock can get only from the cache": define
   it as: `lvpm.lock` lists the removed name and version at the SHA-256 of a
   removed imported entry, and no downloaded entry holds that SHA-256. It is
@@ -222,6 +222,31 @@ Scenario changes: none of the existing ones change meaning. Add:
     When I run "lvpm cache list"
     Then the output has no line for "beta"
     And the last line counts 1 archive kept by sync
+```
+
+Add "Proposal: `lvpm cache prune`" (decided by the user 2026-12-03, ADR 11
+point 14):
+
+- Removes every archive no entry refers to, and prints the count and size
+  freed. Entries, installed packages, `lvpm.toml` and `lvpm.lock` are not
+  touched. A pruned archive a lock needs is fetched by the next `sync`.
+- `--json` gives the same as a final event.
+- `lvpm cache list` shows the count it would free (above).
+
+```gherkin
+  Scenario: prune removes archives no entry refers to
+    Given sync kept the archive of "beta" 1.0 from a path source
+    And "alpha" 1.0 was imported with "lvpm cache add"
+    When I run "lvpm cache prune"
+    Then the output says it removed 1 archive
+    And the cache holds no archive with the SHA-256 of "beta" 1.0
+    And "lvpm cache list" still shows "alpha" 1.0
+
+  Scenario: prune on a cache with nothing to remove
+    Given every archive in the cache has an entry
+    When I run "lvpm cache prune"
+    Then the output says it removed 0 archives
+    And the command succeeds
 ```
 
 Open question, answered: no narrowing by kind or origin in this slice, as
