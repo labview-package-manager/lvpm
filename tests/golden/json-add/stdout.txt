@@ -19,4 +19,5 @@
 {"data":{"phase":"relink","reason":"scratch_destination","skipped":0},"event":"phase_skipped"}
 {"data":{"phase":"hooks","reason":"scratch_destination","skipped":0},"event":"phase_skipped"}
 {"data":{"phase":"refresh","reason":"scratch_destination","skipped":1},"event":"phase_skipped"}
+{"data":{"dry_run":false,"failed":false,"took":{"nanos":0,"secs":0}},"event":"install_took"}
 {"result":{"command":"install"}}

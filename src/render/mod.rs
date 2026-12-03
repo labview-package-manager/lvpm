@@ -51,6 +51,8 @@ pub struct Renderer {
     /// The begun line of the package being installed, written again in full
     /// when a resave's lines came between it and its end.
     package_line: String,
+    /// The sync was declined: nothing was installed, so no time is reported.
+    declined: bool,
     /// The command the user typed with `--yes` added, for the `next:` hint of a
     /// sync they declined; see [`rerun_command`].
     rerun: String,
@@ -70,6 +72,7 @@ impl Renderer {
             err,
             open: None,
             package_line: String::new(),
+            declined: false,
             rerun: String::new(),
             verbose: false,
             color: false,

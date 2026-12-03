@@ -272,6 +272,9 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
             dry_run,
             failed,
         } => {
+            if r.declined {
+                return;
+            }
             let took = super::took(*took);
             let text = match (failed, dry_run) {
                 (true, _) => format!("\ninstall stopped after {took}"),
@@ -760,6 +763,19 @@ mod tests {
         assert_eq!(took(false, false, 2), "\ninstall took 2.0s\n");
         assert_eq!(took(true, false, 2), "\ndry run took 2.0s\n");
         assert_eq!(took(false, true, 192), "\ninstall stopped after 3m 12s\n");
+    }
+
+    #[test]
+    fn a_declined_sync_reports_no_time() {
+        let (out, _) = text_of(&[
+            Event::SyncDeclined { removing: vec![] },
+            Event::InstallTook {
+                took: std::time::Duration::from_secs(2),
+                dry_run: false,
+                failed: false,
+            },
+        ]);
+        assert!(!out.contains("took"), "{out}");
     }
 
     #[test]
