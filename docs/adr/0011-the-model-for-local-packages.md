@@ -6,7 +6,8 @@ Date: 2026-12-03
 
 Proposed 2026-12-03. Settles #100, #101 and the open question of #98. It
 amends [ADR 4](0004-sources-first-wins-and-pinning.md) (where local packages
-sit in the order) and [ADR 9](0009-the-public-defaults-are-one-source.md) (its
+sit in the order, and decision 1's "versions of one name are never merged":
+an import's versions merge with the winning source's, point 2) and [ADR 9](0009-the-public-defaults-are-one-source.md) (its
 consequence that the cache hides the defaults). It rests on
 [ADR 10](0010-the-lock-records-no-package-source.md): the lock records no
 source, so nothing below is written into it.
@@ -124,8 +125,9 @@ import is not declared anywhere. It is one machine's copy of a file.
 ### What "the cache holds" means (#98)
 
 13. **The cache holds entries.** An entry is a `packages` row: name, version,
-    SHA-256, kind (`imported`, from `lvpm cache add`; `downloaded`, from a
-    feed, registry or release) and origin (`source_ref`: the file, the
+    SHA-256, kind (`imported`, stored as `source_kind = 'local-add-cache'`;
+    `downloaded`, stored as `'remote'`: the model's names, the column keeps its
+    values) and origin (`source_ref`: the file, the
     `.vipc!/…` label, or the URL). `cache list` shows entries. `cache remove`
     removes entries.
 14. **Blobs are content, not entries.** A blob is bytes stored under their
