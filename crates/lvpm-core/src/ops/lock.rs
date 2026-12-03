@@ -465,19 +465,10 @@ fn relock_in(
     let gate = lv_gate(labview)?;
     let preferences = preferences(previous, moving);
     let resolution = resolve(env, project, index, &preferences, pins, moving, gate)?;
-    let (remotes, _) = index::split_sources(project.resolved_sources()?, &project.source_pins);
-    let feeds = index::feeds(&index::folders(&remotes), project.default_sources);
     let pins = source_pins(project)?;
-    let hashes = hash_archives(env, index, &resolution, previous, moving, &pins, &feeds)?;
+    let hashes = hash_archives(env, index, &resolution, previous, moving, &pins)?;
     let attested = attest_archives(env, &resolution, &hashes, previous, &project.policy)?;
-    let lock = build(
-        project,
-        labview,
-        &resolution,
-        &hashes,
-        &attested.signers,
-        &feeds,
-    );
+    let lock = build(project, labview, &resolution, &hashes, &attested.signers);
 
     for unresolved in &resolution.unresolved {
         env.sink.emit(Event::RequirementUnresolved {
@@ -826,7 +817,6 @@ fn hash_archives(
     previous: Option<&Lockfile>,
     moving: &Moving,
     pins: &[SourcePin],
-    feeds: &[(String, String)],
 ) -> Result<HashMap<String, String>, LockError> {
     let total = resolution.packages.len();
     // Nothing to fetch opens nothing: a manifest with no dependencies needs
@@ -850,12 +840,14 @@ fn hash_archives(
             position: position + 1,
             total,
         });
+        // A pinned name keeps its locked bytes only under the pin it was locked with.
         let from_pinned_feed = |locked: &LockedPackage| {
-            !pins.iter().any(|pin| same_name(pin.package, &locked.name))
-                || locked.source == entry_source(entry, feeds)
+            pin_of(entry).is_none_or(|pin| {
+                previous.is_some_and(|lock| lock.inputs.pin_of(&locked.name) == Some(pin.source))
+            })
         };
         if !moving.moves(&entry.name)
-            && let Some(tag) = moved_tag(previous, key, entry)
+            && let Some(tag) = moved_tag(previous, key, entry, pin_of(entry))
         {
             moved.push(tag);
             continue;
@@ -865,7 +857,7 @@ fn hash_archives(
             if !search.found {
                 // An OCI package is fetched by the digest the lock records.
                 match (locked.digest.is_some(), pin_of(entry)) {
-                    (true, Some(pin)) => search.fetch_oci(&downloads, pin.source)?,
+                    (true, Some(pin)) => search.fetch_oci(&downloads, pin.source, &pin.feed)?,
                     _ => search.look_in(&downloads, index)?,
                 }
             }
@@ -930,16 +922,22 @@ fn hash_archives(
     }
 }
 
-/// The OCI version `previous` locks from `entry`'s source at a manifest digest
-/// other than `entry`'s: its tag moved. A version locked from another source
-/// is not this: that is a package changing source.
-fn moved_tag(previous: Option<&Lockfile>, key: &str, entry: &Entry) -> Option<MovedTag> {
+/// The OCI version `previous` locks, under the same pin as now, at a manifest
+/// digest other than `entry`'s: its tag moved. A version locked under another
+/// pin, or none, is not this: that is a package changing source.
+fn moved_tag(
+    previous: Option<&Lockfile>,
+    key: &str,
+    entry: &Entry,
+    pin: Option<&SourcePin>,
+) -> Option<MovedTag> {
     let oci_manifest = index::oci_reference(entry)?;
     let found = oci_manifest.digest()?;
-    let locked = previous?.packages.iter().find(|package| {
+    let previous = previous?;
+    let locked = previous.packages.iter().find(|package| {
         name_key(&package.name) == key
             && Version::parse(&package.version) == entry.version
-            && package.source == entry.source
+            && pin.is_some_and(|pin| previous.inputs.pin_of(&package.name) == Some(pin.source))
     })?;
     let was = locked.digest.as_deref().filter(|digest| *digest != found)?;
     Some(MovedTag {
@@ -948,16 +946,6 @@ fn moved_tag(previous: Option<&Lockfile>, key: &str, entry: &Entry) -> Option<Mo
         locked: was.to_string(),
         found: found.to_string(),
     })
-}
-
-/// The `source` the lock records for a package from `entry`'s feed: an OCI
-/// source's own URL, which no feed folder contains, a community index's
-/// `github-index:owner/repo`, or the feed's index URL.
-fn entry_source(entry: &Entry, feeds: &[(String, String)]) -> String {
-    match index::oci_reference(entry).is_some() || index::index_repo(&entry.source).is_some() {
-        true => entry.source.clone(),
-        false => index::source_of(&entry.url, feeds),
-    }
 }
 
 /// The package `previous` locks that `entry` (named `key`) stands for: the same
@@ -970,10 +958,11 @@ pub(super) fn kept_of<'a>(
     key: &str,
     entry: &Entry,
 ) -> Option<&'a LockedPackage> {
-    previous?.packages.iter().find(|package| {
+    let previous = previous?;
+    previous.packages.iter().find(|package| {
         name_key(&package.name) == key
             && Version::parse(&package.version) == entry.version
-            && from_same_repo(package, entry)
+            && from_same_repo(previous, package, entry)
             && index::oci_reference(entry)
                 .as_ref()
                 .and_then(Reference::digest)
@@ -981,27 +970,25 @@ pub(super) fn kept_of<'a>(
     })
 }
 
-/// The `source` the lock records for a package that comes from `repo`.
-pub(super) fn github_lock_source(repo: &str) -> String {
-    format!("https://github.com/{repo}")
-}
-
 /// Whether `package`, as the previous lock holds it, is where `entry` comes
-/// from. A GitHub entry and a community index entry are told apart: the lock's
-/// `source` for any other is the feed's, which is known only after the run. The
-/// index's pin was never checked against bytes locked from another source, so
-/// those are not kept for its entry.
-/// shortcut: a package that moves from a repo to a feed keeps its pin; check
-/// the feed's source here when that bites.
-fn from_same_repo(package: &LockedPackage, entry: &Entry) -> bool {
+/// from, going by the inputs that lock was made from: a GitHub entry keeps a
+/// package only from the same repo, and a community index entry only the
+/// bytes its index pins. Any other entry keeps a package that was not a GitHub
+/// dependency.
+/// shortcut: a package that moves between feeds keeps its bytes; the SHA-256
+/// is checked at sync. Compare the pin's source here when that bites.
+fn from_same_repo(previous: &Lockfile, package: &LockedPackage, entry: &Entry) -> bool {
     if index::index_repo(&entry.source).is_some() {
-        return package.source.eq_ignore_ascii_case(&entry.source);
+        return (entry.index_pin.as_ref())
+            .is_some_and(|pin| pin.sha256.eq_ignore_ascii_case(&package.sha256));
     }
-    index::github_repo(entry).is_none_or(|repo| {
-        package
-            .source
-            .eq_ignore_ascii_case(&github_lock_source(repo))
-    })
+    match (
+        index::github_repo(entry),
+        previous.inputs.github_of(&package.name),
+    ) {
+        (Some(repo), was) => was.is_some_and(|was| was.eq_ignore_ascii_case(repo)),
+        (None, was) => was.is_none(),
+    }
 }
 
 /// The lock a resolution makes, given the hash of each archive in it and who
@@ -1012,7 +999,6 @@ fn build(
     resolution: &Resolution,
     hashes: &HashMap<String, String>,
     signers: &HashMap<String, Attestation>,
-    feeds: &[(String, String)],
 ) -> Lockfile {
     let reached: Vec<(Option<String>, HashSet<String>)> = project
         .tables()
@@ -1032,10 +1018,6 @@ fn build(
             digest: (index::oci_reference(entry).as_ref())
                 .and_then(Reference::digest)
                 .map(str::to_string),
-            source: match index::github_repo(entry) {
-                Some(repo) => github_lock_source(repo),
-                None => entry_source(entry, feeds),
-            },
             requires: locked_requirements(entry, resolution),
             groups: groups_needing(key, &reached),
             signer: signers.get(key).map(|built| built.signer.clone()),
@@ -1189,7 +1171,7 @@ mod tests {
     use crate::config::Config;
     use crate::events::EventSink;
     use crate::index::Requirement;
-    use crate::lockfile::{LOCAL_SOURCE, StaleReason};
+    use crate::lockfile::StaleReason;
     use crate::ops::testing::CancelOn;
     use crate::solve::Unresolved;
     use std::cell::RefCell;
@@ -1231,47 +1213,36 @@ mod tests {
         }
     }
 
+    fn locked_pkg(sha256: &str) -> LockedPackage {
+        LockedPackage {
+            sha256: sha256.into(),
+            ..lock_of(&[("pkg", "1.0")]).packages.remove(0)
+        }
+    }
+
     #[test]
     fn a_locked_package_stands_for_a_github_entry_only_from_the_same_repo() {
-        let locked = |source: &str| LockedPackage {
-            name: "pkg".into(),
-            version: "1.0".into(),
-            sha256: "ab".into(),
-            md5: None,
-            digest: None,
-            source: source.into(),
-            requires: Vec::new(),
-            groups: Vec::new(),
-            signer: None,
-            subject: None,
+        let from = |repos: &[(&str, &str)]| {
+            let mut lock = lock_of(&[("pkg", "1.0")]);
+            lock.inputs.github = (repos.iter())
+                .map(|(name, repo)| (name.to_string(), repo.to_string()))
+                .collect();
+            lock
         };
         let mut github = entry("pkg", "1.0", &[], "http://api/assets/1");
         github.source = index::github_source("o/r");
         let feed = entry("pkg", "1.0", &[], "http://feed/pkg-1.0.vip");
+        let kept = |lock: &Lockfile, entry: &Entry| from_same_repo(lock, &lock.packages[0], entry);
 
-        assert!(from_same_repo(&locked("https://github.com/O/R"), &github));
-        assert!(!from_same_repo(
-            &locked("https://github.com/fork/r"),
-            &github
-        ));
-        assert!(!from_same_repo(&locked("http://feed/index.vipr"), &github));
-        assert!(from_same_repo(&locked("http://feed/index.vipr"), &feed));
+        assert!(kept(&from(&[("PKG", "O/R")]), &github), "in any case");
+        assert!(!kept(&from(&[("pkg", "fork/r")]), &github));
+        assert!(!kept(&from(&[]), &github), "it was no GitHub dependency");
+        assert!(kept(&from(&[]), &feed));
+        assert!(!kept(&from(&[("pkg", "o/r")]), &feed), "it left its repo");
     }
 
     #[test]
-    fn a_locked_package_stands_for_an_index_entry_only_from_the_same_index() {
-        let locked = |source: &str| LockedPackage {
-            name: "pkg".into(),
-            version: "1.0".into(),
-            sha256: "ab".into(),
-            md5: None,
-            digest: None,
-            source: source.into(),
-            requires: Vec::new(),
-            groups: Vec::new(),
-            signer: None,
-            subject: None,
-        };
+    fn a_locked_package_stands_for_an_index_entry_only_by_the_sha256_the_index_pins() {
         let mut listed = entry(
             "pkg",
             "1.0",
@@ -1279,14 +1250,17 @@ mod tests {
             "http://web/o/r/releases/download/1/pkg.vip",
         );
         listed.source = "github-index:o/idx".into();
+        listed.index_pin = Some(crate::index::IndexPin {
+            sha256: "ab".repeat(32),
+            publisher: "o/r".into(),
+        });
+        let lock = lock_of(&[("pkg", "1.0")]);
+        let kept = |sha256: &str| from_same_repo(&lock, &locked_pkg(sha256), &listed);
 
-        assert!(from_same_repo(&locked("github-index:o/idx"), &listed));
+        assert!(kept(&"ab".repeat(32)));
+        assert!(kept(&"AB".repeat(32)), "hex in any case");
         // Bytes locked from another source were never checked against the index.
-        assert!(!from_same_repo(&locked("http://feed/index.vipr"), &listed));
-        assert!(!from_same_repo(&locked("local"), &listed));
-        assert!(!from_same_repo(&locked("github-index:o/other"), &listed));
-        // GitHub spells repos in any case; so does a manifest's index line.
-        assert!(from_same_repo(&locked("github-index:O/IDX"), &listed));
+        assert!(!kept(&"cd".repeat(32)));
     }
 
     /// `alpha` 1.0 as an OCI source lists it, by this manifest digest.
@@ -1302,15 +1276,14 @@ mod tests {
     }
 
     #[test]
-    fn a_package_from_an_oci_source_is_locked_with_its_manifest_digest_and_the_sources_own_url() {
+    fn a_package_from_an_oci_source_is_locked_with_its_manifest_digest() {
         let text = "[project]\nlabview = \">=2023\"\n\n[sources]\nteam = \"oci://r:5000/org\"\n\
                     defaults = false\n\n[dependencies]\nalpha = { version = \"*\", index = \"team\" }\n";
         let project = manifest(text);
         let resolved = resolution(vec![oci_entry('a')], Vec::new());
         let hashes = hashes(&resolved);
-        let lock = build(&project, "2023", &resolved, &hashes, &HashMap::new(), &[]);
+        let lock = build(&project, "2023", &resolved, &hashes, &HashMap::new());
         let alpha = &lock.packages[0];
-        assert_eq!(alpha.source, "oci://r:5000/org");
         assert_eq!(alpha.digest, Some(format!("sha256:{}", "a".repeat(64))));
         assert_eq!(alpha.md5, None);
     }
@@ -1340,26 +1313,29 @@ mod tests {
     }
 
     #[test]
-    fn a_moved_tag_is_the_same_version_of_the_same_source_at_another_manifest() {
-        let previous = |source: &str, digest: char| {
+    fn a_moved_tag_is_the_same_version_under_the_same_pin_at_another_manifest() {
+        let previous = |pin: &str, digest: char| {
             let mut lock = lock_of(&[("alpha", "1.0")]);
-            lock.packages[0].source = source.to_string();
+            lock.inputs.source_pins = BTreeMap::from([("Alpha".to_string(), pin.to_string())]);
             lock.packages[0].digest = Some(format!("sha256:{}", digest.to_string().repeat(64)));
             lock
         };
-        let moved = moved_tag(
-            Some(&previous("oci://r:5000/org", 'a')),
-            "alpha",
-            &oci_entry('b'),
-        );
-        let moved = moved.expect("a moved tag");
+        let pin = SourcePin {
+            package: "alpha",
+            source: "team",
+            feed: "oci://r:5000/org".to_string(),
+        };
+        let found = |lock: &Lockfile, digest: char, pin: Option<&SourcePin>| {
+            moved_tag(Some(lock), "alpha", &oci_entry(digest), pin)
+        };
+        let moved = found(&previous("team", 'a'), 'b', Some(&pin)).expect("a moved tag");
         assert_eq!(moved.locked, format!("sha256:{}", "a".repeat(64)));
         assert_eq!(moved.found, format!("sha256:{}", "b".repeat(64)));
-        let same = previous("oci://r:5000/org", 'b');
-        assert!(moved_tag(Some(&same), "alpha", &oci_entry('b')).is_none());
-        let other_source = previous("oci://r:5000/other", 'a');
-        assert!(moved_tag(Some(&other_source), "alpha", &oci_entry('b')).is_none());
-        assert!(moved_tag(None, "alpha", &oci_entry('b')).is_none());
+        assert!(found(&previous("team", 'b'), 'b', Some(&pin)).is_none());
+        // Locked under another pin, or none now: a package that changed source.
+        assert!(found(&previous("other", 'a'), 'b', Some(&pin)).is_none());
+        assert!(found(&previous("team", 'a'), 'b', None).is_none());
+        assert!(moved_tag(None, "alpha", &oci_entry('b'), Some(&pin)).is_none());
     }
 
     fn resolution(entries: Vec<Entry>, unresolved: Vec<Unresolved>) -> Resolution {
@@ -1432,7 +1408,6 @@ mod tests {
             &resolution,
             &hashes(&resolution),
             &HashMap::new(),
-            &[],
         );
         // alpha and shared are needed by `beta`, a direct dependency, even
         // though dev dependencies need them too; helper only by caraya.
@@ -1472,7 +1447,6 @@ mod tests {
             &resolution,
             &hashes(&resolution),
             &HashMap::new(),
-            &[],
         );
         (lock.packages.into_iter())
             .map(|package| (package.name, package.groups))
@@ -1522,7 +1496,6 @@ caraya = \"*\"
             &resolution,
             &hashes(&resolution),
             &HashMap::new(),
-            &[],
         );
         let groups = groups_of(&lock);
         assert!(groups.contains(&("alpha", vec![])), "{groups:?}");
@@ -1534,7 +1507,7 @@ caraya = \"*\"
         assert!(groups.contains(&("docs_tools", vec!["docs"])), "{groups:?}");
         let text = lock.to_toml().unwrap();
         assert!(!text.contains("dev = "), "{text}");
-        assert!(text.contains("version = 2"), "{text}");
+        assert!(text.contains("version = 3"), "{text}");
     }
 
     #[test]
@@ -1556,7 +1529,6 @@ caraya = \"*\"
             &resolution,
             &hashes(&resolution),
             &HashMap::new(),
-            &[],
         );
         assert_eq!(lock.packages[1].requires, ["alpha"], "by the locked name");
         assert_eq!(
@@ -1571,37 +1543,6 @@ caraya = \"*\"
         assert_eq!(lock.version, lockfile::FORMAT_VERSION);
     }
 
-    #[test]
-    fn a_package_comes_from_its_feed_or_from_local() {
-        let project = manifest("[dependencies]\nhosted = \"*\"\nfolder = \"*\"\n");
-        let feeds = vec![(
-            "http://h/feed/index.vipr".to_string(),
-            "http://h/feed/".to_string(),
-        )];
-        let resolution = resolution(
-            vec![
-                entry(
-                    "hosted",
-                    "1.0",
-                    &[],
-                    "http://h/feed/packages/hosted-1.0.vip",
-                ),
-                entry("folder", "1.0", &[], "C:/packages/folder-1.0.vip"),
-            ],
-            Vec::new(),
-        );
-        let lock = build(
-            &project,
-            "2024",
-            &resolution,
-            &hashes(&resolution),
-            &HashMap::new(),
-            &feeds,
-        );
-        assert_eq!(lock.packages[0].source, LOCAL_SOURCE);
-        assert_eq!(lock.packages[1].source, "http://h/feed/index.vipr");
-    }
-
     fn lock_of(packages: &[(&str, &str)]) -> Lockfile {
         let mut lock = build(
             &manifest(""),
@@ -1609,7 +1550,6 @@ caraya = \"*\"
             &resolution(Vec::new(), Vec::new()),
             &HashMap::new(),
             &HashMap::new(),
-            &[],
         );
         lock.packages = packages
             .iter()
@@ -1619,7 +1559,6 @@ caraya = \"*\"
                 sha256: String::new(),
                 md5: None,
                 digest: None,
-                source: LOCAL_SOURCE.to_string(),
                 requires: Vec::new(),
                 groups: Vec::new(),
                 signer: None,
@@ -2803,7 +2742,7 @@ caraya = \"*\"
         impl Locking<'_> {
             fn run(self, project: &ProjectDir) -> Done {
                 let deps: String = (self.names.iter())
-                    .map(|name| format!("{name} = \"*\"\n"))
+                    .map(|name| format!("{name} = {{ version = \"*\", github = \"o/{name}\" }}\n"))
                     .collect();
                 let manifest = format!("{HEAD}[dependencies]\n{deps}\n{}", self.policy);
                 std::fs::write(project.root.join(crate::project::FILE_NAME), manifest).unwrap();
@@ -3479,14 +3418,13 @@ gamma = \"1.0\""
     }
 
     /// `alpha` 1.0 as the pinned feed `second` lists it, in a file of its own,
-    /// and `previous` locking another copy of it, from `locked_from` with
-    /// `locked_md5`, whose bytes the cache holds. The listed entry is a local
-    /// file, so this run records it as [`LOCAL_SOURCE`] with no MD5. The
+    /// and `previous` locking another copy of it, with `alpha` pinned to
+    /// `locked_pin` and `locked_md5`, whose bytes the cache holds. The
     /// SHA-256 the lock keeps for it, and the SHA-256 of each copy: (kept,
     /// the pinned feed's, the other one's).
     fn hash_alpha_pinned_to_second(
         tag: &str,
-        locked_from: &str,
+        locked_pin: Option<&str>,
         locked_md5: Option<&str>,
     ) -> (String, String, String) {
         let text = with_sources(ALPHA_PINNED);
@@ -3504,12 +3442,15 @@ gamma = \"1.0\""
         let previous = Lockfile {
             packages: vec![LockedPackage {
                 sha256: decoy_sha.clone(),
-                source: locked_from.to_string(),
                 md5: locked_md5.map(str::to_string),
                 ..lock_of(&[("alpha", "1.0")]).packages.remove(0)
             }],
             ..lock_of(&[])
         };
+        let mut previous = previous;
+        previous.inputs.source_pins = (locked_pin.iter())
+            .map(|pin| ("alpha".to_string(), pin.to_string()))
+            .collect();
         let pinned = Entry {
             source: SECOND_FEED.to_string(),
             ..entry("alpha", "1.0", &[], listed.to_str().unwrap())
@@ -3525,7 +3466,6 @@ gamma = \"1.0\""
             Some(&previous),
             &Moving::Nothing,
             &source_pins(&project).unwrap(),
-            &[],
         )
         .unwrap()
         .remove("alpha")
@@ -3534,8 +3474,8 @@ gamma = \"1.0\""
     }
 
     #[test]
-    fn a_package_locked_from_another_feed_is_fetched_again_once_pinned_to_this_one() {
-        let (kept, listed, decoy) = hash_alpha_pinned_to_second("pin-decoy", FIRST_FEED, None);
+    fn a_package_locked_under_another_pin_is_fetched_again_once_pinned_to_this_one() {
+        let (kept, listed, decoy) = hash_alpha_pinned_to_second("pin-decoy", Some("first"), None);
         assert_ne!(listed, decoy);
         assert_eq!(
             kept, listed,
@@ -3544,8 +3484,8 @@ gamma = \"1.0\""
     }
 
     #[test]
-    fn a_package_locked_from_the_feed_it_is_pinned_to_keeps_its_sha256() {
-        let (kept, listed, decoy) = hash_alpha_pinned_to_second("pin-kept", LOCAL_SOURCE, None);
+    fn a_package_locked_under_the_pin_it_has_now_keeps_its_sha256() {
+        let (kept, listed, decoy) = hash_alpha_pinned_to_second("pin-kept", Some("second"), None);
         assert_ne!(kept, listed);
         assert_eq!(kept, decoy);
     }
@@ -3553,7 +3493,7 @@ gamma = \"1.0\""
     #[test]
     fn a_pinned_package_its_feed_relisted_with_another_md5_keeps_its_sha256() {
         let (kept, listed, decoy) =
-            hash_alpha_pinned_to_second("pin-md5", LOCAL_SOURCE, Some("0123abcd"));
+            hash_alpha_pinned_to_second("pin-md5", Some("second"), Some("0123abcd"));
         assert_ne!(
             kept, listed,
             "other bytes under a locked version are never a new pin"

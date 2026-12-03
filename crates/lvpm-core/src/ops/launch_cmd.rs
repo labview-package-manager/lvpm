@@ -264,7 +264,6 @@ mod tests {
                 sha256: format!("sha-{name}-{version}"),
                 md5: None,
                 digest: None,
-                source: crate::lockfile::LOCAL_SOURCE.to_string(),
                 requires: Vec::new(),
                 groups: groups.iter().map(|g| g.to_string()).collect(),
                 signer: None,

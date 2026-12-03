@@ -291,7 +291,7 @@ fn write_synced(path: &Path, bytes: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lockfile::{FORMAT_VERSION, Inputs, LOCAL_SOURCE, LockedPackage, Lockfile};
+    use crate::lockfile::{FORMAT_VERSION, Inputs, LockedPackage, Lockfile};
     use crate::project;
 
     fn meta() -> lvpkg::Meta {
@@ -328,7 +328,6 @@ labview = \">=2024\"
                 sha256: "ab".repeat(32),
                 md5: None,
                 digest: None,
-                source: LOCAL_SOURCE.into(),
                 requires: Vec::new(),
                 groups: Vec::new(),
                 signer: None,

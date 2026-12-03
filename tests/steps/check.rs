@@ -400,11 +400,11 @@ async fn project_declaring(world: &mut CliWorld, spec: String, holding: String) 
 async fn lock_lists(world: &mut CliWorld, dependency: String, of: String) {
     let package = |name: &str, requires: &[&str]| {
         format!(
-            "[[package]]\nname = \"{name}\"\nversion = \"1.0\"\nsha256 = \"00\"\nsource = \"local\"\nrequires = {requires:?}\n\n"
+            "[[package]]\nname = \"{name}\"\nversion = \"1.0\"\nsha256 = \"00\"\nrequires = {requires:?}\n\n"
         )
     };
     let lock = format!(
-        "version = 2\nlabview = \"2026\"\n\n[inputs]\ndefaults = false\n\n[inputs.dependencies]\n{of} = \"*\"\n\n{}{}",
+        "version = 3\nlabview = \"2026\"\n\n[inputs]\ndefaults = false\n\n[inputs.dependencies]\n{of} = \"*\"\n\n{}{}",
         package(&of, &[&dependency]),
         package(&dependency, &[]),
     );

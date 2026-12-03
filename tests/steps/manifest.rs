@@ -642,7 +642,7 @@ async fn a_format_1_lock(world: &mut CliWorld, dev_dependency: String) {
     let text = String::from_utf8(world.lock_bytes().expect("`lvpm lock` wrote a lock"))
         .expect("lvpm.lock is text");
     let old = text
-        .replacen("version = 2\n", "version = 1\n", 1)
+        .replacen("version = 3\n", "version = 1\n", 1)
         .replace("groups = [\"dev\"]", "dev = true");
     assert!(old.contains("dev = true"), "nothing is dev only:\n{text}");
     std::fs::write(world.lock_path(), old).expect("write the old lock");
@@ -742,7 +742,7 @@ async fn fails_saying_out_of_date_in_full(world: &mut CliWorld, said: String) {
 #[then("the command fails saying the lock format is outdated")]
 async fn fails_saying_the_format_is_outdated(world: &mut CliWorld) {
     world.assert_failed();
-    let said = "the lock format is outdated (this lvpm writes format 2)";
+    let said = "the lock format is outdated (this lvpm writes format 3)";
     assert!(
         world.printed().contains(said),
         "{said:?} is not in:\n{}",

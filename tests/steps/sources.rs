@@ -14,7 +14,6 @@ use crate::support::normalise::TIMESTAMP_TOKEN;
 use crate::support::project::MANIFEST_FILE;
 use crate::support::sandbox::{DEST_DIR, LOCAL_PACKAGES_DIR};
 use cucumber::{given, then, when};
-use lvpm_core::lockfile::LOCAL_SOURCE;
 use lvpm_core::manifest_edit::DependencyTable;
 use lvpm_core::released::{self, SECS_PER_DAY};
 use regex::{Captures, Regex};
@@ -538,15 +537,79 @@ async fn swap_sources(world: &mut CliWorld) {
     });
 }
 
+impl CliWorld {
+    /// The archive of `name` `version` that `source` (`first`, `second`) lists,
+    /// or the fixture one when `source` is the local folder or not given.
+    fn archive_of(&self, source: Option<&str>, name: &str, version: &str) -> Vec<u8> {
+        let listed = (self.listings.by_source.iter())
+            .filter(|(listing, _)| source.is_none_or(|wanted| wanted == listing.as_str()))
+            .flat_map(|(_, items)| items)
+            .find(|item| item.package.name == name && item.package.version == version);
+        match (listed, source) {
+            (Some(item), _) => item.package.build_vip(),
+            (None, None | Some("local")) => fixture(name, version).build_vip(),
+            (None, Some(source)) => panic!("{source:?} does not list {name} {version}"),
+        }
+    }
+}
+
+/// The lock records no source, so "from" is what the lock can show: that
+/// version of the package, with the SHA-256 of the archive `source` holds
+/// (`first` and `second` list it, `local` is the local package folder).
 #[then(regex = r#"^lvpm\.lock takes "([^"]+)" (\S+) from "(first|second|local)"$"#)]
 async fn lock_holds_from(world: &mut CliWorld, name: String, version: String, source: String) {
     let package = world.locked_package(&name);
+    assert!(!package.contains_key("source"), "{package:?}");
     assert_eq!(package["version"].as_str(), Some(version.as_str()));
-    let expected = match source.as_str() {
-        "local" => LOCAL_SOURCE.to_string(),
-        _ => format!("{}/index.vipr", world.source_url(&source)),
-    };
-    assert_eq!(package["source"].as_str(), Some(expected.as_str()));
+    let archive = sha256_hex(&world.archive_of(Some(&source), &name, &version));
+    assert_eq!(package["sha256"].as_str(), Some(archive.as_str()));
+}
+
+#[then(regex = r#"^lvpm\.lock takes "([^"]+)" (\S+) with its SHA-256$"#)]
+async fn lock_takes_with_its_sha256(world: &mut CliWorld, name: String, version: String) {
+    let package = world.locked_package(&name);
+    assert_eq!(package["version"].as_str(), Some(version.as_str()));
+    let archive = sha256_hex(&world.archive_of(None, &name, &version));
+    assert_eq!(package["sha256"].as_str(), Some(archive.as_str()));
+}
+
+#[then(regex = r#"^lvpm\.lock's package "([^"]+)" has no "([^"]+)"$"#)]
+async fn lock_package_has_no_key(world: &mut CliWorld, name: String, key: String) {
+    let package = world.locked_package(&name);
+    assert!(!package.contains_key(&key), "{package:?}");
+}
+
+#[given(regex = r#"^"(first|second)" no longer lists "([^"]+)" (\S+)$"#)]
+async fn source_no_longer_lists(
+    world: &mut CliWorld,
+    source: String,
+    name: String,
+    version: String,
+) {
+    let kept: Vec<Listed> = (world.listings.by_source.remove(&source).unwrap_or_default())
+        .into_iter()
+        .filter(|item| !(item.package.name == name && item.package.version == version))
+        .collect();
+    world.sandbox.feed().revise(dir(&source), "");
+    world.list(&source, kept);
+}
+
+#[given(regex = r#"^"(first|second)" serves an "([^"]+)" (\S+) with other bytes$"#)]
+async fn source_lists_other_bytes(
+    world: &mut CliWorld,
+    source: String,
+    name: String,
+    version: String,
+) {
+    world.list(&source, listed_in(&format!("\"{name}\" {version}")));
+    let package = fixture(&name, &version);
+    let mut bytes = package.build_vip();
+    bytes.extend_from_slice(b"other");
+    let at = archive_path(dir(&source), &package.file_name());
+    // Listed with no MD5, which would refuse the bytes before the lock can.
+    let feed = world.sandbox.feed();
+    feed.revise(dir(&source), &listing(std::slice::from_ref(package), false));
+    feed.serve(&at, bytes);
 }
 
 #[then(regex = r#"^the command fails naming "(first|second)"$"#)]

@@ -29,7 +29,7 @@ use crate::install::{self, Manifest};
 use crate::lockfile::{self, LockedPackage, Lockfile};
 use crate::oci;
 use crate::project::{DEV_GROUP, group_key};
-use crate::project::{Project, name_key, same_name};
+use crate::project::{Feed, Project, name_key, same_name};
 use crate::version::Version;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -445,14 +445,18 @@ fn settle_lock(
         LockPolicy::Frozen => {
             let lock = locking::read_lock(lock_path)?;
             // An older format reads its own markers (v1 `dev = true`) as main, so it is never used as it is.
-            if let Some(reason) = lock.format_is_outdated() {
+            if let Some(reason) = lock.format_is_unreadable() {
                 return Err(LockError::Stale(reason).into());
             }
             Ok(Settled::kept(warn_unresolved(env, lock)))
         }
         LockPolicy::Locked => {
             let lock = locking::read_lock(lock_path)?;
-            match lock.staleness(project) {
+            // A v2 lock still installs (ADR 10); `lock --check` is what calls it outdated.
+            match lock
+                .format_is_unreadable()
+                .or_else(|| lock.manifest_staleness(project))
+            {
                 Some(reason) => Err(LockError::Stale(reason).into()),
                 None => Ok(Settled::kept(warn_unresolved(env, lock))),
             }
@@ -804,6 +808,21 @@ pub fn fetch_locked(
         .iter()
         .map(|locked| Search::in_cache(&downloads, locked))
         .collect();
+    // A digest is fetched from the registry the manifest pins the name to; none
+    // pinned means no registry to ask (`sync --frozen` checks no input).
+    for search in &mut searches {
+        let unpinned =
+            search.locked.digest.is_some() && project.source_pin_of(&search.locked.name).is_none();
+        if !search.found && unpinned {
+            let (name, version) = (&search.locked.name, &search.locked.version);
+            search.unfetched = Some(Unfetched {
+                reason: format!(
+                    "{name} {version}: the lock has an OCI digest and lvpm.toml has no index pin for {name}; run lvpm lock"
+                ),
+                in_full: true,
+            });
+        }
+    }
     for source in Source::all(env, project)? {
         if searches.iter().all(|search| search.found) {
             break;
@@ -825,7 +844,7 @@ pub fn fetch_locked(
         // registry is never listed, and no other source is asked for it.
         if let Source::Oci(feed) = &source {
             for search in asking {
-                search.fetch_oci(&downloads, &feed.name)?;
+                search.fetch_oci(&downloads, &feed.name, &feed.url.to_string())?;
             }
             continue;
         }
@@ -967,18 +986,20 @@ impl<'a> Search<'a> {
     }
 
     /// Fetch the package by the manifest digest the lock records, from its OCI
-    /// source `source` (the `[sources]` name). Never by a tag.
+    /// source `source` (the `[sources]` name) at `feed` (its `oci://` URL).
+    /// Never by a tag.
     pub(super) fn fetch_oci(
         &mut self,
         downloads: &Downloads,
         source: &str,
+        feed: &str,
     ) -> Result<(), LockError> {
-        let Some(manifest) = self.locked.oci_reference() else {
+        let Some(manifest) = self.locked.oci_reference(feed) else {
             // Only a hand-edited lock: say so, not "not found".
             let (name, version) = (&self.locked.name, &self.locked.version);
             self.unfetched = Some(Unfetched {
                 reason: format!(
-                    "{name} {version}: the lock's source and digest do not name an OCI \
+                    "{name} {version}: the lock's digest and the pin in lvpm.toml do not name an OCI \
                      manifest; run lvpm lock"
                 ),
                 in_full: true,
@@ -993,7 +1014,7 @@ impl<'a> Search<'a> {
             display_name: None,
             requires: Vec::new(),
             lv_min: None,
-            source: self.locked.source.clone(),
+            source: feed.to_string(),
             released: None,
             index_pin: None,
         };
@@ -1095,11 +1116,11 @@ enum Source {
     Folder(PathBuf),
     PublicFeeds,
     Feed(String),
-    /// A community index repo: asked for the locked names, as the lock found its
-    /// packages there.
+    /// A community index repo: asked for the locked names that no pin or
+    /// GitHub line sends elsewhere.
     Index(index::IndexFeed),
     /// An OCI source: fetched by digest, never listed, and asked only for the
-    /// packages the lock records as from it.
+    /// packages pinned to it.
     Oci(index::OciFeed),
 }
 
@@ -1123,21 +1144,36 @@ impl Source {
         Ok(sources)
     }
 
-    /// Whether this source may hold the locked package: a package with a
-    /// `github` line is in that repo's releases and nowhere else, and one with
-    /// a manifest digest is in the OCI source the lock names and nowhere else; one
-    /// whose source is a community index is in that index and nowhere else.
+    /// Whether this source may hold the locked package, going by the manifest
+    /// (ADR 10): a package with a `github` line is in that repo's releases and
+    /// nowhere else; one with a manifest digest is in the OCI source its pin
+    /// names and nowhere else; any other is asked of every feed, folder and
+    /// community index, or only of the source it is pinned to.
     fn answers_for(&self, project: &Project, locked: &LockedPackage) -> bool {
         let name = &locked.name;
+        let pin = project.source_pin_of(name);
+        let listed =
+            || locked.digest.is_none() && !project.github.keys().any(|own| same_name(own, name));
+        // Whether the pin, if there is one, names a feed that `is` accepts.
+        let pinned_to = |is: &dyn Fn(&Feed) -> bool| match pin {
+            None => true,
+            Some(pin) => project
+                .resolved_sources()
+                .is_ok_and(|all| all.iter().any(|(n, feed)| n == pin && is(feed))),
+        };
         match self {
             Source::GitHub(own, _) => same_name(own, name),
-            Source::Oci(feed) => locked.digest.is_some() && locked.source == feed.url.to_string(),
-            Source::Index(feed) => locked.source.eq_ignore_ascii_case(&feed.source()),
-            _ => {
-                locked.digest.is_none()
-                    && index::index_repo(&locked.source).is_none()
-                    && !project.github.keys().any(|own| same_name(own, name))
+            Source::Oci(feed) => locked.digest.is_some() && pin == Some(feed.name.as_str()),
+            Source::Index(feed) => {
+                listed()
+                    && pinned_to(&|f| {
+                        matches!(f, Feed::Index { owner, repo }
+                            if owner.eq_ignore_ascii_case(&feed.owner)
+                                && repo.eq_ignore_ascii_case(&feed.repo))
+                    })
             }
+            Source::Feed(url) => listed() && pinned_to(&|f| *f == Feed::Hosted(url.clone())),
+            Source::Imported | Source::Folder(_) | Source::PublicFeeds => listed() && pin.is_none(),
         }
     }
 
@@ -1214,7 +1250,7 @@ fn github_entries(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lockfile::{FORMAT_VERSION, Inputs, LOCAL_SOURCE};
+    use crate::lockfile::{FORMAT_VERSION, Inputs};
     use std::collections::BTreeMap;
 
     fn locked(name: &str, version: &str, requires: &[&str], dev: bool) -> LockedPackage {
@@ -1228,7 +1264,6 @@ mod tests {
             sha256: format!("sha-of-{name}-{version}"),
             md5: None,
             digest: None,
-            source: LOCAL_SOURCE.to_string(),
             requires: requires.iter().map(|name| name.to_string()).collect(),
             groups: groups.iter().map(|group| group.to_string()).collect(),
             signer: None,
@@ -2219,20 +2254,44 @@ vipm_package_builder = "*"
         assert!(!Source::Imported.answers_for(&project, &package("ALPHA")));
     }
 
+    /// A manifest with a hosted feed, a community index and an OCI source,
+    /// and `alpha` with the dependency line `alpha`.
+    fn three_sources(alpha: &str) -> Project {
+        crate::project::parse(&format!(
+            "[project]
+labview = \">=2024\"
+
+[sources]
+feed = \"http://f/\"
+             idx = \"github:o/idx\"
+reg = \"oci://r:5000/team\"
+defaults = false
+
+             [dependencies]
+{alpha}
+"
+        ))
+        .unwrap()
+    }
+
     #[test]
-    fn an_index_answers_for_its_locked_package_whatever_the_case_of_its_manifest_line() {
-        let (_, project) = github_project(&Scratch::new("index-answers"));
+    fn an_index_answers_for_a_package_nothing_pins_elsewhere_whatever_the_case_of_its_line() {
         let index = |owner: &str, repo: &str| {
             Source::Index(index::IndexFeed {
                 owner: owner.into(),
                 repo: repo.into(),
             })
         };
-        let mut alpha = locked_as("alpha", "2.0", b"");
-        alpha.source = "github-index:o/idx".to_string();
-        assert!(index("o", "idx").answers_for(&project, &alpha));
-        assert!(index("O", "IDX").answers_for(&project, &alpha));
-        assert!(!index("o", "other").answers_for(&project, &alpha));
+        let alpha = locked_as("alpha", "2.0", b"");
+        let free = three_sources("alpha = \"*\"");
+        assert!(index("o", "idx").answers_for(&free, &alpha));
+        // A feed is asked for it too: the SHA-256 decides what it finds.
+        assert!(Source::Feed("http://f/".into()).answers_for(&free, &alpha));
+        let pinned = three_sources("alpha = { version = \"*\", index = \"idx\" }");
+        assert!(index("O", "IDX").answers_for(&pinned, &alpha));
+        assert!(!index("o", "other").answers_for(&pinned, &alpha));
+        assert!(!Source::Feed("http://f/".into()).answers_for(&pinned, &alpha));
+        assert!(!Source::Imported.answers_for(&pinned, &alpha));
     }
 
     #[test]
@@ -2250,23 +2309,27 @@ vipm_package_builder = "*"
     }
 
     #[test]
-    fn an_oci_package_is_asked_of_its_own_source_and_of_no_other() {
-        let (_, project) = github_project(&Scratch::new("oci-answers"));
-        let team = |name: &str| index::OciFeed {
-            name: name.to_string(),
-            url: crate::oci::FeedUrl::parse(&format!("oci://r:5000/{name}")).unwrap(),
-            pinned: Vec::new(),
+    fn an_oci_package_is_asked_of_the_source_its_pin_names_and_of_no_other() {
+        let project = three_sources("beta = { version = \"*\", index = \"reg\" }");
+        let oci = |name: &str| {
+            Source::Oci(index::OciFeed {
+                name: name.to_string(),
+                url: crate::oci::FeedUrl::parse(&format!("oci://r:5000/{name}")).unwrap(),
+                pinned: Vec::new(),
+            })
         };
-        let mut alpha = locked_as("beta", "1.0", b"");
-        alpha.source = "oci://r:5000/team".to_string();
-        alpha.digest = Some(format!("sha256:{}", "ab".repeat(32)));
-        assert!(Source::Oci(team("team")).answers_for(&project, &alpha));
-        assert!(!Source::Oci(team("other")).answers_for(&project, &alpha));
-        assert!(!Source::Imported.answers_for(&project, &alpha));
-        assert!(!Source::Feed("http://f/index.vipr".into()).answers_for(&project, &alpha));
-        // A package with no digest is not the OCI source's, whatever its source says.
-        alpha.digest = None;
-        assert!(!Source::Oci(team("team")).answers_for(&project, &alpha));
+        let mut beta = locked_as("beta", "1.0", b"");
+        beta.digest = Some(format!("sha256:{}", "ab".repeat(32)));
+        assert!(oci("reg").answers_for(&project, &beta));
+        assert!(!oci("other").answers_for(&project, &beta));
+        assert!(!Source::Imported.answers_for(&project, &beta));
+        assert!(!Source::Feed("http://f/".into()).answers_for(&project, &beta));
+        // A package with no digest is not fetched by digest, whatever the pin.
+        beta.digest = None;
+        assert!(!oci("reg").answers_for(&project, &beta));
+        // A digest and no pin: the manifest does not say where to ask.
+        beta.digest = Some(format!("sha256:{}", "ab".repeat(32)));
+        assert!(!oci("reg").answers_for(&three_sources("beta = \"*\""), &beta));
     }
 
     #[test]
@@ -2846,7 +2909,7 @@ beta = \"*\"
         let old = project.lock_bytes();
         let old = String::from_utf8(old.unwrap())
             .unwrap()
-            .replace("version = 2", "version = 1");
+            .replace("version = 3", "version = 1");
         std::fs::write(project.lock_path(), &old).unwrap();
         let (outcome, _) = project.sync(&with(LockPolicy::Frozen));
         assert!(

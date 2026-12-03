@@ -23,7 +23,7 @@ Feature: Installing from an explicit OCI source
     And the project depends on alpha = { version = ">=1.0", index = "team" }
     When I run "lvpm sync --prefix dest"
     Then "alpha" 1.1.0 is installed
-    And the lock records alpha with source "oci://<registry>/team" and the OCI manifest digest of 1.1.0
+    And the lock records alpha with no source and the OCI manifest digest of 1.1.0
     And the lock's sha256 for alpha is the sha256 of the installed archive
 
   Scenario: sync --locked pulls by digest even after the tag moves
@@ -46,7 +46,7 @@ Feature: Installing from an explicit OCI source
     Given the project also depends on a public package "beta" listed by a hosted feed
     When I run "lvpm lock"
     Then the registry received no request for "team/beta"
-    And beta comes from the hosted feed
+    And beta is locked with no digest and no source
 
   Scenario: An OCI source with no pins warns
     Given the project depends only on "beta" from a hosted feed
@@ -167,7 +167,7 @@ Feature: Installing from an explicit OCI source
     And a hosted feed also lists "alpha"
     And the project depends on alpha = "*" without an index
     When I run "lvpm sync --prefix dest"
-    Then alpha comes from the hosted feed
+    Then alpha is locked with no digest and no source
     And the lock records no OCI digest for alpha
     And the lock's sha256 for alpha is the sha256 of the hosted feed's archive
 

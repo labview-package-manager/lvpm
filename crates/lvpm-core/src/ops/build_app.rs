@@ -430,7 +430,7 @@ fn wrapper_outputs(
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::*;
-    use crate::lockfile::{FORMAT_VERSION, Inputs, LOCAL_SOURCE, LockedPackage};
+    use crate::lockfile::{FORMAT_VERSION, Inputs, LockedPackage};
     use crate::ops::testing;
     use crate::project;
     use std::sync::{Arc, Mutex};
@@ -516,7 +516,6 @@ build-spec = "Demo App"
                         sha256: sha(),
                         md5: None,
                         digest: None,
-                        source: LOCAL_SOURCE.into(),
                         requires: Vec::new(),
                         groups: groups.iter().map(|g| g.to_string()).collect(),
                         signer: None,
