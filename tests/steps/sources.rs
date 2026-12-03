@@ -26,7 +26,7 @@ use zip::write::SimpleFileOptions;
 pub(super) const FIRST: &str = "/first/";
 pub(super) const SECOND: &str = "/second/";
 
-fn dir(source: &str) -> &'static str {
+pub(super) fn dir(source: &str) -> &'static str {
     match source {
         "first" => FIRST,
         "second" => SECOND,
@@ -34,7 +34,7 @@ fn dir(source: &str) -> &'static str {
     }
 }
 
-fn fixture(name: &str, version: &str) -> &'static FixturePackage {
+pub(super) fn fixture(name: &str, version: &str) -> &'static FixturePackage {
     LOCK_PACKAGES
         .iter()
         .chain([&ALPHA_3_NEEDING_LABVIEW_2026])
@@ -336,6 +336,11 @@ impl CliWorld {
     }
 }
 
+/// `source` lists `text`, as the step `"first" lists ...` says.
+pub(super) fn list_text(world: &mut CliWorld, source: &str, text: &str) {
+    world.list(source, listed_in(text));
+}
+
 #[given(regex = r#"^"(first|second)" (?:also )?lists (.+)$"#)]
 #[when(regex = r#"^"(first|second)" (?:also )?lists (.+)$"#)]
 async fn source_lists(world: &mut CliWorld, source: String, packages: String) {
@@ -512,10 +517,9 @@ async fn local_folder_holds(world: &mut CliWorld, name: String, version: String)
 }
 
 /// The fixture archive is written outside the local package folder, so the
-/// cache is the only place that holds it.
-#[given(regex = r#"^"([^"]+)" (\S+) is in the cache$"#)]
-async fn package_is_in_the_cache(world: &mut CliWorld, name: String, version: String) {
-    let package = fixture(&name, &version);
+/// cache is the only place that holds it. Returns the file imported.
+pub(super) fn import_fixture(world: &CliWorld, name: &str, version: &str) -> PathBuf {
+    let package = fixture(name, version);
     let archive = world
         .sandbox
         .root()
@@ -523,8 +527,15 @@ async fn package_is_in_the_cache(world: &mut CliWorld, name: String, version: St
         .join(package.file_name());
     std::fs::create_dir_all(archive.parent().expect("a folder")).expect("create the folder");
     std::fs::write(&archive, package.build_vip()).expect("write the archive");
-    let archive = archive.to_str().expect("a path");
-    world.sandbox.setup_lvpm(&["cache", "add", archive]);
+    world
+        .sandbox
+        .setup_lvpm(&["cache", "add", archive.to_str().expect("a path")]);
+    archive
+}
+
+#[given(regex = r#"^"([^"]+)" (\S+) is in the cache$"#)]
+async fn package_is_in_the_cache(world: &mut CliWorld, name: String, version: String) {
+    import_fixture(world, &name, &version);
 }
 
 #[when(r#"I swap "first" and "second" in [sources]"#)]
