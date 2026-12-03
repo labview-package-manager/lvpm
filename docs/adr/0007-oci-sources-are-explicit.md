@@ -5,7 +5,9 @@ Date: 2026-11-06
 ## Status
 
 Accepted 2026-11-06. It adds to [ADR 4](0004-sources-first-wins-and-pinning.md)
-and changes nothing in it.
+and changes nothing in it. Decision 3's lock record is amended by
+[ADR 10](0010-the-lock-records-no-package-source.md) (proposed): the lock keeps
+the digest and no source.
 
 ## Context
 
