@@ -69,6 +69,11 @@ impl Downloads {
     /// An index entry's url is checked first, before any read or request, and
     /// refused with [`IndexUrlRefused`](crate::errors::IndexUrlRefused) unless it
     /// is a file of its publisher's releases.
+    ///
+    /// shortcut: a retry is silent here (no event sink); only
+    /// [`InstallSession::fetch`] tells it, so the downloads a project sync does
+    /// up front (`sync::fetch_locked`), `lvpm lock` and `lvpm info` retry
+    /// without a line. Pass the sink in when those should say it too.
     pub(super) fn fetch(&self, entry: &Entry) -> Result<Vec<u8>> {
         self.fetch_noting(entry, &mut |_, _| {})
     }

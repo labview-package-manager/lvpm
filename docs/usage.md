@@ -49,7 +49,7 @@ Flags that apply to every command:
 | `--yes` / `-y`             | Answer yes to every question (`venv remove`, `uninstall` about dependencies, and `sync` before it removes packages). `LVPM_YES` does the same; `0`, `false`, `no`, `off` or empty leaves it off |
 | `--labview-bitness <32\|64>` | Use only 32- or 64-bit LabVIEW installations, to pick one when both of a version are installed; a venv bound to the other bitness is an error (`--global` skips the venv) |
 | `--json`                   | Write JSON Lines to stdout for a script or front end ([JSON output and exit codes](https://github.com/ThatsTheEnd/lvpm#json-output-and-exit-codes)). Not taken by `app-probe`, `vi-probe`, `vi-save` or `vi-run` (exit 2) |
-| `-v`, `--verbose`          | Also print the detail lvpm leaves out by default: each file `linkfix` changed or skipped, and a skipped LabVIEW relink. Every run's [log](#logs) has it either way. Warnings print in orange and errors in red on a terminal; `NO_COLOR` turns the colour off |
+| `-v`, `--verbose`          | Also print the detail lvpm leaves out by default: each file `linkfix` changed or skipped, and a skipped LabVIEW relink. Every run's [log](#logs) has it either way. Warnings print in yellow and errors in red on a terminal; `NO_COLOR` turns the colour off |
 
 `install` flags: `--dry-run` shows every file, relink folder and hook and
 changes nothing; `--no-deps` skips dependencies and `--allow-downgrade`
@@ -836,7 +836,7 @@ wrote into the LabVIEW tree, and needs no LabVIEW:
 ```console
 linkfix: preparing installed files (repair links and separate compiled code; no LabVIEW needed)
 
-120 LabVIEW files looked at: 87 changed, 33 already clean, 0 skipped
+120 LabVIEW files looked at in 4.2s: 87 changed, 33 already clean, 0 skipped
 ```
 
 A file whose layout linkfix does not know is skipped and reported, not
@@ -845,7 +845,7 @@ skips the pass; `--relink` runs LabVIEW's relink pass instead.
 
 `lvpm linkfix` runs the same edits on demand, over every package in the venv
 or over a LabVIEW-shaped `--tree <DIR>`. `--dry-run` changes nothing,
-`--verbose` names every changed and skipped file, `--fix owner,paths` picks
+The global `-v` / `--verbose` names every changed and skipped file, `--fix owner,paths` picks
 methods (`owner`, `paths`, `qualifiers`, `source-only`, `clfn-wildcard`; all
 by default), `--keep-compiled-code` leaves compiled code embedded, and
 `--report <file>` writes a JSON report of each file. `clfn-wildcard` gives a

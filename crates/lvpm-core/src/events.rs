@@ -206,8 +206,8 @@ pub enum Event {
     /// that a venv never runs. Never empty. One event for the install, not one
     /// for each package.
     VenvHooksNotRun { packages: Vec<String> },
-    /// An install record in the destination is not valid JSON or not a record,
-    /// so the package it describes is not listed. `error` is the cause's text.
+    /// An install record in the destination cannot be read, is not valid JSON
+    /// or is not a record, so the package it describes is not listed. `error` is the cause's text.
     InstallRecordIgnored { path: PathBuf, error: String },
     /// A package's install hooks were not run on a LabVIEW installation, for
     /// `reason`; or, with [`SkipReason::AlreadyInstalled`], were not run when
@@ -236,7 +236,8 @@ pub enum Event {
         resave_failed: Vec<String>,
     },
     /// The whole install command is over, after `took`. `failed`: it stopped
-    /// with an error. Said by the front end, not by core.
+    /// with an error. A command refused while choosing what to do (the route)
+    /// is not timed. Said by the front end, not by core.
     InstallTook {
         took: Duration,
         dry_run: bool,
@@ -1196,7 +1197,44 @@ mod level_tests {
     fn levels_are_ordered_and_named_for_the_log() {
         assert!(Level::Debug < Level::Info && Level::Info < Level::Warning);
         assert!(Level::Warning < Level::Error);
-        assert_eq!(Level::Warning.name(), "warning");
+        let names: Vec<_> = [Level::Debug, Level::Info, Level::Warning, Level::Error]
+            .iter()
+            .map(|level| level.name())
+            .collect();
+        assert_eq!(names, ["debug", "info", "warning", "error"]);
+    }
+
+    #[test]
+    fn the_conditional_levels_follow_their_data() {
+        let done = |resave_failed: Vec<String>| Event::InstallDone {
+            files: 1,
+            took: Duration::ZERO,
+            dry_run: false,
+            resave_failed,
+        };
+        assert_eq!(done(vec![]).level(), Level::Info);
+        assert_eq!(done(vec!["a".into()]).level(), Level::Warning);
+        assert_eq!(
+            Event::InitGit {
+                outcome: GitOutcome::Initialized
+            }
+            .level(),
+            Level::Info
+        );
+        assert_eq!(
+            Event::InitGit {
+                outcome: GitOutcome::GitMissing
+            }
+            .level(),
+            Level::Warning
+        );
+        assert_eq!(
+            Event::InitGit {
+                outcome: GitOutcome::Failed { why: "x".into() }
+            }
+            .level(),
+            Level::Warning
+        );
     }
 
     #[test]
@@ -1223,7 +1261,7 @@ mod level_tests {
     }
 
     #[test]
-    fn a_failed_hook_is_an_error_and_a_shadowed_package_a_warning() {
+    fn a_failed_hook_is_an_error_and_a_launch_hint_is_info() {
         let failed = Event::HookFailed {
             package: "p".into(),
             hook: HookKind::PostInstall,

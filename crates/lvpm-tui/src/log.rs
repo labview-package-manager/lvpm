@@ -129,6 +129,16 @@ mod tests {
     use lvpm_core::events::HookKind;
 
     #[test]
+    fn debug_events_are_not_logged_and_others_are() {
+        let file = Event::LinkfixFileSkipped {
+            path: "a.vi".into(),
+            error: "x".into(),
+        };
+        assert_eq!(line(&file), None);
+        assert!(line(&Event::LaunchHint).is_some());
+    }
+
+    #[test]
     fn timestamps_are_rfc_3339_utc() {
         assert_eq!(timestamp(0), "1970-01-01T00:00:00Z");
         assert_eq!(timestamp(1_000_000_000), "2001-09-09T01:46:40Z");

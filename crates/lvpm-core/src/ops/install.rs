@@ -531,6 +531,12 @@ pub fn apply(
     };
     if let Err(why) = outcome {
         warn(skipped);
+        // `finish` does not run after a failure, so the count is told here.
+        if !session.venv_hooks_not_run.is_empty() {
+            env.sink.emit(Event::VenvHooksNotRun {
+                packages: std::mem::take(&mut session.venv_hooks_not_run),
+            });
+        }
         return Err(why);
     }
     if hooks_headless > 0 {

@@ -460,6 +460,22 @@ mod tests {
     }
 
     #[test]
+    fn an_error_is_red_when_colour_is_asked() {
+        let failed = Event::HookFailed {
+            package: "p".into(),
+            hook: lvpm_core::events::HookKind::PostInstall,
+            error: "x".into(),
+        };
+        let (coloured, out, err) = renderer();
+        coloured.color(true).render(&failed);
+        let text = format!("{}{}", out.text(), err.text());
+        assert!(
+            text.starts_with("[31m") && text.trim_end().ends_with("[0m"),
+            "{text:?}"
+        );
+    }
+
+    #[test]
     fn warnings_and_errors_are_coloured_only_when_asked() {
         let warning = Event::DependencyUnresolved { name: "x".into() };
         let (mut plain, _, err) = renderer();
