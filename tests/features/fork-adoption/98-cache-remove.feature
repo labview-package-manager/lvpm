@@ -31,15 +31,10 @@ Feature: lvpm cache remove takes a package out of the cache
   Scenario: a version both imported and downloaded loses both entries and its archive
     Given "alpha" 2.0 was downloaded into the cache from "first"
     And "alpha" 2.0 was imported with "lvpm cache add"
+    And the cache holds an archive with the SHA-256 of "alpha" 2.0
     When I run "lvpm cache remove alpha@2.0"
     Then the cache holds no entry for "alpha"
     And the cache holds no archive with the SHA-256 of "alpha" 2.0
-
-  Scenario: an archive another entry still refers to is kept
-    Given "alpha" 2.0 was downloaded into the cache from "first"
-    And "alpha" 2.0 was imported with "lvpm cache add"
-    When I run "lvpm cache remove alpha@2.0"
-    Then the cache holds no entry for "alpha"
 
   Scenario: after removing an import the sources are used again
     Given "first" lists "alpha" 2.0
@@ -59,21 +54,26 @@ Feature: lvpm cache remove takes a package out of the cache
   Scenario: --yes removes it anyway
     Given "alpha" 1.0 was imported with "lvpm cache add" and no source lists it
     And the project depends on "alpha" "*" and lvpm.lock is current
+    And lvpm.toml and lvpm.lock are noted
     When I run "lvpm cache remove alpha --yes" with no terminal
-    Then the cache holds no entry for "alpha"
+    Then the command succeeds
+    And the cache holds no entry for "alpha"
+    And nothing changed
 
   Scenario: in a terminal it asks, and "n" changes nothing
     Given "alpha" 1.0 was imported with "lvpm cache add" and no source lists it
     And the project depends on "alpha" "*" and lvpm.lock is current
     When I run "lvpm cache remove alpha" in a terminal and answer "n"
-    Then it asked "alpha 1.0"
+    Then the command fails naming "nothing was removed"
+    And it asked "alpha 1.0"
     And the cache holds "alpha" 1.0
 
   Scenario: in a terminal, "y" removes it
     Given "alpha" 1.0 was imported with "lvpm cache add" and no source lists it
     And the project depends on "alpha" "*" and lvpm.lock is current
     When I run "lvpm cache remove alpha" in a terminal and answer "y"
-    Then the cache holds no entry for "alpha"
+    Then the command succeeds
+    And the cache holds no entry for "alpha"
 
   Scenario: an installed package stays installed
     Given "alpha" 1.0 was imported with "lvpm cache add"

@@ -317,6 +317,18 @@ async fn holds_no_entry(world: &mut CliWorld, name: String) {
     assert!(left.is_empty(), "still there: {left:?}");
 }
 
+#[given("lvpm.toml and lvpm.lock are noted")]
+async fn project_noted(world: &mut CliWorld) {
+    world.note_state();
+}
+
+#[given(regex = r#"^the cache holds an archive with the SHA-256 of "([^"]+)" (\S+)$"#)]
+async fn holds_archive(world: &mut CliWorld, name: String, version: String) {
+    let sha = super::lock::sha256_hex(&fixture(&name, &version).build_vip());
+    let blob = world.sandbox.cache_blob(&sha);
+    assert!(blob.exists(), "{} is not there", blob.display());
+}
+
 #[then(regex = r#"^the cache holds no archive with the SHA-256 of "([^"]+)" (\S+)$"#)]
 async fn holds_no_archive(world: &mut CliWorld, name: String, version: String) {
     let sha = super::lock::sha256_hex(&fixture(&name, &version).build_vip());

@@ -48,7 +48,7 @@ Flags that apply to every command:
 | `--global`                 | Write into the LabVIEW installation itself, even from inside a project that has a venv. Alone, it picks the project's LabVIEW, the venv's, or the only installation; not with `--prefix` ([Writing into LabVIEW itself](#writing-into-labview-itself)) |
 | `--prefix <DIR>`           | Install into a scratch directory instead of LabVIEW (files and linkfix only; nothing to relink or run hooks with) |
 | `--refresh`                | Ask each index whether it changed (a conditional request) instead of trusting the cache in `%LOCALAPPDATA%\lvpm\cache` |
-| `--yes` / `-y`             | Answer yes to every question (`venv remove`, `uninstall` about dependencies, and `sync` before it removes packages). `LVPM_YES` does the same; `0`, `false`, `no`, `off` or empty leaves it off |
+| `--yes` / `-y`             | Answer yes to every question (`venv remove`, `uninstall` about dependencies, `cache remove` of an import the lock needs, and `sync` before it removes packages). `LVPM_YES` does the same; `0`, `false`, `no`, `off` or empty leaves it off |
 | `--labview-bitness <32\|64>` | Use only 32- or 64-bit LabVIEW installations, to pick one when both of a version are installed; a venv bound to the other bitness is an error (`--global` skips the venv) |
 | `--json`                   | Write JSON Lines to stdout for a script or front end ([JSON output and exit codes](https://github.com/ThatsTheEnd/lvpm#json-output-and-exit-codes)). Not taken by `app-probe`, `vi-probe`, `vi-save` or `vi-run` (exit 2) |
 | `-v`, `--verbose`          | Also print the detail lvpm leaves out by default: each file `linkfix` changed or skipped, and a skipped LabVIEW relink. Every run's [log](#logs) has it either way. Warnings print in yellow and errors in red on a terminal; `NO_COLOR` turns the colour off |
@@ -1548,9 +1548,10 @@ downloaded from a URL). Installed packages, `lvpm.toml`, `lvpm.lock` and the
 package indexes stay as they are. A downloaded version comes back by a fresh
 download the next time `lvpm sync` needs it. An import that no source lists
 cannot be fetched again: when the project's `lvpm.lock` lists that version at
-the import's SHA-256, `remove` asks first, and with no terminal it fails and
+the import's SHA-256, and no downloaded copy of it is in the cache, `remove` asks first, and with no terminal it fails and
 names `--yes`. A name or version that matches nothing is an error and nothing
-is removed.
+is removed. `--json` gives `removed` (the entries, with SHA-256 and origin) and
+`archives_deleted` (count and bytes).
 
 ## Refreshing the index cache
 

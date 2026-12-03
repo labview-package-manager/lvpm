@@ -269,8 +269,10 @@ impl Cache {
         let transaction = self.db.unchecked_transaction()?;
         for entry in entries {
             transaction.execute(
-                "DELETE FROM packages WHERE name=?1 AND version=?2 AND source_ref=?3",
-                params![entry.name, entry.version, entry.origin],
+                // The sha256 pins the row the plan listed: a concurrent import
+                // may have replaced it since.
+                "DELETE FROM packages WHERE name=?1 AND version=?2 AND source_ref=?3 AND sha256=?4",
+                params![entry.name, entry.version, entry.origin, entry.sha256],
             )?;
         }
         let mut shas: Vec<&str> = entries.iter().map(|e| e.sha256.as_str()).collect();
@@ -811,15 +813,21 @@ mod tests {
         c.record_import(Path::new("b.vip"), None, &entry("2.0"), &own, "m")
             .unwrap();
 
-        let imported = c.find("A", Some("1.0.0")).unwrap();
-        assert_eq!(imported.len(), 2, "any case, and 1.0 is 1.0.0");
-        let one = &imported[..1];
+        let both = c.find("A", Some("1.0.0")).unwrap();
+        assert_eq!(both.len(), 2, "any case, and 1.0 is 1.0.0");
+        let one = &both[..1];
         assert_eq!(c.remove_entries(one).unwrap(), Archives::default());
         assert!(c.blob_path(&shared).is_file(), "the other entry keeps it");
 
         let rest = c.find("a", None).unwrap();
         let deleted = c.remove_entries(&rest).unwrap();
-        assert_eq!(deleted.count, 2);
+        assert_eq!(
+            deleted,
+            Archives {
+                count: 2,
+                bytes: (b"PK\x03\x04shared".len() + b"PK\x03\x04own".len()) as u64
+            }
+        );
         assert!(!c.blob_path(&shared).exists() && !c.blob_path(&own).exists());
         assert!(c.contents(None).unwrap().entries.is_empty());
         std::fs::remove_dir_all(&root).ok();
