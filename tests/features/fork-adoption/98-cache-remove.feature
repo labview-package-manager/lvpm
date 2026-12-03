@@ -90,10 +90,16 @@ Feature: lvpm cache remove takes a package out of the cache
   Scenario: one name that matches nothing stops the whole command
     Given "alpha" 1.0 was imported with "lvpm cache add"
     When I run "lvpm cache remove alpha nothing"
-    Then the command fails naming "nothing"
+    Then the command fails naming "package nothing"
     And the cache holds "alpha" 1.0
 
   Scenario: --json reports each removed entry
     Given "alpha" 1.0 was imported with "lvpm cache add"
     When I run "lvpm cache remove alpha --json"
     Then the JSON result lists "alpha" 1.0 as "imported" with its SHA-256 and the file it was imported from
+
+  Scenario: a target with an empty version is refused
+    Given "alpha" 1.0 was imported with "lvpm cache add"
+    When I run "lvpm cache remove alpha@"
+    Then the command fails naming "write name or name@version"
+    And the cache holds "alpha" 1.0

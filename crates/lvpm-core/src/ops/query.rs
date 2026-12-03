@@ -280,6 +280,9 @@ pub fn cache_remove_plan(env: &OpEnv, targets: &[String]) -> Result<CacheRemoval
             Some((name, version)) => (name, Some(version)),
             None => (target.as_str(), None),
         };
+        if name.is_empty() || version.is_some_and(str::is_empty) {
+            bail!("{target:?} is not a package: write name or name@version");
+        }
         let found = cache.find(name, version)?;
         if found.is_empty() {
             match version {
@@ -296,9 +299,27 @@ pub fn cache_remove_plan(env: &OpEnv, targets: &[String]) -> Result<CacheRemoval
             }
         }
     }
-    let locked = crate::project::find_manifest(&env.cwd)
-        .map(|manifest| manifest.with_file_name(crate::lockfile::FILE_NAME))
-        .and_then(|path| crate::lockfile::Lockfile::read(&path).ok());
+    // The same manifest `lock` and `sync` use: `--project` and a venv's count.
+    let lock_path = env
+        .manifest_for(None, None)?
+        .map(|(manifest, _)| manifest.with_file_name(crate::lockfile::FILE_NAME));
+    let locked = match lock_path {
+        Some(path) => match crate::lockfile::Lockfile::read(&path) {
+            Ok(lock) => Some(lock),
+            Err(why)
+                if why
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                None
+            }
+            Err(why) => bail!(
+                "{} cannot be read, so a removal cannot be checked against it: {why:#}",
+                path.display()
+            ),
+        },
+        None => None,
+    };
     let all = cache.contents(None)?.entries;
     let mut needed_by_lock = Vec::new();
     for entry in &entries {
@@ -306,11 +327,9 @@ pub fn cache_remove_plan(env: &OpEnv, targets: &[String]) -> Result<CacheRemoval
             .iter()
             .any(|e| e.kind == crate::cache::EntryKind::Downloaded && e.sha256 == entry.sha256);
         let in_lock = locked.as_ref().is_some_and(|lock| {
-            lock.packages.iter().any(|p| {
-                same_name(&p.name, &entry.name)
-                    && p.version == entry.version
-                    && p.sha256 == entry.sha256
-            })
+            lock.packages
+                .iter()
+                .any(|p| same_name(&p.name, &entry.name) && p.sha256 == entry.sha256)
         });
         let pair = (entry.name.clone(), entry.version.clone());
         if entry.kind == crate::cache::EntryKind::Imported

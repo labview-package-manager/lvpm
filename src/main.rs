@@ -1305,7 +1305,11 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
                         bail!("nothing was removed");
                     }
                 } else {
-                    bail!("{needed}\nno terminal to ask in\nnext: {rerun}");
+                    let why = match cli.json {
+                        true => "--json gives no terminal to ask in",
+                        false => "no terminal to ask in",
+                    };
+                    bail!("{needed}\n{why}\nnext: {rerun}");
                 }
             }
             let deleted = ops::query::cache_remove(&env, &plan.entries)?;

@@ -277,10 +277,11 @@ pub fn cache_list(contents: &Contents, name: Option<&str>) -> String {
 /// Why a removal asks: lvpm.lock lists these only as imports.
 pub fn cache_removal_needed(needed: &[(String, String)]) -> String {
     let list: Vec<String> = needed.iter().map(|(n, v)| format!("{n} {v}")).collect();
-    format!(
+    // The names come from archives: no escape reaches the terminal.
+    printable(format!(
         "lvpm.lock lists {}, which no downloaded copy backs: only an import supplies it",
         list.join(", ")
-    )
+    ))
 }
 
 /// What `lvpm cache remove` took out: a line per entry, then the archives deleted.

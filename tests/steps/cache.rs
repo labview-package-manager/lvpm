@@ -363,20 +363,3 @@ async fn names_download(world: &mut CliWorld, name: String, version: String) {
         "in:\n{text}"
     );
 }
-
-fn assert_fails_naming(world: &CliWorld, needles: &[&str]) {
-    world.assert_failed();
-    let text = raw(world);
-    for needle in needles {
-        assert!(
-            text.contains(needle),
-            "{needle:?} not in:
-{text}"
-        );
-    }
-}
-
-#[then(regex = r#"^the command fails naming "([^"\s]+)"$"#)]
-async fn fails_naming_text(world: &mut CliWorld, first: String) {
-    assert_fails_naming(world, &[&first]);
-}
