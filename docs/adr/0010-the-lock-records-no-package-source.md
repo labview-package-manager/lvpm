@@ -25,7 +25,7 @@ Today `source` is used in four places:
 | Use | Where |
 | --- | --- |
 | An OCI package is fetched by its locked digest from the registry the lock names | `LockedPackage::oci_reference` |
-| `lock` keeps a locked package only while it still comes from the pinned feed, the same GitHub repo or the same community index | `from_pinned_feed`, `from_same_repo` in `ops/lock.rs` |
+| `lock` keeps a locked package only while it still comes from the pinned feed, the same GitHub repo or the same community index | the `from_pinned_feed` closure and `from_same_repo` in `ops/lock.rs` |
 | A tag that moved is found by comparing the locked row's source with the entry's | `moved_tag` in `ops/lock.rs` |
 | `sync` decides which source may hold a locked package | `Source::answers_for` in `ops/sync.rs` |
 
@@ -95,7 +95,9 @@ when it changes, and stays.
    manifest instead: `Oci` answers a row with a `digest` only for the source
    the name's pin names; `Index` answers any row not pinned elsewhere and not
    a GitHub dependency; a feed or folder answers any row with no `digest` and
-   no `github` line. The SHA-256 check decides what a wider question finds.
+   no `github` line, and, for a name with an `index` pin, only the pinned
+   source (ADR 4, decision 2). A feed is now also asked for a row that came
+   from a community index; that is the one widening, and the SHA-256 decides. The SHA-256 check decides what a wider question finds.
 
 6. **A GitHub dependency needs nothing recorded.** Its repo is in
    `lvpm.toml` and in `[inputs] github`.
@@ -107,7 +109,7 @@ when it changes, and stays.
      if `previous.inputs.github[name]` equals the entry's repo (case-blind).
      A community index entry keeps it only if the locked `sha256` equals the
      SHA-256 the index entry pins. Any other entry keeps it as today.
-   - `from_pinned_feed`: a pinned name keeps its locked package only if
+   - the `from_pinned_feed` closure: a pinned name keeps its locked package only if
      `previous.inputs.source_pins[name]` names the same source as the
      manifest's pin now. A name that was not pinned before and is now is
      locked fresh.
