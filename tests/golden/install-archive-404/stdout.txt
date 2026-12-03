@@ -2,3 +2,5 @@
 resolved 1 package:
   missing 1.0
 
+
+install stopped after <DUR>

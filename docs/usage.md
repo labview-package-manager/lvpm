@@ -15,7 +15,7 @@
 | `lvpm lock` / `--check` / `--upgrade`                | Write `lvpm.lock`, check it, or move packages to newer versions                                                                              |
 | `lvpm uninstall <name>` / `--dev` / `--group <name>`  | In a project: remove a dependency from `lvpm.toml`, lock and sync; a package another one requires is refused ([Adding and removing dependencies](#adding-and-removing-dependencies)) |
 | `lvpm uninstall <name> --no-project` / `--all` / `--with-deps` / `--keep-deps` / `--force` | Outside a project, with `--no-project`, or with `--all`: remove exactly the files that were installed and prune empty folders, and leave `lvpm.toml` and `lvpm.lock` as they are. A named package can take the dependencies nothing else needs with it: it asks, and a script passes `--with-deps` or `--keep-deps`. A package other installed packages require needs `--force` ([Uninstalling](#uninstalling)) |
-| `lvpm list`                                          | What lvpm has installed into the selected target, and which hooks it did not run                                                             |
+| `lvpm list`                                          | What lvpm has installed into the selected target, and which hooks it did not run. A package LabVIEW's relink (`--relink`, or `relink = true`) went over says `relinked`; the default linkfix leaves that column blank. An install record that does not read is named and skipped |
 | `lvpm search <query>` / `--all [query]`              | Search the package indexes; `--all` lists every version of every package and its source                                                      |
 | `lvpm info <package>[@<version>]`                    | Show a package's description, requirements, files and versions, from its archive (downloaded, then cached)                                   |
 | `lvpm targets`                                       | Detected LabVIEW installations                                                                                                               |
@@ -49,6 +49,7 @@ Flags that apply to every command:
 | `--yes` / `-y`             | Answer yes to every question (`venv remove`, `uninstall` about dependencies, and `sync` before it removes packages). `LVPM_YES` does the same; `0`, `false`, `no`, `off` or empty leaves it off |
 | `--labview-bitness <32\|64>` | Use only 32- or 64-bit LabVIEW installations, to pick one when both of a version are installed; a venv bound to the other bitness is an error (`--global` skips the venv) |
 | `--json`                   | Write JSON Lines to stdout for a script or front end ([JSON output and exit codes](https://github.com/ThatsTheEnd/lvpm#json-output-and-exit-codes)). Not taken by `app-probe`, `vi-probe`, `vi-save` or `vi-run` (exit 2) |
+| `-v`, `--verbose`          | Also print the detail lvpm leaves out by default: each file `linkfix` changed or skipped, and a skipped LabVIEW relink. Every run's [log](#logs) has it either way. Warnings print in yellow and errors in red on a terminal; `NO_COLOR` turns the colour off |
 
 `install` flags: `--dry-run` shows every file, relink folder and hook and
 changes nothing; `--no-deps` skips dependencies and `--allow-downgrade`
@@ -746,7 +747,8 @@ $ lvpm launch MyProject.lvproj    # a LabVIEW that sees the venv
   LabVIEW version: `--labview-version`, else the manifest's `labview`.
   Binding to a newer IDE than the manifest's minimum is fine; an older one is
   refused. The venv directory ignores itself in git; the manifest is what you
-  commit. `lvpm venv status` shows the binding, `lvpm venv remove` deletes
+  commit. `lvpm venv status` shows the binding and the path of the venv's log,
+  `lvpm venv remove` deletes
   the venv and everything in it.
 - No activation step. Like cargo or npm, any `lvpm` command run at or below a
   directory holding a venv uses that venv. `--project <DIR>` names one from
@@ -834,7 +836,7 @@ wrote into the LabVIEW tree, and needs no LabVIEW:
 ```console
 linkfix: preparing installed files (repair links and separate compiled code; no LabVIEW needed)
 
-120 LabVIEW files looked at: 87 changed, 33 already clean, 0 skipped
+120 LabVIEW files looked at in 4.2s: 87 changed, 33 already clean, 0 skipped
 ```
 
 A file whose layout linkfix does not know is skipped and reported, not
@@ -843,7 +845,7 @@ skips the pass; `--relink` runs LabVIEW's relink pass instead.
 
 `lvpm linkfix` runs the same edits on demand, over every package in the venv
 or over a LabVIEW-shaped `--tree <DIR>`. `--dry-run` changes nothing,
-`--verbose` names every changed and skipped file, `--fix owner,paths` picks
+The global `-v` / `--verbose` names every changed and skipped file, `--fix owner,paths` picks
 methods (`owner`, `paths`, `qualifiers`, `source-only`, `clfn-wildcard`; all
 by default), `--keep-compiled-code` leaves compiled code embedded, and
 `--report <file>` writes a JSON report of each file. `clfn-wildcard` gives a
@@ -1794,8 +1796,9 @@ lvpm search caraya
 
 Every command appends a record of its run to a file in the `log.dir`
 folder: a header with the version, the arguments and the folder it ran in,
-every event as one JSON line (more than the console shows: each file linkfix
-touched, each download), and `---- done` or `---- failed: <error>`. A command
+every event as one JSON line after its level (`debug`, `info`, `warning` or
+`error`), more than the console shows without `-v`: each file linkfix
+touched, each download, and `---- done` or `---- failed: <error>`. A command
 on a venv writes that venv's own log, named after its project path
 (`C:\Git\lvpm` → `c--git-lvpm-3fa2c1d0.log`); any other command writes
 `lvpm.log`, and `lvpm tui` writes `tui.log`. Lines are written as they

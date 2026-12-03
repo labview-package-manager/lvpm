@@ -14,6 +14,7 @@ use super::resave::Resaver;
 use super::staging::Staging;
 use crate::cache::{Cache, Stored};
 use crate::cancel::CancelToken;
+use crate::events::Event;
 use crate::fetch;
 use crate::github::{self, GitHub};
 use crate::index::{self, Entry};
@@ -68,14 +69,36 @@ impl Downloads {
     /// An index entry's url is checked first, before any read or request, and
     /// refused with [`IndexUrlRefused`](crate::errors::IndexUrlRefused) unless it
     /// is a file of its publisher's releases.
+    ///
+    /// shortcut: a retry is silent here (no event sink); only
+    /// [`InstallSession::fetch`] tells it, so the downloads a project sync does
+    /// up front (`sync::fetch_locked`), `lvpm lock` and `lvpm info` retry
+    /// without a line. Pass the sink in when those should say it too.
     pub(super) fn fetch(&self, entry: &Entry) -> Result<Vec<u8>> {
+        self.fetch_noting(entry, &mut |_, _| {})
+    }
+
+    /// [`fetch`](Self::fetch), telling `retrying` the failure and the wait
+    /// before each retry of a download.
+    pub(super) fn fetch_noting(
+        &self,
+        entry: &Entry,
+        retrying: &mut dyn FnMut(&anyhow::Error, std::time::Duration),
+    ) -> Result<Vec<u8>> {
         fetch::check_index_url(entry, &self.github.web_base())?;
         if entry.url.starts_with(oci::SCHEME) {
             return fetch::oci_package(&self.cache, &self.oci, entry, &self.cancel);
         }
         let repo = index::github_repo(entry);
         let token = || repo.and_then(|_| self.github.auth.token());
-        let bytes = fetch::package(&self.cache, &self.client, entry, token, &self.cancel);
+        let bytes = fetch::package_noting(
+            &self.cache,
+            &self.client,
+            entry,
+            token,
+            &self.cancel,
+            retrying,
+        );
         match repo {
             Some(repo) => bytes
                 .map_err(|why| github::download_error(why, &entry.name, repo, &self.github.auth)),
@@ -165,6 +188,9 @@ pub struct InstallSession {
     /// PostInstall hooks extracted so far, executed only after the relink
     /// pass has made them runnable.
     pub(super) post_install_hooks: Vec<PostInstallHook>,
+    /// Packages of a venv install that declare a PostInstall hook, which a venv
+    /// never runs; told once, as a count, when the install is done.
+    pub(super) venv_hooks_not_run: Vec<String>,
     /// The LabVIEW a venv install with `--resave` resaves its staged packages in.
     pub(super) resaver: Resaver,
 }
@@ -179,6 +205,7 @@ impl InstallSession {
             relink_work: Vec::new(),
             linkfix_files: Vec::new(),
             post_install_hooks: Vec::new(),
+            venv_hooks_not_run: Vec::new(),
             resaver: Resaver::default(),
         }
     }
@@ -220,7 +247,19 @@ impl InstallSession {
         if self.downloads.is_none() {
             self.downloads = Some(Downloads::open(env)?);
         }
-        self.downloads.as_ref().expect("opened above").fetch(entry)
+        let sink = env.sink;
+        (self.downloads.as_ref().expect("opened above")).fetch_noting(entry, &mut |why, wait| {
+            sink.emit(Event::DownloadRetrying {
+                name: entry.name.clone(),
+                version: entry.version.to_string(),
+                // A signed grant in a redirect's query must not reach the log.
+                error: match why.downcast_ref::<reqwest::Error>() {
+                    Some(sent) => github::without_query(format!("{why:#}"), sent),
+                    None => format!("{why:#}"),
+                },
+                wait,
+            })
+        })
     }
 
     /// Run one hook on the session's VI Server connection, opening it if no

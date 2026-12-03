@@ -10,12 +10,14 @@ sync: 2 to install
 + alpha 2.0 ... 2 files
 + beta 1.0 ... 2 files
 
-done. 2 files written.
+done. 2 files written in <DUR>.
 
 linkfix: preparing installed files (repair links and separate compiled code; no LabVIEW needed)
 
-0 LabVIEW files looked at: 0 changed, 0 already clean, 0 skipped
+0 LabVIEW files looked at in <DUR>: 0 changed, 0 already clean, 0 skipped
   edits: owner paths 0, relative paths 0, build-machine absolutes 0, qualifiers 0, owner refs 0, compiled code separated 0
 
 next: `lvpm launch` starts LabVIEW on this venv — a LabVIEW already open on it
       has to be restarted to see what was just installed
+
+install took <DUR>

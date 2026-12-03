@@ -105,9 +105,9 @@ fn entries_described(text: &str) -> Vec<Entry> {
             if let Some(year) = clause.name("year") {
                 let year: f64 = year.as_str().parse().expect("a year");
                 // NI numbers 2025 Q3 as 25.3, as a package's spec gates it.
-                let quarter = clause
-                    .name("quarter")
-                    .map_or(0.0, |q| f64::from(q.as_str().parse::<u8>().expect("a quarter")));
+                let quarter = clause.name("quarter").map_or(0.0, |q| {
+                    f64::from(q.as_str().parse::<u8>().expect("a quarter"))
+                });
                 described.lv_min = Some(year - 2000.0 + quarter / 10.0);
             }
             entries.push(described);

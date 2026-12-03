@@ -987,8 +987,8 @@ fn hooks_and_machine_locations_stay_out_of_a_venv() {
     lab.ok(&["venv", "create"]);
 
     let installed = lab.ok(&["install", "tool"]);
-    // fork: one line per package names the hooks not run.
-    has(&installed, "hooks not run: PostInstall");
+    // one line counts the hooks a venv did not run; `lvpm list` names them.
+    has(&installed, "1 post-install hook(s) not run");
     has(
         &installed,
         "skipped — a venv holds LabVIEW-tree content only",

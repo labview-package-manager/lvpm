@@ -7,7 +7,7 @@ sync: 1 to install
   install lvpm_vi_fixture 1.0
 + lvpm_vi_fixture 1.0 ... 2 files
 
-done. 1 files written.
+done. 1 files written in <DUR>.
 
 relinking 1 folder(s) with <TEMP>/lvpm-relink-package-<LVPM_VERSION>.vi
   lvpm_vi_fixture
@@ -16,3 +16,5 @@ relinking 1 folder(s) with <TEMP>/lvpm-relink-package-<LVPM_VERSION>.vi
 
 next: `lvpm launch` starts LabVIEW on this venv — a LabVIEW already open on it
       has to be restarted to see what was just installed
+
+install took <DUR>

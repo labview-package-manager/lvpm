@@ -139,7 +139,7 @@ pub fn download_error(
 
 /// `text` with the query of the URL `error` failed on cut off: after a
 /// redirect that URL is the CDN's, and its query is a signed grant to the file.
-fn without_query(text: String, error: &reqwest::Error) -> String {
+pub fn without_query(text: String, error: &reqwest::Error) -> String {
     let Some(url) = error.url().filter(|url| url.query().is_some()) else {
         return text;
     };
@@ -442,6 +442,16 @@ fn package_files(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_failed_request_is_told_without_the_query_of_its_url() {
+        // Nothing listens on port 1, so the request fails with its url attached.
+        let url = "http://127.0.0.1:1/file?sig=SECRET";
+        let sent = Client::new().get(url).send().unwrap_err();
+        let text = without_query(format!("{sent:#}"), &sent);
+        assert!(!text.contains("SECRET"), "{text}");
+        assert!(text.contains("http://127.0.0.1:1/file"), "{text}");
+    }
+
     use super::*;
     use crate::github::TokenSource;
     use reqwest::header::HeaderValue;

@@ -180,22 +180,22 @@ pub fn list(installed: &[Manifest], in_venv: bool) -> String {
                 .iter()
                 .filter(|h| !in_venv || h.starts_with("PostInstall="))
                 .collect();
-            format!(
-                "{:<52} {:<14} {:>5} files  {:<12}{}\n",
+            let line = format!(
+                "{:<52} {:<14} {:>5} files  {:<12}{}",
                 m.name,
                 m.version,
                 m.files.len(),
-                if m.relinked {
-                    "relinked"
-                } else {
-                    "NOT relinked"
-                },
+                // Only LabVIEW's relink sets it: linkfix is the default, so most
+                // packages have none, and that is not a failure.
+                if m.relinked { "relinked" } else { "" },
                 if skipped.is_empty() {
                     String::new()
                 } else {
                     format!("  (hooks skipped: {})", super::hooks::hook_names(skipped))
                 }
-            )
+            );
+            // No padding after a blank relink column.
+            format!("{}\n", line.trim_end())
         })
         .collect()
 }
@@ -497,13 +497,10 @@ mod tests {
         );
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 2);
+        assert!(lines[0].ends_with("    2 files  relinked"), "{}", lines[0]);
         assert!(
-            lines[0].ends_with("    2 files  relinked    "),
-            "{}",
-            lines[0]
-        );
-        assert!(
-            lines[1].ends_with("NOT relinked  (hooks skipped: PostInstall, PreInstall)"),
+            lines[1].ends_with("  (hooks skipped: PostInstall, PreInstall)")
+                && !lines[1].contains("relinked"),
             "{}",
             lines[1]
         );

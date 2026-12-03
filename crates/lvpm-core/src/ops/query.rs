@@ -224,7 +224,13 @@ pub struct PackageInfo {
 pub fn list(env: &OpEnv) -> Result<(Vec<Manifest>, bool)> {
     let destination = env.read_destination()?;
     let in_venv = matches!(destination, Destination::Venv(_));
-    Ok((install::list_installed(&destination.store())?, in_venv))
+    let installed = install::list_installed_noting(&destination.store(), &mut |path, error| {
+        env.sink.emit(Event::InstallRecordIgnored {
+            path: path.to_path_buf(),
+            error,
+        })
+    })?;
+    Ok((installed, in_venv))
 }
 
 /// The effective value of a setting, one string per value.

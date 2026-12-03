@@ -16,7 +16,6 @@ pub struct LinkfixOptions {
     /// A venv store or LabVIEW-shaped tree to fix instead of the venv in effect.
     pub tree: Option<PathBuf>,
     pub dry_run: bool,
-    pub verbose: bool,
     pub methods: Vec<Method>,
     /// Write a JSON report of every changed or skipped file here.
     pub report: Option<PathBuf>,
@@ -29,7 +28,6 @@ impl Default for LinkfixOptions {
         LinkfixOptions {
             tree: None,
             dry_run: false,
-            verbose: false,
             methods: Method::ALL.to_vec(),
             report: None,
             bitness: None,
@@ -73,15 +71,18 @@ pub fn linkfix(env: &OpEnv, opts: &LinkfixOptions) -> Result<()> {
         dry_run: opts.dry_run,
         bitness,
     });
+    let started = std::time::Instant::now();
     let (_tree, outcomes) =
         linkfix::fix_tree(&roots, opts.dry_run, Methods::of(&opts.methods, bitness))?;
+    let took = started.elapsed();
     if let Some(path) = &opts.report {
         write_report(path, &outcomes, opts.dry_run, &opts.methods)?;
         env.sink
             .emit(Event::LinkfixReportWritten { path: path.clone() });
     }
+    emit_files(env, &outcomes);
     env.sink.emit(Event::LinkfixDone {
-        report: report(&outcomes, opts.dry_run, opts.verbose),
+        report: report(&outcomes, opts.dry_run, took),
     });
     Ok(())
 }
@@ -126,13 +127,15 @@ pub(super) fn after_install(
         Some(v) => linkfix::venv_roots(&v.dir),
         None => Ok(vec![session.store().application.clone()]),
     };
+    let started = std::time::Instant::now();
     match roots.and_then(|roots| {
         let bitness = session.target().map(|t| t.bitness);
         linkfix::fix_files(&roots, files, false, Methods::of(&Method::ALL, bitness))
     }) {
         Ok((_, outcomes)) => {
+            emit_files(env, &outcomes);
             env.sink.emit(Event::LinkfixDone {
-                report: report(&outcomes, false, true),
+                report: report(&outcomes, false, started.elapsed()),
             });
             outcomes
                 .into_iter()
@@ -146,17 +149,33 @@ pub(super) fn after_install(
     }
 }
 
-fn report(outcomes: &[Outcome], dry_run: bool, verbose: bool) -> LinkfixReport {
+/// One event per changed file and per skipped file, in file order.
+fn emit_files(env: &OpEnv, outcomes: &[Outcome]) {
+    for o in outcomes {
+        match &o.result {
+            Ok(c) if c.total() > 0 => env.sink.emit(Event::LinkfixFileChanged {
+                path: o.path.clone(),
+                changes: c.clone(),
+            }),
+            Ok(_) => {}
+            Err(e) => env.sink.emit(Event::LinkfixFileSkipped {
+                path: o.path.clone(),
+                error: format!("{e:#}"),
+            }),
+        }
+    }
+}
+
+fn report(outcomes: &[Outcome], dry_run: bool, took: std::time::Duration) -> LinkfixReport {
     let mut r = LinkfixReport {
         dry_run,
-        verbose,
         looked_at: outcomes.len(),
+        took,
         changed: 0,
         clean: 0,
+        skipped: 0,
         totals: Changes::default(),
         not_separated: Vec::new(),
-        changed_files: Vec::new(),
-        skipped_files: Vec::new(),
     };
     for o in outcomes {
         match &o.result {
@@ -176,9 +195,8 @@ fn report(outcomes: &[Outcome], dry_run: bool, verbose: bool) -> LinkfixReport {
                 t.qualifier += c.qualifier;
                 t.vils += c.vils;
                 t.separated += c.separated;
-                r.changed_files.push((o.path.clone(), c.clone()));
             }
-            Err(e) => r.skipped_files.push((o.path.clone(), format!("{e:#}"))),
+            Err(_) => r.skipped += 1,
         }
     }
     r
@@ -192,7 +210,7 @@ fn write_report(
     dry_run: bool,
     methods: &[Method],
 ) -> Result<()> {
-    let r = report(outcomes, dry_run, true);
+    let r = report(outcomes, dry_run, std::time::Duration::ZERO);
     let mut files = Vec::new();
     for o in outcomes {
         match &o.result {
@@ -210,7 +228,7 @@ fn write_report(
         "looked_at": r.looked_at,
         "changed": r.changed,
         "clean": r.clean,
-        "skipped": r.skipped_files.len(),
+        "skipped": r.skipped,
         "not_separated": r.not_separated.len(),
         "files": files,
     });
@@ -247,17 +265,12 @@ mod tests {
             outcome("c.vi", Ok(kept_code)),
             outcome("d.vi", Err(anyhow::anyhow!("truncated heap"))),
         ];
-        let r = report(&outcomes, false, true);
-        assert_eq!((r.looked_at, r.changed, r.clean), (4, 1, 2));
+        let r = report(&outcomes, false, std::time::Duration::ZERO);
+        assert_eq!((r.looked_at, r.changed, r.clean, r.skipped), (4, 1, 2, 1));
         assert_eq!(r.totals, changed);
-        assert_eq!(r.changed_files, vec![(PathBuf::from("a.vi"), changed)]);
         assert_eq!(
             r.not_separated,
             vec![(PathBuf::from("c.vi"), "unknown tag layout".into())]
-        );
-        assert_eq!(
-            r.skipped_files,
-            vec![(PathBuf::from("d.vi"), "truncated heap".into())]
         );
     }
 }

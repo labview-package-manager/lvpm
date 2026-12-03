@@ -38,6 +38,7 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
             }
         }
         Event::SyncDeclined { removing } => {
+            r.declined = true;
             // The names come from feeds.
             let text = super::printable(declined(removing, &r.rerun));
             r.line(Stream::Out, &text);
