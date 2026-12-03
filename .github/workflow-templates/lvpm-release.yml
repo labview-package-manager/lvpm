@@ -65,7 +65,7 @@ jobs:
       - name: Install lvpm
         working-directory: ${{ runner.temp }}
         run: |
-          base="https://github.com/ThatsTheEnd/lvpm/releases/download/v${LVPM_VERSION}"
+          base="https://github.com/labview-package-manager/lvpm/releases/download/v${LVPM_VERSION}"
           # Releases after 0.27.0 name the archive by target; earlier ones by version.
           archive=lvpm-x86_64-unknown-linux-gnu.tar.gz
           if curl --fail --silent --show-error --location --remote-name "$base/$archive" --remote-name "$base/$archive.sha256"; then
@@ -118,7 +118,7 @@ jobs:
       - name: Install lvpm
         working-directory: ${{ runner.temp }}
         run: |
-          base="https://github.com/ThatsTheEnd/lvpm/releases/download/v${LVPM_VERSION}"
+          base="https://github.com/labview-package-manager/lvpm/releases/download/v${LVPM_VERSION}"
           # Releases after 0.27.0 name the archive by target; earlier ones by version.
           archive=lvpm-x86_64-unknown-linux-gnu.tar.gz
           if curl --fail --silent --show-error --location --remote-name "$base/$archive" --remote-name "$base/$archive.sha256"; then
@@ -191,7 +191,7 @@ jobs:
         if: env.HAS_INDEX_TOKEN == 'true'
         working-directory: ${{ runner.temp }}
         run: |
-          base="https://github.com/ThatsTheEnd/lvpm/releases/download/v${LVPM_VERSION}"
+          base="https://github.com/labview-package-manager/lvpm/releases/download/v${LVPM_VERSION}"
           # Releases after 0.27.0 name the archive by target; earlier ones by version.
           archive=lvpm-x86_64-unknown-linux-gnu.tar.gz
           if curl --fail --silent --show-error --location --remote-name "$base/$archive" --remote-name "$base/$archive.sha256"; then

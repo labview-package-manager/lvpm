@@ -183,6 +183,30 @@ contents and pull-requests write. The default token will not do, because a PR
 it opens runs no CI and a tag it pushes starts no release.yml. tag.yml pushes
 the tag with the same secret.
 
+### Release by tag
+
+Any core maintainer can release by pushing a tag, without waiting for the
+release PR: `git tag vX.Y.Z <commit>` then `git push <remote> vX.Y.Z`, where `<remote>` is this repository's remote. The commit's
+`Cargo.toml` must carry that version, because dist refuses a tag that matches
+no package version. A release candidate is `vX.Y.Z-rc.N` on a commit whose
+`Cargo.toml` carries `X.Y.Z-rc.N`; it needs no release PR. Either tag
+starts release.yml, and dist marks an rc a pre-release because of its suffix
+(mark-prerelease.yml only handles `vX.Y.Z` tags).
+The tag-pushing account needs tag rules that allow `v*`. For a final release,
+check the version is free first with `git ls-remote --tags <remote>`
+(`ci/version-check.sh --release` also works in a clone that holds only this
+repository's tags; it rejects rc versions). Never `git push --tags`: a clone
+may hold tags from the fork.
+
+The first release on `main` is v0.4.0. `release-please-config.json` pins it
+with `"release-as": "0.4.0"`, and the manifest and `Cargo.toml` stay at 0.3.1,
+the last tag before it, so merging `integration/fork` tags nothing (tag.yml's guard relies on tag `v0.3.1` existing in this repository) and
+release-please opens the `chore(main): release 0.4.0` PR. The workflow template `.github/workflow-templates/lvpm-release.yml` is left out of
+`extra-files` for this release, because its pin would move to 0.4.0 while it
+still downloads from the fork. After v0.4.0 is released, delete the `release-as`
+line (or it keeps proposing 0.4.0), repoint the template's download URL, and
+add the template back to `extra-files`.
+
 To release a different version than release-please picked, add a
 `Release-As: X.Y.Z` footer to a merged commit. Editing the version in the
 release PR by hand also works (`Cargo.toml` and
@@ -248,11 +272,11 @@ mdbook serve --open        # target/book
 
 ### Release failed
 
-A release is two runs on [Actions](https://github.com/ThatsTheEnd/lvpm/actions):
+A release is two runs on [Actions](https://github.com/labview-package-manager/lvpm/actions):
 **Tag release** on `main`, then **Release** on the tag.
 
 1. If **Tag release**'s guard says `tag v<version> already exists`, open the
-   [Releases](https://github.com/ThatsTheEnd/lvpm/releases) list first. A
+   [Releases](https://github.com/labview-package-manager/lvpm/releases) list first. A
    published `v<version>` means the release is done. Otherwise the version is
    taken: fix the version in the next release PR (a `Release-As: X.Y.Z`
    footer sets it).
@@ -263,8 +287,9 @@ A release is two runs on [Actions](https://github.com/ThatsTheEnd/lvpm/actions):
 3. If **Release** failed, re-run its failed jobs. dist creates the release
    only after every build passed, so a failed build publishes nothing.
 
-Releases before v0.4.0 (v0.2.1 and older) are in the repository this one
-was forked from. Releases here start at v0.4.0.
+Releases up to v0.3.1 are in this repository's earlier history. the plain tags
+v0.4.0 to v0.27.0 exist only on the ThatsTheEnd/lvpm fork (this repository has
+v0.4.0-rc.1 to rc.3). Releases here start at v0.4.0.
 
 ### Test a local release installation
 

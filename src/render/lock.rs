@@ -1082,7 +1082,7 @@ mod tests {
             ),
             (
                 StaleReason::FormatOutdated,
-                "the lock format is outdated (this lvpm writes format 2)",
+                "the lock format is outdated (this lvpm writes format 3)",
             ),
         ] {
             assert_eq!(stale_reason(&reason), text, "{reason:?}");

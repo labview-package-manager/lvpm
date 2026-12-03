@@ -108,7 +108,7 @@ Feature: lvpm publish copies the current package into a folder feed
     And lvpm publish --to "feed" has run
     And a second project depending on "demo_lib" ">=1.2", with "feed" as its only local source
     When lvpm lock runs in the second project
-    Then it succeeds and lvpm.lock holds "demo_lib" version "1.2.3" from a local source
+    Then it succeeds and lvpm.lock holds "demo_lib" version "1.2.3" with no source
 
   Scenario: the docs name lvpm publish
     Then docs/usage.md has a command-table line for lvpm publish

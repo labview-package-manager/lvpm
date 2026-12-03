@@ -353,18 +353,21 @@ mod tests {
         let done = |resave_failed: Vec<String>| {
             serde_json::json!(Event::InstallDone {
                 files: 2,
+                took: std::time::Duration::ZERO,
                 dry_run: false,
                 resave_failed,
             })
         };
+        let took = serde_json::json!({"nanos": 0, "secs": 0});
         assert_eq!(
             done(vec!["alpha".into()]),
             serde_json::json!({"event": "install_done", "data":
-                {"files": 2, "dry_run": false, "resave_failed": ["alpha"]}})
+                {"files": 2, "took": took, "dry_run": false, "resave_failed": ["alpha"]}})
         );
         assert_eq!(
             done(Vec::new()),
-            serde_json::json!({"event": "install_done", "data": {"files": 2, "dry_run": false}})
+            serde_json::json!({"event": "install_done", "data":
+                {"files": 2, "took": took, "dry_run": false}})
         );
         let failed = serde_json::json!(Event::ResaveFailed {
             package: "alpha".into(),

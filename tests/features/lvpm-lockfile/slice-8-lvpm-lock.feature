@@ -4,12 +4,12 @@ Feature: lvpm lock writes the complete resolved set
     Given fixture packages "alpha" 1.0 and 2.0, "beta" 1.0 requiring "alpha" >= 1.0, "gamma" 1.0 and 1.5, "caraya" 1.0
     And a project with labview "2024" using only the fixture folder
 
-  Scenario: lock records every package with exact version, hash and source
+  Scenario: lock records every package with exact version and hash, and no source
     Given the project depends on "beta" ">=1.0"
     When I run "lvpm lock"
     Then lvpm.lock lists exactly "alpha" 2.0 and "beta" 1.0
     And each entry's SHA-256 equals the SHA-256 of its fixture archive
-    And each entry has source "local", because the fixture folder is a local source
+    And no entry has a source
     And the output says lvpm.lock was written and should be committed
 
   Scenario: lock prints what it decided
@@ -74,10 +74,10 @@ Feature: lvpm lock writes the complete resolved set
     Then both lvpm.lock files are byte-identical
     And no lvpm.lock contains either temp root's path
 
-  Scenario: a hosted package records its feed URL as the source
+  Scenario: a hosted package records no source
     Given the project lists the loopback feed under [sources] and depends on "gamma" "*" from it
     When I run "lvpm lock"
-    Then the "gamma" entry has the loopback feed's index URL as its source
+    Then the "gamma" entry has no source
 
   Scenario: a re-lock after adding a dependency keeps the other locked versions
     Given lvpm.lock holds "alpha" 1.0 and "beta" 1.0 because "alpha" 2.0 was published after locking

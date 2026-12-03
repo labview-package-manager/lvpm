@@ -492,19 +492,9 @@ async fn name_is_installed(world: &mut CliWorld, name: String, not: String) {
     );
 }
 
-#[then(
-    regex = r#"^the lock records (\w+) with source "([^"]+)" and the OCI manifest digest of (\S+)$"#
-)]
-async fn lock_records_source_and_digest(
-    world: &mut CliWorld,
-    name: String,
-    source: String,
-    version: String,
-) {
-    assert_eq!(
-        world.lock_text("source", &name),
-        world.with_placeholders(&source)
-    );
+#[then(regex = r#"^the lock records (\w+) with no source and the OCI manifest digest of (\S+)$"#)]
+async fn lock_records_digest_and_no_source(world: &mut CliWorld, name: String, version: String) {
+    assert!(!world.locked_package(&name).contains_key("source"));
     assert_eq!(
         world.lock_text("digest", &name),
         world.seeded(&name, &version).manifest
@@ -613,15 +603,12 @@ async fn none_locked(world: &mut CliWorld, name: String) {
     );
 }
 
-#[then(regex = r#"^(\w+) comes from the hosted feed$"#)]
-async fn comes_from_hosted(world: &mut CliWorld, name: String) {
-    let feed = world.sandbox.feed().source_url(HOSTED_DIR);
-    assert_eq!(
-        world.lock_text("source", &name),
-        format!("{feed}/index.vipr"),
-        "{}",
-        world.printed()
-    );
+#[then(regex = r#"^(\w+) is locked with no digest and no source$"#)]
+async fn locked_with_no_digest_or_source(world: &mut CliWorld, name: String) {
+    let package = world.locked_package(&name);
+    for key in ["digest", "source"] {
+        assert!(!package.contains_key(key), "{key} in {package:?}");
+    }
 }
 
 #[then(regex = r#"^the lock records no OCI digest for (\w+)$"#)]

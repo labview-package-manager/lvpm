@@ -49,6 +49,10 @@ pub struct InstallOptions {
     /// Resave each venv package in the venv's LabVIEW before it lands
     /// (`--resave`). Off by default: linkfix prepares the files on its own.
     pub resave: bool,
+    /// Venv installs: open the VIs linkfix made source-only in the venv's
+    /// LabVIEW, save nothing, and warn of the broken ones (`--load-check`).
+    /// Off by default: it starts a LabVIEW and opens every such VI.
+    pub load_check: bool,
     /// The packages the manifest marks `relink = true`: without
     /// `force_relink`, LabVIEW's relink pass runs for these alone, after
     /// linkfix. For VIs only LabVIEW can re-resolve, such as .NET invoke
@@ -483,6 +487,7 @@ pub fn apply(
     // The packages whose install hooks did not run, told after the summary.
     let mut skipped: Vec<HookSkip> = Vec::new();
     let total = plan.entries.len();
+    let mut writing = std::time::Instant::now();
     let mut each = || -> Result<()> {
         // Into the cache first; install_one's own fetch then reads it back.
         if !plan.entries.is_empty() {
@@ -505,6 +510,7 @@ pub fn apply(
                 session.fetch(env, entry)?;
             }
         }
+        writing = std::time::Instant::now();
         for (i, planned) in plan.entries.iter().enumerate() {
             session.resaver.position = (i + 1, total);
             if let Some(done) = install_one(env, session, planned, opts, &mut skipped)? {
@@ -525,6 +531,12 @@ pub fn apply(
     };
     if let Err(why) = outcome {
         warn(skipped);
+        // `finish` does not run after a failure, so the count is told here.
+        if !session.venv_hooks_not_run.is_empty() {
+            env.sink.emit(Event::VenvHooksNotRun {
+                packages: std::mem::take(&mut session.venv_hooks_not_run),
+            });
+        }
         return Err(why);
     }
     if hooks_headless > 0 {
@@ -536,6 +548,7 @@ pub fn apply(
     }
     env.sink.emit(Event::InstallDone {
         files,
+        took: writing.elapsed(),
         dry_run: opts.dry_run,
         resave_failed,
     });
@@ -963,7 +976,7 @@ fn report_leftovers(env: &OpEnv, plan: &install::Plan) {
 /// Whether there was any.
 fn report_unrun_hooks(
     env: &OpEnv,
-    session: &InstallSession,
+    session: &mut InstallSession,
     pkg: &Unpacking,
     verdict: Verdict,
 ) -> bool {
@@ -984,7 +997,22 @@ fn report_unrun_hooks(
     if unrun.is_empty() {
         return false;
     }
-    env.sink.emit(Event::HooksNotRun { hooks: unrun });
+    // A venv runs no hook, so naming each package would only repeat itself:
+    // `finish` says it once.
+    let unrun = if session.venv().is_some() {
+        let (post, rest): (Vec<String>, Vec<String>) = unrun
+            .into_iter()
+            .partition(|hook| hook.starts_with("PostInstall="));
+        if !post.is_empty() {
+            session.venv_hooks_not_run.push(pkg.entry.name.clone());
+        }
+        rest
+    } else {
+        unrun
+    };
+    if !unrun.is_empty() {
+        env.sink.emit(Event::HooksNotRun { hooks: unrun });
+    }
     true
 }
 
@@ -999,10 +1027,21 @@ pub fn finish(
 ) -> Result<()> {
     session.close_hook_connection();
     let separated = linkfix::after_install(env, session, applied, opts);
-    super::load_check::after_linkfix(env, session, &separated);
-    relink_pass(env, session, applied, opts)?;
-    post_install_hooks(env, session, opts);
-    refresh_palettes(env, session, applied)?;
+    if opts.load_check {
+        super::load_check::after_linkfix(env, session, &separated);
+    }
+    // A failing relink or refresh is returned, but only after the closing
+    // notes: a LabVIEW that does not start must not take the shadowing warning
+    // and the launch hint with it.
+    let result = relink_pass(env, session, applied, opts).and_then(|()| {
+        post_install_hooks(env, session, opts);
+        refresh_palettes(env, session, applied)
+    });
+    if !session.venv_hooks_not_run.is_empty() {
+        env.sink.emit(Event::VenvHooksNotRun {
+            packages: std::mem::take(&mut session.venv_hooks_not_run),
+        });
+    }
     if let Some(v) = session.venv()
         && !applied.dry_run
     {
@@ -1014,7 +1053,7 @@ pub fn finish(
     if session.venv().is_some() && applied.files > 0 && !applied.dry_run {
         env.sink.emit(Event::LaunchHint);
     }
-    Ok(())
+    result
 }
 
 /// Relink is the second phase, and only a real LabVIEW installation has a

@@ -589,26 +589,6 @@ pub fn manifest_reference(entry: &Entry) -> Result<Reference> {
     oci_reference(entry).with_context(|| format!("{} is not an OCI manifest digest", entry.url))
 }
 
-/// Where an entry with this `url` came from: the index URL of the feed whose
-/// folder it sits in (the longest match when folders nest), or `local` for a
-/// package folder or an imported archive.
-pub(crate) fn source_of(url: &str, feeds: &[(String, String)]) -> String {
-    if is_local_url(url) {
-        return crate::lockfile::LOCAL_SOURCE.to_string();
-    }
-    // Parsed as the download parses it, so `team/x/../../y` is not credited to `team/`.
-    let parsed = |s: &str| reqwest::Url::parse(s).map_or_else(|_| s.to_string(), String::from);
-    let target = parsed(url);
-    feeds
-        .iter()
-        .map(|(index_url, base)| (index_url, parsed(base)))
-        .filter(|(_, base)| target.starts_with(base.as_str()))
-        // `rev`: of equal matches, the first feed read wins, as it did before parsing.
-        .rev()
-        .max_by_key(|(_, base)| base.len())
-        .map_or_else(|| url.to_string(), |(index_url, _)| index_url.clone())
-}
-
 /// Load public indexes, global local package folders, and hosted manifest sources.
 ///
 /// Every source's entries are kept, so a locked archive is found wherever it
@@ -1204,8 +1184,8 @@ fn feed_body(
 }
 
 /// Whether `{base}{rel}`, parsed the way the download parses it, is still in
-/// the feed's folder. `source_of` names a feed by that folder, so an entry
-/// that leaves it would be credited to a feed it does not come from.
+/// the feed's folder: an entry that leaves it would be credited to a feed it
+/// does not come from.
 fn stays_in_folder(base: &str, rel: &str) -> bool {
     let lower = rel.to_ascii_lowercase();
     // Some servers decode these (twice, for `%25`), or drop `;` path parameters, and resolve what the client kept literal.
@@ -1894,28 +1874,6 @@ Package.Display Name=A Thing
     }
 
     #[test]
-    fn an_entry_whose_url_resolves_out_of_a_nested_feed_is_credited_to_the_outer_one() {
-        let feeds = [
-            ("outer-index".to_string(), "http://h/vipm/".to_string()),
-            ("team-index".to_string(), "http://h/vipm/team/".to_string()),
-        ];
-        assert_eq!(
-            source_of("http://h/vipm/team/x/../../y.vip", &feeds),
-            "outer-index"
-        );
-        assert_eq!(source_of("http://h/vipm/team/y.vip", &feeds), "team-index");
-    }
-
-    #[test]
-    fn of_two_feeds_whose_folders_parse_alike_the_first_read_is_credited() {
-        let feeds = [
-            ("first".to_string(), "http://H/feed/".to_string()),
-            ("second".to_string(), "http://h/feed/".to_string()),
-        ];
-        assert_eq!(source_of("http://h/feed/y.vip", &feeds), "first");
-    }
-
-    #[test]
     fn a_feed_entry_carries_its_release_date_and_none_when_it_has_none() {
         let feed = format!(
             "{SAMPLE}Package.Release Date=Thu, 19 May 2016 15:46:24 -0500\n\n\
@@ -2042,40 +2000,6 @@ Package.Display Name=A Thing
         assert!(restored.requires[0].min_exclusive);
         assert_eq!(restored.requires[0].min.as_ref().unwrap().raw, "1.2");
         assert!(!restored.requires[1].min_exclusive);
-    }
-
-    #[test]
-    fn a_hosted_package_comes_from_the_feed_whose_folder_holds_it() {
-        let feeds = feeds(
-            &[
-                "http://h/feed".to_string(),
-                "http://h/feed/nested/".to_string(),
-            ],
-            false,
-        );
-        assert_eq!(feeds[0].0, "http://h/feed/index.vipr");
-        assert_eq!(
-            source_of("http://h/feed/packages/a-1.0.vip", &feeds),
-            "http://h/feed/index.vipr"
-        );
-        // The deeper folder is the source of what sits in it.
-        assert_eq!(
-            source_of("http://h/feed/nested/packages/a-1.0.vip", &feeds),
-            "http://h/feed/nested/index.vipr"
-        );
-    }
-
-    #[test]
-    fn a_package_folder_and_an_imported_archive_are_both_local() {
-        let feeds = feeds(&[], true);
-        assert_eq!(feeds.len(), SOURCES.len());
-        for url in [
-            r"C:\packages\a-1.0.vip",
-            "/packages/a-1.0.vip",
-            "cache:abcd",
-        ] {
-            assert_eq!(source_of(url, &feeds), "local", "{url}");
-        }
     }
 
     #[test]
@@ -2357,9 +2281,6 @@ Package.URL=bar-3.0.vip
         assert!(!is_local_url(&reference));
         assert!(!is_local_url("http://h/a.vip") && !is_local_url("https://h/a.vip"));
         assert!(is_local_url("C:/packages/a.vip") && is_local_url("cache:ab"));
-        // Not credited to a hosted feed, whatever folder it is compared with.
-        let feeds = [("http://h/index.vipr".to_string(), "http://h/".to_string())];
-        assert_eq!(source_of(&reference, &feeds), reference);
     }
 
     #[test]

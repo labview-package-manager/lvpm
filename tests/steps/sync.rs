@@ -10,7 +10,6 @@
 use super::lock::{name_and_version_pairs, sha256_hex};
 use super::staleness::{Snapshot, snapshot};
 use crate::CliWorld;
-use crate::support::feed::{PROJECT_FEED_DIR, index_path};
 use crate::support::fixtures::{
     ALTERED_ALPHA_2, BETA_NEEDING_A_MISSING_PACKAGE, BETA_NEEDING_ALPHA_2, CARAYA_NEEDING_ALPHA,
     FixturePackage, SYNC_PACKAGES,
@@ -519,7 +518,7 @@ async fn a_stale_lock_and_a_manifest_that_cannot_be_met(
 // ---- where the archives are ----
 
 #[given(
-    regex = r#"^lvpm\.lock records "([^"]+)" (\S+) with the loopback feed as its source, and the cache is empty$"#
+    regex = r#"^lvpm\.lock records "([^"]+)" (\S+) from the loopback feed, and the cache is empty$"#
 )]
 async fn a_lock_from_a_hosted_source(world: &mut CliWorld, name: String, version: String) {
     world.sandbox.serve_feed(SYNC_PACKAGES);
@@ -529,15 +528,7 @@ async fn a_lock_from_a_hosted_source(world: &mut CliWorld, name: String, version
         .use_loopback_project_for_labview(PROJECT_LABVIEW);
     world.depend(DependencyTable::Dependencies, "beta", ">=1.0");
     world.lock_the_project();
-    let index_url = format!(
-        "http://{}{}",
-        world.sandbox.feed().origin(),
-        index_path(PROJECT_FEED_DIR)
-    );
-    assert_eq!(
-        world.locked_package(&name)["source"].as_str(),
-        Some(index_url.as_str())
-    );
+    assert!(!world.locked_package(&name).contains_key("source"));
     assert!(world.locked_versions().contains(&(name, version)));
     world.sandbox.empty_cache();
     world.note_the_project();
@@ -550,14 +541,11 @@ async fn the_feed_is_stopped_and_a_folder_holds_the_archives(world: &mut CliWorl
 }
 
 #[given(
-    regex = r#"^lvpm\.lock records "([^"]+)" (\S+) with source "local", and the cache is empty$"#
+    regex = r#"^lvpm\.lock records "([^"]+)" (\S+) from the local folder, and the cache is empty$"#
 )]
 async fn a_lock_from_a_local_source(world: &mut CliWorld, name: String, version: String) {
     world.lock_the_project();
-    assert_eq!(
-        world.locked_package(&name)["source"].as_str(),
-        Some("local")
-    );
+    assert!(!world.locked_package(&name).contains_key("source"));
     assert!(world.locked_versions().contains(&(name, version)));
     world.sandbox.empty_cache();
     world.note_the_project();

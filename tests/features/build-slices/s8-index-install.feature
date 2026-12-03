@@ -13,7 +13,7 @@ Feature: S8: installing from the community index
     And the pilot B project with community = "github:labview-package-manager/package-index" in [sources] and pilot B as a plain dependency
     When I run "lvpm sync --prefix dest"
     Then the command succeeds
-    And lvpm.lock has pilot B from "github-index:labview-package-manager/package-index" with the index's sha256
+    And lvpm.lock has pilot B with the index's sha256
     And lvpm.lock has pilot B's signer and subject "https://github.com/someone/Serializer"
     And pilot B and data_manipulation are installed in dest
 

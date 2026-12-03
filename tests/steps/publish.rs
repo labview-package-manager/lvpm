@@ -363,10 +363,8 @@ async fn usage_names_to(world: &mut CliWorld) {
     assert!(message.contains("--to"), "{message}");
 }
 
-#[then(
-    regex = r#"^it succeeds and lvpm\.lock holds "([^"]+)" version "([^"]+)" from a local source$"#
-)]
-async fn locked_from_local(world: &mut CliWorld, name: String, version: String) {
+#[then(regex = r#"^it succeeds and lvpm\.lock holds "([^"]+)" version "([^"]+)" with no source$"#)]
+async fn locked_with_no_source(world: &mut CliWorld, name: String, version: String) {
     let out = world.publish.lock.as_ref().expect("lvpm lock ran");
     assert_eq!(out.exit_code, 0, "lvpm lock failed: {out:?}");
     let dir = world.sandbox.root().join(CONSUMER);
@@ -383,7 +381,7 @@ async fn locked_from_local(world: &mut CliWorld, name: String, version: String) 
         Some(version.as_str()),
         "{text}"
     );
-    assert_eq!(package["source"].as_str(), Some("local"), "{text}");
+    assert!(!package.get("source").is_some(), "{text}");
 }
 
 // ---- OCI registry (S7b) ----

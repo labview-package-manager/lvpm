@@ -94,6 +94,8 @@ const FEATURE_FILES: &[&str] = &[
     "tests/features/lvpm-min-release-age/slice-1-versions-younger-than-the-limit-are-held-back.feature",
     "tests/features/lvpm-min-release-age/slice-2-report-held-back-versions-and-the-docs.feature",
     "tests/features/fork-adoption/44-bare-labview-year.feature",
+    "tests/features/fork-adoption/106-lock-records-no-source.feature",
+    "tests/features/fork-adoption/106-oci-by-digest-without-a-source.feature",
     "tests/features/fork-adoption/45-old-dependency-groups.feature",
     "tests/features/fork-adoption/47-sync-into-a-folder.feature",
     "tests/features/fork-adoption/54-install-uninstall.feature",
@@ -105,6 +107,8 @@ const FEATURE_FILES: &[&str] = &[
     "tests/features/fork-adoption/68-install-groups.feature",
     "tests/features/fork-adoption/83-lvpkg-file-type.feature",
     "tests/features/fork-adoption/95-empty-selection.feature",
+    "tests/features/fork-adoption/102-load-check-opt-in.feature",
+    "tests/features/fork-adoption/99-output-regressions.feature",
 ];
 const TEST_LABVIEW_ENV_VAR: &str = "LVPM_TEST_LABVIEW";
 const ONLY_LABVIEW_ENV_VAR: &str = "LVPM_TEST_ONLY_LABVIEW";

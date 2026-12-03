@@ -26,7 +26,7 @@ Feature: Dependency groups
   Scenario: the lock marks what only groups need
     Given lvpm.toml has [dev-dependencies] "caraya" "*"; [dependency-groups.ci] "ci_tools" "*", "caraya" "*"
     When I run "lvpm lock"
-    Then lvpm.lock is format 2 and has no "dev =" line
+    Then lvpm.lock is format 3 and has no "dev =" line
     And lvpm.lock gives "caraya" and "delta" groups ["ci", "dev"], "ci_tools" groups ["ci"], and "alpha" no groups
 
   # AC3
@@ -54,13 +54,13 @@ Feature: Dependency groups
   Scenario: a format 1 lock is stale
     Given an lvpm.lock in format 1 with "caraya" marked dev = true
     When I run "lvpm lock --check"
-    Then the command fails saying "lvpm.lock is out of date: the lock format is outdated (this lvpm writes format 2); run `lvpm lock` to update it"
+    Then the command fails saying "lvpm.lock is out of date: the lock format is outdated (this lvpm writes format 3); run `lvpm lock` to update it"
 
   # AC9
-  Scenario: lvpm lock rewrites a format 1 lock as format 2
+  Scenario: lvpm lock rewrites a format 1 lock as format 3
     Given an lvpm.lock in format 1 with "caraya" marked dev = true
     When I run "lvpm lock"
-    Then lvpm.lock is format 2
+    Then lvpm.lock is format 3
 
   # AC9
   Scenario: --locked refuses a format 1 lock without changing anything

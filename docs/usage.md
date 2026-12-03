@@ -15,7 +15,7 @@
 | `lvpm lock` / `--check` / `--upgrade`                | Write `lvpm.lock`, check it, or move packages to newer versions                                                                              |
 | `lvpm uninstall <name>` / `--dev` / `--group <name>`  | In a project: remove a dependency from `lvpm.toml`, lock and sync; a package another one requires is refused ([Adding and removing dependencies](#adding-and-removing-dependencies)) |
 | `lvpm uninstall <name> --no-project` / `--all` / `--with-deps` / `--keep-deps` / `--force` | Outside a project, with `--no-project`, or with `--all`: remove exactly the files that were installed and prune empty folders, and leave `lvpm.toml` and `lvpm.lock` as they are. A named package can take the dependencies nothing else needs with it: it asks, and a script passes `--with-deps` or `--keep-deps`. A package other installed packages require needs `--force` ([Uninstalling](#uninstalling)) |
-| `lvpm list`                                          | What lvpm has installed into the selected target, and which hooks it did not run                                                             |
+| `lvpm list`                                          | What lvpm has installed into the selected target, and which hooks it did not run. A package LabVIEW's relink (`--relink`, or `relink = true`) went over says `relinked`; the default linkfix leaves that column blank. An install record that does not read is named and skipped |
 | `lvpm search <query>` / `--all [query]`              | Search the package indexes; `--all` lists every version of every package and its source                                                      |
 | `lvpm info <package>[@<version>]`                    | Show a package's description, requirements, files and versions, from its archive (downloaded, then cached)                                   |
 | `lvpm targets`                                       | Detected LabVIEW installations                                                                                                               |
@@ -49,6 +49,7 @@ Flags that apply to every command:
 | `--yes` / `-y`             | Answer yes to every question (`venv remove`, `uninstall` about dependencies, and `sync` before it removes packages). `LVPM_YES` does the same; `0`, `false`, `no`, `off` or empty leaves it off |
 | `--labview-bitness <32\|64>` | Use only 32- or 64-bit LabVIEW installations, to pick one when both of a version are installed; a venv bound to the other bitness is an error (`--global` skips the venv) |
 | `--json`                   | Write JSON Lines to stdout for a script or front end ([JSON output and exit codes](https://github.com/ThatsTheEnd/lvpm#json-output-and-exit-codes)). Not taken by `app-probe`, `vi-probe`, `vi-save` or `vi-run` (exit 2) |
+| `-v`, `--verbose`          | Also print the detail lvpm leaves out by default: each file `linkfix` changed or skipped, and a skipped LabVIEW relink. Every run's [log](#logs) has it either way. Warnings print in yellow and errors in red on a terminal; `NO_COLOR` turns the colour off |
 
 `install` flags: `--dry-run` shows every file, relink folder and hook and
 changes nothing; `--no-deps` skips dependencies and `--allow-downgrade`
@@ -309,7 +310,9 @@ change the line and nothing else.
 
 `lvpm.toml` is what you ask for, with loose constraints. `lvpm.lock`, beside
 it, is what you got: every package, direct or transitive, with its exact
-version, SHA-256 and source. lvpm writes it; do not edit it. Commit both.
+version and SHA-256. It does not say where a package came from: that is
+configuration, and it lives in `lvpm.toml`. lvpm writes the lock; do not edit
+it. Commit both.
 
 ```console
 $ lvpm lock                 # resolve lvpm.toml, write lvpm.lock
@@ -339,13 +342,26 @@ existed is not out of date because of them. `lvpm lock --check` writes nothing:
 it exits 0 if `lvpm.lock` exists and is current, and otherwise exits non-zero
 with the reason on one line. It reads no source, so it is cheap.
 
-**Lock format.** The lock says which groups alone need a package:
-`groups = ["ci", "dev"]`; a package that `[dependencies]` needs has no `groups`.
-Before groups, a dev-only package was marked
-`dev = true`. Such a lock, format 1, is out of date: `lvpm lock --check`,
-`lvpm sync --locked` (the default on a headless machine) and `lvpm sync --frozen`
-refuse it and name `lvpm lock`. `lvpm lock`, a plain `lvpm sync`, and a named
-`install` and `uninstall` write it again as format 2; commit the result.
+**Lock format.** The lock is `version = 3`. A package has no `source`: a
+package is its name, version and SHA-256, so the same project locks to the same
+file on every machine, whatever feed, mirror or folder the bytes came from. The
+lock says which groups alone need a package: `groups = ["ci", "dev"]`; a
+package that `[dependencies]` needs has no `groups`. An OCI package keeps the
+`digest` of its OCI manifest.
+
+A lock in format 2 (every package has a `source`) is read, and the `source` is
+ignored. `lvpm lock --check` reports it as out of date and names the format.
+`lvpm sync --locked` (the default on a headless machine) and `lvpm sync
+--frozen` still install from it, so a CI job on a newer lvpm keeps working with
+the lock a teammate committed under an older one. `lvpm lock`, a plain
+`lvpm sync`, and a named `install` and `uninstall` write it again as format 3;
+the archives are the same, so nothing is fetched that the cache holds. Commit
+the result. A pipeline that runs `lvpm lock --check` fails after the upgrade
+until someone runs `lvpm lock` and commits.
+
+Before groups, a dev-only package was marked `dev = true`. Such a lock,
+format 1, is refused by `lvpm lock --check`, `lvpm sync --locked` and
+`lvpm sync --frozen`, which name `lvpm lock`.
 
 **Syncing.** `lvpm sync` installs what is missing, replaces what is at another
 version, and uninstalls the lvpm-installed packages the lock does not list. It
@@ -749,7 +765,8 @@ $ lvpm launch MyProject.lvproj    # a LabVIEW that sees the venv
   LabVIEW version: `--labview-version`, else the manifest's `labview`.
   Binding to a newer IDE than the manifest's minimum is fine; an older one is
   refused. The venv directory ignores itself in git; the manifest is what you
-  commit. `lvpm venv status` shows the binding, `lvpm venv remove` deletes
+  commit. `lvpm venv status` shows the binding and the path of the venv's log,
+  `lvpm venv remove` deletes
   the venv and everything in it.
 - No activation step. Like cargo or npm, any `lvpm` command run at or below a
   directory holding a venv uses that venv. `--project <DIR>` names one from
@@ -837,7 +854,7 @@ wrote into the LabVIEW tree, and needs no LabVIEW:
 ```console
 linkfix: preparing installed files (repair links and separate compiled code; no LabVIEW needed)
 
-120 LabVIEW files looked at: 87 changed, 33 already clean, 0 skipped
+120 LabVIEW files looked at in 4.2s: 87 changed, 33 already clean, 0 skipped
 ```
 
 A file whose layout linkfix does not know is skipped and reported, not
@@ -846,7 +863,7 @@ skips the pass; `--relink` runs LabVIEW's relink pass instead.
 
 `lvpm linkfix` runs the same edits on demand, over every package in the venv
 or over a LabVIEW-shaped `--tree <DIR>`. `--dry-run` changes nothing,
-`--verbose` names every changed and skipped file, `--fix owner,paths` picks
+The global `-v` / `--verbose` names every changed and skipped file, `--fix owner,paths` picks
 methods (`owner`, `paths`, `qualifiers`, `source-only`, `clfn-wildcard`; all
 by default), `--keep-compiled-code` leaves compiled code embedded, and
 `--report <file>` writes a JSON report of each file. `clfn-wildcard` gives a
@@ -866,8 +883,10 @@ yet fixed. It was seen with `ni_lib_rt_management` (LabVIEW 13.0 files) in a
 venv of 20 packages. The same package alone in a fresh venv loads clean, so
 the trigger also depends on what else is installed.
 
-So after linkfix, a venv install opens the VIs linkfix made source-only, once,
-in a LabVIEW it starts fresh on the venv. It reads whether each VI can run,
+With `--load-check` (on `install`, `sync` and `add`), a venv install opens
+the VIs linkfix made source-only after linkfix, once, in a LabVIEW it starts
+fresh on the venv. It is off by default: on a large project it opens
+thousands of VIs on every install that adds packages. It reads whether each VI can run,
 closes it, and saves nothing. A package with broken VIs gets one warning:
 
 ```console
@@ -876,7 +895,7 @@ warning: 26 of ni_lib_rt_management's 101 source-only VIs are broken in the venv
 load check: 101 VIs, 1 package(s) with broken VIs (see the warnings)
 ```
 
-- It runs only for a venv install that linkfix changed VIs in. `--no-linkfix`,
+- It runs only for a venv install with `--load-check` that linkfix changed VIs in. `--no-linkfix`,
   `--relink`, `--dry-run`, `--global` and `--prefix` installs have no check.
 - It costs one LabVIEW start per run, headless where LabVIEW runs headless.
 - The warning does not fail the install: the exit code stays 0.
@@ -1043,8 +1062,9 @@ nothing written; fix them or pass --no-check`. With `--json` the result is
 
 **The SBOM.** The package carries `bom.cdx.json`, a CycloneDX 1.5 SBOM of
 the `[dependencies]` in `lvpm.lock` ([the spec](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/specs/lvpm-app-build-s9.md)):
-each locked package with its version, its SHA-256 and the source it came from,
-and what it requires. A package that only `[dev-dependencies]` or a
+each locked package with its version and its SHA-256, and what it requires.
+It lists no URL: the lock records none, and one taken from the sources at
+build time would differ between machines. A package that only `[dev-dependencies]` or a
 `[dependency-groups]` table needs is left out. The same lock gives the same
 bytes. `lvpm install` does not install the file. stdout says
 `built <path> (N files, with SBOM)`.
@@ -1558,8 +1578,9 @@ up in the next source. A dependency pinned with `index = "community"` is taken
 from the index or fails with `searched github:labview-package-manager/package-index`.
 
 The package file comes from its owner's GitHub Releases. lvpm checks the file
-against the SHA-256 the index lists, and the lock records the source as
-`github-index:<owner>/<repo>` with that `sha256`. `[policy]` applies as it does
+against the SHA-256 the index lists, and the lock records that `sha256` and
+no source. `lvpm sync` asks the community indexes in `[sources]` for the name
+and checks the index's pin again. `[policy]` applies as it does
 to a GitHub dependency: with `require-signature = true`, a package with no
 attestation is refused. To get a package into the index, see
 [Publish to the community index](#publish-to-the-community-index).
@@ -1681,10 +1702,13 @@ run docker login ghcr.io`, and does not fall through to another source.
 
 ### The lock and `sync --locked`
 
-For an OCI package `lvpm.lock` records the `source` (the `oci://` URL) and the
-`digest` of its OCI manifest, beside the `sha256` of the archive, which is the
-layer's digest. `lvpm sync --locked` asks the registry only by that digest,
-never by tag, and checks the layer's bytes against the lock's `sha256`. Someone
+For an OCI package `lvpm.lock` records the `digest` of its OCI manifest,
+beside the `sha256` of the archive, which is the layer's digest, and no source.
+The registry is the one the package's `index = "<source>"` pin names in
+`lvpm.toml`. `lvpm sync --locked` asks that registry only by the digest, never
+by tag, and checks the layer's bytes against the lock's `sha256`. A locked
+package with a digest and no pin in the manifest is an error naming the
+package. Someone
 who moves the tag to other bytes changes nothing for a project that is locked,
 and a package already in the cache needs no network at all. When the registry
 fails the fetch, the message says what to do:
@@ -1795,8 +1819,9 @@ lvpm search caraya
 
 Every command appends a record of its run to a file in the `log.dir`
 folder: a header with the version, the arguments and the folder it ran in,
-every event as one JSON line (more than the console shows: each file linkfix
-touched, each download), and `---- done` or `---- failed: <error>`. A command
+every event as one JSON line after its level (`debug`, `info`, `warning` or
+`error`), more than the console shows without `-v`: each file linkfix
+touched, each download, and `---- done` or `---- failed: <error>`. A command
 on a venv writes that venv's own log, named after its project path
 (`C:\Git\lvpm` → `c--git-lvpm-3fa2c1d0.log`); any other command writes
 `lvpm.log`, and `lvpm tui` writes `tui.log`. Lines are written as they

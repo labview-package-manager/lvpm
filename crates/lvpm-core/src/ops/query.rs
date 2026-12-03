@@ -12,7 +12,6 @@ use crate::index::{self, Entry, Import};
 use crate::install::{self, Manifest};
 use crate::paths;
 use crate::project::{PackageArg, same_name};
-use crate::solve;
 use crate::spec::Spec;
 use crate::target::LvTarget;
 use anyhow::{Context, Result, bail};
@@ -26,9 +25,11 @@ pub fn targets(env: &OpEnv) -> Result<Vec<LvTarget>> {
 }
 
 /// The LabVIEW year `entry` needs when `target` is older than that, so that
-/// install and lock would refuse it there; `None` when it fits.
+/// install would refuse it there; `None` when it fits. The installed release
+/// counts, not only its year: 26.0 does not run what needs 26.3.
 pub fn needs_newer_labview(entry: &Entry, target: &LvTarget) -> Option<u32> {
-    solve::gated(entry, target.version).map(|gated| gated.needs_year)
+    let needs = entry.lv_min?;
+    (!entry.fits_labview(target.version)).then(|| 2000 + needs.trunc() as u32)
 }
 
 /// The version of one package that install would resolve with no floor:
@@ -223,7 +224,13 @@ pub struct PackageInfo {
 pub fn list(env: &OpEnv) -> Result<(Vec<Manifest>, bool)> {
     let destination = env.read_destination()?;
     let in_venv = matches!(destination, Destination::Venv(_));
-    Ok((install::list_installed(&destination.store())?, in_venv))
+    let installed = install::list_installed_noting(&destination.store(), &mut |path, error| {
+        env.sink.emit(Event::InstallRecordIgnored {
+            path: path.to_path_buf(),
+            error,
+        })
+    })?;
+    Ok((installed, in_venv))
 }
 
 /// The effective value of a setting, one string per value.

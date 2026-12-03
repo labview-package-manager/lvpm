@@ -169,8 +169,9 @@ as a direct dependency with `version = "*"` and its own `index`.
   `[sources] team: credentials do not belong in lvpm.toml; remove the user:password@ part and run docker login ghcr.io`.
   Credentials come from the Docker credential store only: run `docker login`
   (see [OCI registries](usage.md#oci-registries)).
-- The lock records the package's `source` (the `oci://` URL) and the `digest`
-  of its OCI manifest. Changing an `oci://` source makes the lock out of date.
+- The lock records the `digest` of the package's OCI manifest and no source:
+  the registry is the one the pin names. Changing an `oci://` source makes the
+  lock out of date.
 
 ### A minimum release age
 

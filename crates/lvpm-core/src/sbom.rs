@@ -14,7 +14,6 @@ use std::collections::HashMap;
 const BOM_FORMAT: &str = "CycloneDX";
 const SPEC_VERSION: &str = "1.5";
 const HASH_ALG: &str = "SHA-256";
-const DISTRIBUTION: &str = "distribution";
 
 /// What the SBOM is about: the project that ships the locked packages.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,19 +65,12 @@ struct Component {
     #[serde(rename = "bom-ref")]
     bom_ref: String,
     hashes: Vec<Hash>,
-    external_references: Vec<ExternalReference>,
 }
 
 #[derive(Serialize)]
 struct Hash {
     alg: &'static str,
     content: String,
-}
-
-#[derive(Serialize)]
-struct ExternalReference {
-    r#type: &'static str,
-    url: String,
 }
 
 #[derive(Serialize)]
@@ -111,10 +103,6 @@ fn component(package: &LockedPackage) -> Component {
         hashes: vec![Hash {
             alg: HASH_ALG,
             content: package.sha256.clone(),
-        }],
-        external_references: vec![ExternalReference {
-            r#type: DISTRIBUTION,
-            url: package.source.clone(),
         }],
     }
 }
@@ -210,7 +198,6 @@ mod tests {
             sha256: format!("{name}-sha"),
             md5: None,
             digest: None,
-            source: format!("https://feed.example/{name}"),
             requires: requires.iter().map(|name| name.to_string()).collect(),
             groups: groups.iter().map(|group| group.to_string()).collect(),
             signer: None,
@@ -258,12 +245,6 @@ mod tests {
           "alg": "SHA-256",
           "content": "alpha-sha"
         }
-      ],
-      "externalReferences": [
-        {
-          "type": "distribution",
-          "url": "https://feed.example/alpha"
-        }
       ]
     },
     {
@@ -275,12 +256,6 @@ mod tests {
         {
           "alg": "SHA-256",
           "content": "beta-sha"
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "distribution",
-          "url": "https://feed.example/beta"
         }
       ]
     }
@@ -316,18 +291,6 @@ mod tests {
             "}
 "
         ));
-    }
-
-    #[test]
-    fn a_local_package_gives_its_source_verbatim() {
-        let mut package = locked("alpha", "1.0", &[], &[]);
-        package.source = crate::lockfile::LOCAL_SOURCE.to_string();
-        let bom = parsed(&cyclonedx(
-            Some(&lock(vec![package])),
-            subject(Kind::Library),
-        ));
-        let expected = serde_json::json!([{ "type": "distribution", "url": "local" }]);
-        assert_eq!(bom["components"][0]["externalReferences"], expected);
     }
 
     #[test]

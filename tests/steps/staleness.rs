@@ -237,7 +237,7 @@ async fn the_lock_is_not_toml(world: &mut CliWorld) {
 
 #[given("lvpm.lock declares lock-format version 0")]
 async fn the_lock_is_in_an_older_format(world: &mut CliWorld) {
-    world.edit_lock(|text| replaced(text, "version = 2\n", "version = 0\n"));
+    world.edit_lock(|text| replaced(text, "version = 3\n", "version = 0\n"));
 }
 
 /// The index and the archives were cached when the project was locked, so the

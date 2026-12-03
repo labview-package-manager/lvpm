@@ -1,7 +1,9 @@
 //! The load check after linkfix. Linkfix marks a VI source-only by setting the
 //! flag and dropping its compiled code; on some files saved in an older
 //! LabVIEW the venv's LabVIEW then loads them broken (issue #77). So a venv
-//! install opens the VIs linkfix made source-only once in the venv's LabVIEW,
+//! install that asks for it (`--load-check`; off by default, as on a large
+//! project it opens thousands of VIs per install) opens the VIs linkfix made
+//! source-only once in the venv's LabVIEW,
 //! saves nothing, and warns per package of the broken ones.
 
 use super::env::OpEnv;
@@ -135,6 +137,14 @@ mod tests {
         repo
     }
 
+    /// An install that asks for the load check (`--load-check`).
+    fn checking() -> InstallOptions {
+        InstallOptions {
+            load_check: true,
+            ..InstallOptions::default()
+        }
+    }
+
     fn testing_clean_vi() -> Vec<u8> {
         std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lv-src/relink-package.vi"))
             .unwrap()
@@ -168,12 +178,7 @@ mod tests {
         let fake = Fake::saving().install();
         let sink = Recorded::default();
 
-        install(
-            &env_on(&sink, &repo),
-            Some("beta"),
-            &InstallOptions::default(),
-        )
-        .unwrap();
+        install(&env_on(&sink, &repo), Some("beta"), &checking()).unwrap();
 
         let events = sink.events();
         assert!(
@@ -198,12 +203,7 @@ mod tests {
         Fake::broken(&["b.vi"]).install();
         let sink = Recorded::default();
 
-        install(
-            &env_on(&sink, &repo),
-            Some("beta"),
-            &InstallOptions::default(),
-        )
-        .unwrap();
+        install(&env_on(&sink, &repo), Some("beta"), &checking()).unwrap();
 
         let events = sink.events();
         assert_eq!(
@@ -222,12 +222,7 @@ mod tests {
         Fake::cannot_start().install();
         let sink = Recorded::default();
 
-        install(
-            &env_on(&sink, &repo),
-            Some("beta"),
-            &InstallOptions::default(),
-        )
-        .unwrap();
+        install(&env_on(&sink, &repo), Some("beta"), &checking()).unwrap();
 
         let events = sink.events();
         assert!(events.contains(&Event::LoadCheckIncomplete {
@@ -246,12 +241,7 @@ mod tests {
         let fake = Fake::check_fails().install();
         let sink = Recorded::default();
 
-        install(
-            &env_on(&sink, &repo),
-            Some("beta"),
-            &InstallOptions::default(),
-        )
-        .unwrap();
+        install(&env_on(&sink, &repo), Some("beta"), &checking()).unwrap();
 
         let events = sink.events();
         assert!(
@@ -267,15 +257,16 @@ mod tests {
     }
 
     #[test]
-    fn no_check_without_linkfix_on_a_dry_run_or_with_relink() {
+    fn no_check_unless_asked_for_and_none_without_linkfix_or_on_a_dry_run() {
         let cases = [
+            InstallOptions::default(),
             InstallOptions {
                 no_linkfix: true,
-                ..InstallOptions::default()
+                ..checking()
             },
             InstallOptions {
                 dry_run: true,
-                ..InstallOptions::default()
+                ..checking()
             },
         ];
         for (i, opts) in cases.into_iter().enumerate() {
@@ -304,7 +295,7 @@ mod tests {
         let mut env = env_on(&sink, &repo);
         env.flags.prefix = Some(repo.join("dest"));
 
-        install(&env, Some("beta"), &InstallOptions::default()).unwrap();
+        install(&env, Some("beta"), &checking()).unwrap();
 
         assert!(
             !sink
