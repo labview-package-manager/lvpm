@@ -252,7 +252,11 @@ impl InstallSession {
             sink.emit(Event::DownloadRetrying {
                 name: entry.name.clone(),
                 version: entry.version.to_string(),
-                error: format!("{why:#}"),
+                // A signed grant in a redirect's query must not reach the log.
+                error: match why.downcast_ref::<reqwest::Error>() {
+                    Some(sent) => github::without_query(format!("{why:#}"), sent),
+                    None => format!("{why:#}"),
+                },
                 wait,
             })
         })

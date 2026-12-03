@@ -18,7 +18,7 @@ pub mod gh;
 mod membership;
 pub mod release_file;
 
-pub use api::{Listing, ReleaseFile, download_error, releases, releases_cached};
+pub use api::{Listing, ReleaseFile, download_error, releases, releases_cached, without_query};
 pub use auth::{GitHubAuth, TokenSource, gh_auth_token};
 pub use contents::{MAX_ENTRY_BYTES, contents_cached, repo_visible};
 pub use membership::public_member;
