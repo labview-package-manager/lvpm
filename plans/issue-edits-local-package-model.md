@@ -24,7 +24,7 @@ been posted. Order of work: #106, #100, #101, #98.
 | Proposal, Reading a v2 lock | "`lock --check` reports it as outdated" | Add: "`sync --locked` and `--frozen` still accept a v2 lock that is otherwise current. Today `format_is_outdated` (`version < FORMAT_VERSION`) is the first rule of `staleness()` and the only rule of `--frozen`, so it is split: `format_is_unreadable` (`version < 2`) for sync, `format_is_outdated` (`version < 3`) for `lock --check` and `lock`." |
 | Today, table | "`Source::answers_for`" is listed for OCI | Right symbol (`ops/sync.rs`). Also list `moved_tag`: the table has three uses, there are four. `answers_for` also keeps feeds from answering for OCI and community-index rows; ADR 10 point 5 says what replaces it. |
 | Today, "For an ordinary feed package, `sync` doesn't use it" | | Not quite: `answers_for` reads `source` to pick which sources are asked. |
-| Today, the list of values | `https://github.com/<repo>`, `oci://`, `local`, `cache` | Add `github-index:<owner>/<repo>` (ADR 8, point 6). It is the fifth value. |
+| Today, the list of values | a feed's index URL, `https://github.com/<repo>`, `oci://`, `local` | Add `github-index:<owner>/<repo>` (ADR 8, point 6). It is the fifth value. `cache` is not a lock value (see #100, error 1). |
 | Today, `source` matters in three places | "a community-index package is fetched only from the index the lock names" | Confirm against the code: `from_same_repo` compares `github-index:` rows, and `moved_tag` is a fourth use. List both. |
 | Open question 1 | "Does `sync` name the sources it asked?" | Answered: yes (ADR 10, point 9). |
 | Open question 2 | marker of the kind of source | Answered: no (ADR 10, point 1). |
@@ -71,7 +71,7 @@ Replace the table with:
 | Folder inside the project (`lvpm import` extracts a `.vipc`'s archives into one) | `[sources]` as `{ path = "…" }` (#101) | first-source-wins, ahead of `sources.local` (ADR 11) |
 | Per-user folder | `sources.local` | first-source-wins, ahead of `[sources]` (unchanged) |
 | Imported file (`lvpm cache add`) | nowhere: one machine's cache | **no rank; adds a version, hides nothing** |
-| Download | none | by the source it came from (its declared rank) |
+| Download | the index it came from | by the source it came from (its declared rank) |
 
 Replace "This slice" with:
 

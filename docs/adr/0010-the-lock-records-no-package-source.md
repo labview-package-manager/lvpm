@@ -17,7 +17,7 @@ Every `[[package]]` in `lvpm.lock` has a required `source`
 `oci://` URL, `github-index:<owner>/<repo>`, or `local`. A package is
 identified by its name, version and SHA-256. Where the bytes came from is
 configuration, and configuration lives in `lvpm.toml`. A recorded source goes
-stale when a feed moves or a mirror is used, and `local` and `cache` name
+stale when a feed moves or a mirror is used, and `local` names
 nothing another machine can use. A lock should be the same on every machine.
 
 Today `source` is used in four places:

@@ -88,9 +88,10 @@ import is not declared anywhere. It is one machine's copy of a file.
    - It takes part in first-source-wins and can be pinned
      (`index = "vendored"`). Private names are what ADR 4 protects, and a
      committed folder holds them.
-   - **Read live, never copied into the cache.** `sync` reads each archive
-     and checks its SHA-256 against the lock, as `sources.local` is read
-     today. A missing folder fails naming it.
+   - **Read live, never imported into the cache** (no entry is made; sync
+     may keep a blob of an archive it read, point 14). `sync` reads each
+     archive and checks its SHA-256 against the lock, as `sources.local` is
+     read today. A missing folder fails naming it.
    - `[inputs] sources` records it as `path:<relative path>`, so a changed
      path makes the lock stale. A changed file does not; the SHA-256 at sync
      decides.
