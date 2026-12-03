@@ -1001,6 +1001,48 @@ mod installation {
     }
 
     #[test]
+    fn a_venv_still_names_unrun_hooks_that_are_not_post_install() {
+        let bed = Bed::new("venv-other");
+        bed.package("both", "1.0", "", &["PostInstall", "PreUninstall"]);
+        bed.package("pre", "1.0", "", &["PreInstall"]);
+        bed.manifest(&format!(
+            "both = {RUN}
+pre = {RUN}
+"
+        ));
+        let _venv = venv_in(&bed.root);
+        let sink = Recorded::default();
+        let env = bed.env(&sink, &["both", "pre"]);
+        let opts = SyncOptions {
+            install: options(true),
+            ..SyncOptions::default()
+        };
+        sync(&env, &opts).unwrap();
+        let events = sink.events();
+        // Only the package with a PostInstall is counted ...
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::VenvHooksNotRun { packages } if packages == &["both"])),
+            "{events:?}"
+        );
+        // ... and the other hooks are still named, per package.
+        let named: Vec<&Vec<String>> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::HooksNotRun { hooks } => Some(hooks),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(named.len(), 2, "{events:?}");
+        assert!(
+            named
+                .iter()
+                .all(|hooks| !hooks.iter().any(|h| h.starts_with("PostInstall=")))
+        );
+    }
+
+    #[test]
     fn a_scratch_install_keeps_its_scratch_note_and_records_no_skipped_hook() {
         let bed = Bed::new("scratch");
         bed.package("hooked", "1.0", "", POST);

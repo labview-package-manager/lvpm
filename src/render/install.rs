@@ -775,7 +775,7 @@ mod tests {
                 failed: false,
             },
         ]);
-        assert!(!out.contains("took"), "{out}");
+        assert!(!out.contains("took") && !out.contains("stopped"), "{out}");
     }
 
     #[test]

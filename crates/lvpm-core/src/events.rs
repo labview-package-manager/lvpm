@@ -228,7 +228,8 @@ pub enum Event {
     /// `resave_failed` names the venv packages that landed without a resave.
     InstallDone {
         files: usize,
-        /// How long the files took to write; nothing, on a dry run.
+        /// How long the install took after the downloads: writing the files, and any
+        /// resave. A dry run walks the same steps and reports its own time.
         took: Duration,
         dry_run: bool,
         #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -781,6 +782,9 @@ impl Event {
             Event::InstallDone { resave_failed, .. } if !resave_failed.is_empty() => Warning,
             Event::InitGitignore {
                 failed: Some(_), ..
+            } => Warning,
+            Event::InitGit {
+                outcome: GitOutcome::GitMissing | GitOutcome::Failed { .. },
             } => Warning,
             Event::FeedCheckStart { .. }
             | Event::FeedChecked { .. }

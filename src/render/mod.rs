@@ -316,10 +316,11 @@ impl Renderer {
 
 /// A duration for the user: `48.2s`, or `3m 12s` past a minute.
 pub fn took(d: std::time::Duration) -> String {
-    let s = d.as_secs_f64();
-    match s < 60.0 {
-        true => format!("{s:.1}s"),
-        false => format!("{}m {:02}s", d.as_secs() / 60, d.as_secs() % 60),
+    // Round to tenths first, so 59.96 s reads `1m 00s`, not `60.0s`.
+    let tenths = (d.as_secs_f64() * 10.0).round() as u64;
+    match tenths < 600 {
+        true => format!("{}.{}s", tenths / 10, tenths % 10),
+        false => format!("{}m {:02}s", tenths / 600, tenths / 10 % 60),
     }
 }
 
@@ -431,6 +432,17 @@ mod tests {
             rerun(&["lvpm", "sync", "--prefix=my dest", "-x'y"]),
             "lvpm sync '--prefix=my dest' '-x''y' --yes"
         );
+    }
+
+    #[test]
+    fn took_rounds_to_tenths_before_it_picks_the_unit() {
+        use std::time::Duration;
+        let ms = Duration::from_millis;
+        assert_eq!(took(ms(0)), "0.0s");
+        assert_eq!(took(ms(1_250)), "1.3s");
+        assert_eq!(took(ms(59_940)), "59.9s");
+        assert_eq!(took(ms(59_960)), "1m 00s");
+        assert_eq!(took(ms(192_000)), "3m 12s");
     }
 
     #[test]
