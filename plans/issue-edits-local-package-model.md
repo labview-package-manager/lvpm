@@ -133,7 +133,7 @@ Errors in the current text:
    cause. Keep "Private names: unprotected" as B's reason.
 4. "Builds on #100, whose ADR 0010": the model is ADR 0011.
 5. The "[sources]" entry that today "takes only http(s):// index folders and
-   oci:// registries": add `github:` (ADR 8); it takes three kinds, not two.
+   oci:// registries": add `github:` (ADR 8) and `{ path = … }` (this change); it takes four kinds, not two.
 6. "Read live, never cached … `fetch.rs`": confirm the file. `Downloads::keep`
    (`ops/session.rs`, called from `ops/sync.rs`) stores the bytes a sync read
    from any source, a live-read folder included, as a blob with no entry. The

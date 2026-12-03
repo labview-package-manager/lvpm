@@ -10,7 +10,8 @@ sit in the order, and decision 1's "versions of one name are never merged":
 an import's versions merge with the winning source's, point 2) and [ADR 9](0009-the-public-defaults-are-one-source.md) (its
 consequence that the cache hides the defaults). It rests on
 [ADR 10](0010-the-lock-records-no-package-source.md): the lock records no
-source, so nothing below is written into it.
+source, so no package row below carries one; the only lock write is the
+`path:` entry in `[inputs] sources` (point 9).
 
 ## Context
 
