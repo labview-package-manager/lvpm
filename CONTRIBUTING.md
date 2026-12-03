@@ -183,6 +183,23 @@ contents and pull-requests write. The default token will not do, because a PR
 it opens runs no CI and a tag it pushes starts no release.yml. tag.yml pushes
 the tag with the same secret.
 
+### Release by tag
+
+Any core maintainer can release by pushing a tag, without waiting for the
+release PR: `git tag vX.Y.Z <commit>` then `git push org vX.Y.Z`. The commit's
+`Cargo.toml` must carry that version, because dist refuses a tag that matches
+no package version. A release candidate is `vX.Y.Z-rc.N` on a commit whose
+`Cargo.toml` carries `X.Y.Z-rc.N`; it needs no release PR, and
+mark-prerelease.yml marks it a pre-release. Either tag starts release.yml.
+The tag-pushing account needs tag rules that allow `v*`. Check the version is
+free first with `ci/version-check.sh --release`.
+
+The first release on `main` is v0.4.0. `release-please-config.json` pins it
+with `"release-as": "0.4.0"`, and the manifest and `Cargo.toml` stay at 0.3.1,
+the last tag before it, so merging `integration/fork` tags nothing and
+release-please opens the `chore(main): release 0.4.0` PR. After v0.4.0 is
+released, delete the `release-as` line, or it keeps proposing 0.4.0.
+
 To release a different version than release-please picked, add a
 `Release-As: X.Y.Z` footer to a merged commit. Editing the version in the
 release PR by hand also works (`Cargo.toml` and
@@ -263,7 +280,7 @@ A release is two runs on [Actions](https://github.com/ThatsTheEnd/lvpm/actions):
 3. If **Release** failed, re-run its failed jobs. dist creates the release
    only after every build passed, so a failed build publishes nothing.
 
-Releases before v0.4.0 (v0.2.1 and older) are in the repository this one
+Releases before v0.4.0 (v0.3.1 and older) are in the repository this one
 was forked from. Releases here start at v0.4.0.
 
 ### Test a local release installation
