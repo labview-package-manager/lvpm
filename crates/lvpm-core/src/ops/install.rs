@@ -224,8 +224,8 @@ pub fn install(env: &OpEnv, package: Option<&str>, opts: &InstallOptions) -> Res
     });
     let plan = resolve_greedy(env, &store, &idx, &wanted, opts.no_deps)?;
 
-    // A named install has no project to allow hooks, even inside one: only the
-    // user's config does.
+    // This install reads no project (an in-project named install goes through
+    // `add`, which does): only the user's config allows hooks.
     let opts = &InstallOptions {
         hook_allow: HookAllow::for_command(&env.config, None),
         ..opts.clone()
@@ -893,7 +893,7 @@ fn unpack(
     };
     // A venv runs PostInstall only: PreInstall needs the files not yet landed.
     if run
-        && (session.venv().is_none() || venv_runs(HookKind::PreInstall.name()))
+        && session.venv().is_none()
         && let (Some(vi), Some(t)) = (&pre, &pkg.roots.target)
     {
         let planned: Vec<String> = pkg

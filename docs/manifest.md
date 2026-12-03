@@ -369,9 +369,10 @@ pilot_a = { version = "*", hooks = "run" }
   `"Run"` is refused too.
 - `hooks` is not part of the lock: changing it leaves `lvpm.lock` current.
   `lvpm install pilot_a@<newer>` keeps it.
-- It applies to `lvpm sync` and `lvpm add` into a LabVIEW installation or a venv (where only
-  PostInstall runs). A named `lvpm install` reads no project's `hooks`: it
-  follows the user config `hooks.run` or `--hooks`. A headless
+- It applies to `lvpm sync`, `lvpm add` and a named `lvpm install` in a project,
+  into a LabVIEW installation or a venv (where only PostInstall runs). With
+  `--no-project`, or outside a project, the user config `hooks.run` applies
+  instead. A headless
   LabVIEW runs them only with `--hooks`.
 
 What a hook is, and all the rules, are in

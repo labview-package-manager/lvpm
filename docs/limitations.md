@@ -18,9 +18,8 @@
 - A failure part-way through unpacking leaves files behind with no record,
   and one failed download aborts the rest of the plan.
 - In a venv, only a PostInstall hook runs, and only for a package its
-  allowlist names: the root `lvpm.toml` for `lvpm sync` and `lvpm add`, the user
-  config `hooks.run` for a named `lvpm install` or outside a project, or
-  `--hooks`. PreInstall and the uninstall hooks
+  allowlist names: the root `lvpm.toml` in a project, the user config
+  `hooks.run` with `--no-project` or outside one, or `--hooks`. PreInstall and the uninstall hooks
   never run there: they act on the LabVIEW installation, not on an overlay.
   File groups aimed at machine locations (`<OS ...>`, `<temp>`) are skipped.
   Both are recorded and shown by `lvpm list`.

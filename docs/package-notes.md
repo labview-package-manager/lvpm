@@ -11,8 +11,8 @@ each hook VI's link table and diagram strings (`tools/linkfix/linkobjs.py`,
 that matter in a LabVIEW installation.
 
 A venv install runs PostInstall only, and only for a package its
-allowlist names (the root `lvpm.toml` for `sync` and `add`; the user config for a
-named `install`), or with `--hooks` ([Hooks](labview-integration.md#hooks));
+allowlist names (the root `lvpm.toml` in a project; the user config with `--no-project` or
+outside one), or with `--hooks` ([Hooks](labview-integration.md#hooks));
 `lvpm run-hooks` runs a kept one by hand. "Hook not needed" below means the package works without it.
 
 | Package | Checked | Status |

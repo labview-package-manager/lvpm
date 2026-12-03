@@ -1089,7 +1089,7 @@ pre = {RUN}
     }
 
     #[test]
-    fn a_named_install_into_a_venv_follows_the_user_config_allowlist() {
+    fn a_no_project_install_into_a_venv_follows_the_user_config_allowlist() {
         for (listed, started_hooks) in [("hooked", vec![post("hooked")]), ("other", vec![])] {
             let bed = Bed::new("venv-config");
             bed.package("hooked", "1.0", "", POST);
