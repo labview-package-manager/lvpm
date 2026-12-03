@@ -186,7 +186,7 @@ the tag with the same secret.
 ### Release by tag
 
 Any core maintainer can release by pushing a tag, without waiting for the
-release PR: `git tag vX.Y.Z <commit>` then `git push <remote> vX.Y.Z` (the remote for this repository). The commit's
+release PR: `git tag vX.Y.Z <commit>` then `git push <remote> vX.Y.Z`, where `<remote>` is this repository's remote. The commit's
 `Cargo.toml` must carry that version, because dist refuses a tag that matches
 no package version. A release candidate is `vX.Y.Z-rc.N` on a commit whose
 `Cargo.toml` carries `X.Y.Z-rc.N`; it needs no release PR. Either tag
@@ -201,8 +201,11 @@ may hold tags from the fork.
 The first release on `main` is v0.4.0. `release-please-config.json` pins it
 with `"release-as": "0.4.0"`, and the manifest and `Cargo.toml` stay at 0.3.1,
 the last tag before it, so merging `integration/fork` tags nothing (tag.yml's guard relies on tag `v0.3.1` existing in this repository) and
-release-please opens the `chore(main): release 0.4.0` PR. After v0.4.0 is
-released, delete the `release-as` line, or it keeps proposing 0.4.0.
+release-please opens the `chore(main): release 0.4.0` PR. The workflow template `.github/workflow-templates/lvpm-release.yml` is left out of
+`extra-files` for this release, because its pin would move to 0.4.0 while it
+still downloads from the fork. After v0.4.0 is released, delete the `release-as`
+line (or it keeps proposing 0.4.0), repoint the template's download URL, and
+add the template back to `extra-files`.
 
 To release a different version than release-please picked, add a
 `Release-As: X.Y.Z` footer to a merged commit. Editing the version in the
@@ -284,8 +287,9 @@ A release is two runs on [Actions](https://github.com/ThatsTheEnd/lvpm/actions):
 3. If **Release** failed, re-run its failed jobs. dist creates the release
    only after every build passed, so a failed build publishes nothing.
 
-Releases up to v0.3.1 are in this repository's earlier history. v0.4.0 to
-v0.27.0 exist only on the ThatsTheEnd/lvpm fork. Releases here start at v0.4.0.
+Releases up to v0.3.1 are in this repository's earlier history. the plain tags
+v0.4.0 to v0.27.0 exist only on the ThatsTheEnd/lvpm fork (this repository has
+v0.4.0-rc.1 to rc.3). Releases here start at v0.4.0.
 
 ### Test a local release installation
 
