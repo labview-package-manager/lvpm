@@ -661,7 +661,13 @@ fn install_one(
     let headless_hooks = match verdict {
         // A LabVIEW installation warns per package, once the install is done.
         Verdict::Skip(reason) if session.target().is_some() => {
-            skipped.extend(hook_skip_for(&pkg, reason, opts));
+            let venv = session.venv().is_some();
+            let skip = hook_skip_for(&pkg, venv, reason, opts);
+            // A venv counts what it held back, once, at the end.
+            if venv && skip.is_some() {
+                session.venv_hooks_not_run.push(pkg.entry.name.clone());
+            }
+            skipped.extend(skip);
             false
         }
         _ => {
@@ -689,7 +695,6 @@ fn hook_verdict(
         None if !env.headless || opts.run_hooks => Verdict::Run,
         _ => opts.hook_allow.verdict(
             HookContext {
-                venv: session.venv().is_some(),
                 headless: env.headless,
                 forced: opts.run_hooks,
             },
@@ -700,10 +705,21 @@ fn hook_verdict(
 
 /// The install hooks `pkg` declares, which a skipped package is warned about.
 /// None when it declares none: an uninstall hook is told at its uninstall.
-fn hook_skip_for(pkg: &Unpacking, reason: SkipReason, opts: &InstallOptions) -> Option<HookSkip> {
+fn hook_skip_for(
+    pkg: &Unpacking,
+    venv: bool,
+    reason: SkipReason,
+    opts: &InstallOptions,
+) -> Option<HookSkip> {
     let declared = |hook: HookKind| pkg.spec.script_vis.iter().any(|(h, _)| h == hook.name());
-    let hooks: Vec<HookKind> = [HookKind::PreInstall, HookKind::PostInstall]
-        .into_iter()
+    // A venv runs PostInstall only, so only that one is held back.
+    let install_hooks: &[HookKind] = match venv {
+        true => &[HookKind::PostInstall],
+        false => &[HookKind::PreInstall, HookKind::PostInstall],
+    };
+    let hooks: Vec<HookKind> = install_hooks
+        .iter()
+        .copied()
         .filter(|h| declared(*h))
         .collect();
     (!hooks.is_empty()).then(|| HookSkip {
@@ -873,7 +889,11 @@ fn unpack(
         true => install::extract_hook(&pkg.roots, name, &mut pkg.zip, "PreInstall.vi")?,
         false => None,
     };
-    if run && let (Some(vi), Some(t)) = (&pre, &pkg.roots.target) {
+    // A venv runs PostInstall only: PreInstall needs the files not yet landed.
+    if run
+        && session.venv().is_none()
+        && let (Some(vi), Some(t)) = (&pre, &pkg.roots.target)
+    {
         let planned: Vec<String> = pkg
             .plan
             .writes
@@ -986,6 +1006,8 @@ fn report_unrun_hooks(
         .iter()
         .filter(|(h, _)| {
             verdict != Verdict::Run
+                // A venv never runs PreInstall or an uninstall hook.
+                || (session.venv().is_some() && h != "PostInstall")
                 || (h == "PostInstall"
                     && !session
                         .post_install_hooks
@@ -997,19 +1019,6 @@ fn report_unrun_hooks(
     if unrun.is_empty() {
         return false;
     }
-    // A venv runs no hook, so naming each package would only repeat itself:
-    // `finish` says it once.
-    let unrun = if session.venv().is_some() {
-        let (post, rest): (Vec<String>, Vec<String>) = unrun
-            .into_iter()
-            .partition(|hook| hook.starts_with("PostInstall="));
-        if !post.is_empty() {
-            session.venv_hooks_not_run.push(pkg.entry.name.clone());
-        }
-        rest
-    } else {
-        unrun
-    };
     if !unrun.is_empty() {
         env.sink.emit(Event::HooksNotRun { hooks: unrun });
     }

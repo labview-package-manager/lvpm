@@ -62,8 +62,6 @@ pub struct HookSkip {
 /// What the install is, as far as hooks are concerned.
 #[derive(Debug, Clone, Copy)]
 pub struct HookContext {
-    /// The destination is a venv, which is no LabVIEW installation.
-    pub venv: bool,
     /// LabVIEW runs headless here.
     pub headless: bool,
     /// The command says `--hooks`: every package is allowed, headless or not.
@@ -79,8 +77,6 @@ pub enum Verdict {
     /// Its hooks do not run, for this reason; the install records and reports
     /// each one it declares.
     Skip(SkipReason),
-    /// A venv runs no hook, and nothing can allow one there.
-    Venv,
 }
 
 impl HookAllow {
@@ -123,12 +119,12 @@ impl HookAllow {
         }
     }
 
-    /// Whether the install hooks of `name` run, in the order that decides it: a
-    /// venv runs none, `--hooks` runs all, headless runs none that is not
-    /// forced, and otherwise the allowlist says.
+    /// Whether the install hooks of `name` run, in the order that decides it:
+    /// `--hooks` runs all, headless runs none that is not forced, and
+    /// otherwise the allowlist says. The same for a venv and an installation;
+    /// what a venv runs of them is the installer's matter.
     pub fn verdict(&self, cx: HookContext, name: &str) -> Verdict {
         match cx {
-            HookContext { venv: true, .. } => Verdict::Venv,
             HookContext { forced: true, .. } => Verdict::Run,
             HookContext { headless: true, .. } => Verdict::Skip(SkipReason::Headless),
             _ if self.names.contains(&name_key(name)) => Verdict::Run,
@@ -261,26 +257,19 @@ mod tests {
     #[test]
     fn the_verdict_for_every_context_and_both_allowed_rows() {
         use SkipReason::{Headless, NotAllowed};
-        use Verdict::{Run, Skip, Venv};
-        // (venv, headless, forced) -> (allowed, not allowed)
+        use Verdict::{Run, Skip};
+        // (headless, forced) -> (allowed, not allowed): the same for a venv
+        // and for an installation, as the context has no venv in it.
         let table = [
-            ((false, false, false), (Run, Skip(NotAllowed))),
-            ((false, false, true), (Run, Run)),
-            ((false, true, false), (Skip(Headless), Skip(Headless))),
-            ((false, true, true), (Run, Run)),
-            ((true, false, false), (Venv, Venv)),
-            ((true, false, true), (Venv, Venv)),
-            ((true, true, false), (Venv, Venv)),
-            ((true, true, true), (Venv, Venv)),
+            ((false, false), (Run, Skip(NotAllowed))),
+            ((false, true), (Run, Run)),
+            ((true, false), (Skip(Headless), Skip(Headless))),
+            ((true, true), (Run, Run)),
         ];
         let listed = allowing("pilot_a");
         let unlisted = HookAllow::default();
-        for ((venv, headless, forced), (when_allowed, when_not)) in table {
-            let cx = HookContext {
-                venv,
-                headless,
-                forced,
-            };
+        for ((headless, forced), (when_allowed, when_not)) in table {
+            let cx = HookContext { headless, forced };
             assert_eq!(
                 listed.verdict(cx, "pilot_a"),
                 when_allowed,
@@ -297,7 +286,6 @@ mod tests {
     #[test]
     fn what_nothing_allowed_is_skipped_in_the_plain_context() {
         let plain = HookContext {
-            venv: false,
             headless: false,
             forced: false,
         };
@@ -310,7 +298,6 @@ mod tests {
     #[test]
     fn a_name_matches_whole_and_in_any_ascii_case_never_by_prefix_or_pattern() {
         let plain = HookContext {
-            venv: false,
             headless: false,
             forced: false,
         };
@@ -336,7 +323,6 @@ mod tests {
     #[test]
     fn a_project_allows_by_its_own_lines_and_the_config_adds_nothing() {
         let plain = HookContext {
-            venv: false,
             headless: false,
             forced: false,
         };
@@ -353,7 +339,6 @@ mod tests {
     #[test]
     fn with_no_project_the_config_allows_its_names_and_no_other() {
         let plain = HookContext {
-            venv: false,
             headless: false,
             forced: false,
         };
@@ -368,7 +353,6 @@ mod tests {
     #[test]
     fn only_the_root_projects_own_lines_count() {
         let plain = HookContext {
-            venv: false,
             headless: false,
             forced: false,
         };
@@ -418,7 +402,6 @@ mod tests {
         .unwrap();
         let allow = HookAllow::for_command(&config(&[]), Some(&root));
         let plain = HookContext {
-            venv: false,
             headless: false,
             forced: false,
         };
@@ -971,37 +954,77 @@ mod installation {
         );
     }
 
-    #[test]
-    fn a_venv_install_runs_no_hook_and_reports_it_as_not_run() {
-        let bed = Bed::new("venv");
-        bed.package("hooked", "1.0", "", POST);
-        bed.manifest(&format!("hooked = {RUN}\n"));
+    /// `lvpm sync` in the project's venv, `hooks_run` being the user config's.
+    fn sync_into_venv(bed: &Bed, hooks_run: &[&str], forced: bool) -> Vec<Event> {
         let _venv = venv_in(&bed.root);
         let sink = Recorded::default();
-        let env = bed.env(&sink, &["hooked"]);
+        let env = bed.env(&sink, hooks_run);
         let opts = SyncOptions {
-            install: options(true),
+            install: options(forced),
             ..SyncOptions::default()
         };
         sync(&env, &opts).unwrap();
-        let events = sink.events();
+        sink.events()
+    }
+
+    #[test]
+    fn a_venv_install_runs_no_hook_nobody_allowed_and_warns_per_package_then_counts() {
+        let bed = Bed::new("venv");
+        bed.package("hooked", "1.0", "", BOTH);
+        bed.manifest(
+            "hooked = \"*\"
+",
+        );
+        let events = sync_into_venv(&bed, &[], false);
         assert_eq!(started(&events), []);
+        // A venv runs PostInstall only, so only that one is held back.
+        assert!(
+            events.iter().any(|e| matches!(e, Event::HooksSkipped {
+                package, hooks, reason: SkipReason::NotAllowed, run_now: true, ..
+            } if package == "hooked" && hooks == &[HookKind::PostInstall])),
+            "{events:?}"
+        );
         assert!(
             events.iter().any(
                 |e| matches!(e, Event::VenvHooksNotRun { packages } if packages == &["hooked"])
             ),
             "{events:?}"
         );
-        // Told once for the install, not for the package.
+    }
+
+    #[test]
+    fn the_root_manifest_allows_a_venv_package_and_only_its_post_install_runs() {
+        let bed = Bed::new("venv-run");
+        bed.package("hooked", "1.0", "", BOTH);
+        bed.manifest(&format!(
+            "hooked = {RUN}
+"
+        ));
+        let events = sync_into_venv(&bed, &[], false);
+        assert_eq!(started(&events), [post("hooked")]);
+        assert!(skipped_packages(&events).is_empty(), "{events:?}");
         assert!(
             !events
                 .iter()
-                .any(|e| matches!(e, Event::HooksNotRun { .. }))
+                .any(|e| matches!(e, Event::VenvHooksNotRun { .. })),
+            "{events:?}"
         );
     }
 
     #[test]
-    fn a_venv_still_names_unrun_hooks_that_are_not_post_install() {
+    fn hooks_runs_every_post_install_of_a_venv_for_one_command() {
+        let bed = Bed::new("venv-forced");
+        bed.package("hooked", "1.0", "", POST);
+        bed.manifest(
+            "hooked = \"*\"
+",
+        );
+        let events = sync_into_venv(&bed, &[], true);
+        assert_eq!(started(&events), [post("hooked")]);
+    }
+
+    #[test]
+    fn a_venv_names_the_hooks_it_never_runs_even_for_an_allowed_package() {
         let bed = Bed::new("venv-other");
         bed.package("both", "1.0", "", &["PostInstall", "PreUninstall"]);
         bed.package("pre", "1.0", "", &["PreInstall"]);
@@ -1010,23 +1033,8 @@ mod installation {
 pre = {RUN}
 "
         ));
-        let _venv = venv_in(&bed.root);
-        let sink = Recorded::default();
-        let env = bed.env(&sink, &["both", "pre"]);
-        let opts = SyncOptions {
-            install: options(true),
-            ..SyncOptions::default()
-        };
-        sync(&env, &opts).unwrap();
-        let events = sink.events();
-        // Only the package with a PostInstall is counted ...
-        assert!(
-            events
-                .iter()
-                .any(|e| matches!(e, Event::VenvHooksNotRun { packages } if packages == &["both"])),
-            "{events:?}"
-        );
-        // ... and the other hooks are still named, per package.
+        let events = sync_into_venv(&bed, &[], false);
+        assert_eq!(started(&events), [post("both")]);
         let named: Vec<&Vec<String>> = events
             .iter()
             .filter_map(|e| match e {
@@ -1034,11 +1042,13 @@ pre = {RUN}
                 _ => None,
             })
             .collect();
-        assert_eq!(named.len(), 2, "{events:?}");
-        assert!(
-            named
-                .iter()
-                .all(|hooks| !hooks.iter().any(|h| h.starts_with("PostInstall=")))
+        assert_eq!(
+            named,
+            [
+                &vec!["PreUninstall=PreUninstall.vi".to_string()],
+                &vec!["PreInstall=PreInstall.vi".to_string()]
+            ],
+            "{events:?}"
         );
     }
 

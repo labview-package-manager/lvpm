@@ -370,8 +370,8 @@ pilot_a = { version = "*", hooks = "run" }
 - `hooks` is not part of the lock: changing it leaves `lvpm.lock` current.
   `lvpm install pilot_a@<newer>` keeps it.
 - It applies to installs into a LabVIEW installation, from `lvpm sync` and
-  a named `lvpm install`. A venv runs no hooks, and a headless LabVIEW runs them only
-  with `--hooks`.
+  a named `lvpm install`, and to a venv, where only PostInstall runs. A headless
+  LabVIEW runs them only with `--hooks`.
 
 What a hook is, and all the rules, are in
 [labview-integration.md](labview-integration.md#hooks).

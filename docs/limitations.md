@@ -17,11 +17,11 @@
   but runs to completion reports as ok.
 - A failure part-way through unpacking leaves files behind with no record,
   and one failed download aborts the rest of the plan.
-- In a venv, no install or uninstall hook runs during an install or uninstall,
-  and nothing allows one (`lvpm run-hooks` runs a kept PostInstall by hand): they
-  act on the LabVIEW installation, not on an overlay. File groups aimed at
-  machine locations (`<OS ...>`, `<temp>`) are skipped. Both are recorded and
-  shown by `lvpm list`.
+- In a venv, only a PostInstall hook runs, and only for a package the root
+  `lvpm.toml` allows or with `--hooks`. PreInstall and the uninstall hooks
+  never run there: they act on the LabVIEW installation, not on an overlay.
+  File groups aimed at machine locations (`<OS ...>`, `<temp>`) are skipped.
+  Both are recorded and shown by `lvpm list`.
 - Some packages don't work in a venv yet (Panther Dashboard for DQMH), and
   some need a hook run by hand (AsciiDoc for LabVIEW).
   [Package notes](package-notes.md) lists them.

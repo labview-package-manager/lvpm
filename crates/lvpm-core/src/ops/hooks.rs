@@ -4,7 +4,9 @@ use super::env::OpEnv;
 use super::refresh::refresh_palettes_and_menus;
 use crate::events::{Event, HookKind};
 use crate::install::{self, Manifest};
+use crate::launch::{self, VenvLabview};
 use crate::target::{LvTarget, Roots};
+use crate::venv::Venv;
 use crate::viserver::{self, Connection, LvValue};
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
@@ -12,6 +14,29 @@ use std::time::{Duration, Instant};
 
 /// Uninstall has no relink timeout to borrow, and a hook is one VI run.
 pub const HOOK_TIMEOUT_SECS: u64 = 300;
+
+/// The VI Server connection hooks run over, and the LabVIEW lvpm started for a
+/// venv's, which ends with it.
+pub(crate) enum HookLink {
+    Installation(Connection),
+    Venv(VenvLabview),
+}
+
+impl HookLink {
+    fn connection(&mut self) -> &mut Connection {
+        match self {
+            HookLink::Installation(c) => c,
+            HookLink::Venv(lv) => lv.connection(),
+        }
+    }
+
+    pub(crate) fn close(self) {
+        match self {
+            HookLink::Installation(c) => c.close(),
+            HookLink::Venv(lv) => drop(lv),
+        }
+    }
+}
 
 /// A PostInstall hook extracted during an install, to run once the relink pass
 /// has made it runnable.
@@ -57,7 +82,7 @@ pub fn run_hooks(env: &OpEnv, package: Option<&str>, all: bool, timeout_secs: u6
         return Ok(());
     }
 
-    let mut conn: Option<Connection> = None;
+    let mut conn: Option<HookLink> = None;
     let mut failed = 0usize;
     for (m, vi) in &work {
         // The record is a file anyone could have written, and the VI it names
@@ -83,7 +108,7 @@ pub fn run_hooks(env: &OpEnv, package: Option<&str>, all: bool, timeout_secs: u6
             package: m.name.clone(),
         });
         let info = hook_action_info(&m.name, m.display_name.as_deref(), &target, &m.files);
-        let ran = run_hook_vi(env, &mut conn, &target, timeout_secs, vi, &info);
+        let ran = run_hook_vi(env, &mut conn, &target, None, timeout_secs, vi, &info);
         match settle_rerun(&roots, m, ran) {
             Ok(took) => env.sink.emit(Event::RerunHookRan {
                 package: m.name.clone(),
@@ -136,17 +161,26 @@ pub struct HookCall<'a> {
 
 /// Run one hook and report how it went. Whether it ran to the end: a hook that
 /// fails is reported, and it is up to the caller whether that matters.
-pub fn run_reported_hook(
+pub(crate) fn run_reported_hook(
     env: &OpEnv,
-    conn: &mut Option<Connection>,
+    conn: &mut Option<HookLink>,
     target: &LvTarget,
+    venv: Option<&Venv>,
     call: &HookCall,
 ) -> bool {
     env.sink.emit(Event::HookStarting {
         package: call.package.to_string(),
         hook: call.hook,
     });
-    match run_hook_vi(env, conn, target, call.timeout_secs, call.vi, call.info) {
+    match run_hook_vi(
+        env,
+        conn,
+        target,
+        venv,
+        call.timeout_secs,
+        call.vi,
+        call.info,
+    ) {
         Ok(took) => {
             env.sink.emit(Event::HookRan {
                 package: call.package.to_string(),
@@ -215,21 +249,32 @@ pub fn hook_action_info(
 }
 
 /// Run one hook VI to completion over a lazily opened, shared connection.
-pub fn run_hook_vi(
+pub(crate) fn run_hook_vi(
     env: &OpEnv,
-    conn: &mut Option<Connection>,
+    conn: &mut Option<HookLink>,
     target: &LvTarget,
+    venv: Option<&Venv>,
     timeout_secs: u64,
     vi: &Path,
     action_info: &LvValue,
 ) -> Result<Duration> {
     let timeout = Duration::from_secs(timeout_secs);
     if conn.is_none() {
-        let port =
-            viserver::ensure_vi_server(target, Duration::from_secs(120), env.headless, env.sink)?;
-        *conn = Some(Connection::connect("127.0.0.1", port, timeout)?);
+        *conn = Some(match venv {
+            // A fresh LabVIEW on the venv: it reads the addon's files at start.
+            Some(v) => HookLink::Venv(launch::connect_venv(v, env.headless, env.sink)?),
+            None => {
+                let port = viserver::ensure_vi_server(
+                    target,
+                    Duration::from_secs(120),
+                    env.headless,
+                    env.sink,
+                )?;
+                HookLink::Installation(Connection::connect("127.0.0.1", port, timeout)?)
+            }
+        });
     }
-    let c = conn.as_mut().unwrap();
+    let c = conn.as_mut().unwrap().connection();
     // Timed from the open: loading the hook's hierarchy is most of what a hook
     // costs (a DQMH pre-install reads as 0.0s otherwise), and it is work the
     // hook caused, not the connection.

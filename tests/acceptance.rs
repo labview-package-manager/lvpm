@@ -108,6 +108,7 @@ const FEATURE_FILES: &[&str] = &[
     "tests/features/fork-adoption/83-lvpkg-file-type.feature",
     "tests/features/fork-adoption/102-load-check-opt-in.feature",
     "tests/features/fork-adoption/99-output-regressions.feature",
+    "tests/features/fork-adoption/115-hooks-off-by-default.feature",
 ];
 const TEST_LABVIEW_ENV_VAR: &str = "LVPM_TEST_LABVIEW";
 const ONLY_LABVIEW_ENV_VAR: &str = "LVPM_TEST_ONLY_LABVIEW";
