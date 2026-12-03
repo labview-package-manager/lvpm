@@ -14,7 +14,7 @@
 //! someone hits it.
 
 use super::env::OpEnv;
-use super::lock::{Moving, github_lock_source, lv_gate};
+use super::lock::{Moving, lv_gate};
 use super::session::Downloads;
 use crate::cache::Stored;
 use crate::errors::{Cancelled, GitHubError, GitHubFault, LockError};
@@ -108,9 +108,8 @@ fn locked_version(
         .iter()
         .find(|package| same_name(&package.name, dependency.name))?;
     let version = Version::parse(&package.version);
-    let from_repo = package
-        .source
-        .eq_ignore_ascii_case(&github_lock_source(dependency.repo));
+    let from_repo = (previous?.inputs.github_of(dependency.name))
+        .is_some_and(|repo| repo.eq_ignore_ascii_case(dependency.repo));
     let keeps = from_repo && !moving.moves(dependency.name) && dependency.admits(&version);
     keeps.then(|| (version, package.sha256.to_lowercase()))
 }
@@ -384,7 +383,7 @@ mod tests {
             .collect()
     }
 
-    fn lock_from(source: &str) -> Lockfile {
+    fn lock_from(repo: &str) -> Lockfile {
         Lockfile {
             version: crate::lockfile::FORMAT_VERSION,
             labview: "2024".into(),
@@ -394,7 +393,7 @@ mod tests {
                 dependencies: Default::default(),
                 dev_dependencies: Default::default(),
                 dependency_groups: Default::default(),
-                github: Default::default(),
+                github: [("pkg".to_string(), repo.to_string())].into(),
                 min_age_days: 0,
                 policy: Default::default(),
                 ..Default::default()
@@ -405,7 +404,6 @@ mod tests {
                 sha256: "AB".into(),
                 md5: None,
                 digest: None,
-                source: source.into(),
                 requires: Vec::new(),
                 groups: Vec::new(),
                 signer: None,
@@ -424,18 +422,14 @@ mod tests {
             constraints: vec![&constraint],
         };
         let pinned =
-            |source: &str| locked_version(Some(&lock_from(source)), &Moving::Nothing, &dependency);
+            |repo: &str| locked_version(Some(&lock_from(repo)), &Moving::Nothing, &dependency);
 
         assert_eq!(
-            pinned("https://github.com/o/r"),
+            pinned("o/r"),
             Some((Version::parse("1.0"), "ab".to_string()))
         );
-        assert!(pinned("https://github.com/O/R").is_some(), "in any case");
-        for other in [
-            "https://github.com/fork/r",
-            "local",
-            "http://feed/index.vipr",
-        ] {
+        assert!(pinned("O/R").is_some(), "in any case");
+        for other in ["fork/r", ""] {
             assert_eq!(pinned(other), None, "{other}");
         }
     }

@@ -202,14 +202,10 @@ async fn synced_once_then_removed(world: &mut CliWorld) {
 
 // ---- what the lock and the install came to ----
 
-#[then(regex = r#"^lvpm\.lock has pilot B from "([^"]+)" with the index's sha256$"#)]
-async fn the_lock_has_pilot_b_from(world: &mut CliWorld, source: String) {
+#[then("lvpm.lock has pilot B with the index's sha256")]
+async fn the_lock_has_pilot_b(world: &mut CliWorld) {
     let package = world.pilot_b_in_the_lock();
-    assert_eq!(
-        package["source"].as_str(),
-        Some(source.as_str()),
-        "{package:?}"
-    );
+    assert!(!package.contains_key("source"), "{package:?}");
     let sha256 = sha256_hex(&pilot_b_vip());
     assert_eq!(
         package["sha256"].as_str(),
@@ -264,15 +260,7 @@ async fn the_lock_has_pilot_b_unsigned(world: &mut CliWorld) {
 async fn data_manipulation_is_locked_from_the_folder(world: &mut CliWorld) {
     assert_eq!(world.output().exit_code, 0, "{}", world.printed());
     let package = world.locked_package(DATA_MANIPULATION);
-    let source = format!(
-        "{}/index.vipr",
-        world.sandbox.feed().source_url(DEPENDENCY_DIR)
-    );
-    assert_eq!(
-        package["source"].as_str(),
-        Some(source.as_str()),
-        "{package:?}"
-    );
+    assert!(!package.contains_key("source"), "{package:?}");
 }
 
 // ---- what a refusal said ----

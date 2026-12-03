@@ -310,7 +310,9 @@ change the line and nothing else.
 
 `lvpm.toml` is what you ask for, with loose constraints. `lvpm.lock`, beside
 it, is what you got: every package, direct or transitive, with its exact
-version, SHA-256 and source. lvpm writes it; do not edit it. Commit both.
+version and SHA-256. It does not say where a package came from: that is
+configuration, and it lives in `lvpm.toml`. lvpm writes the lock; do not edit
+it. Commit both.
 
 ```console
 $ lvpm lock                 # resolve lvpm.toml, write lvpm.lock
@@ -340,13 +342,26 @@ existed is not out of date because of them. `lvpm lock --check` writes nothing:
 it exits 0 if `lvpm.lock` exists and is current, and otherwise exits non-zero
 with the reason on one line. It reads no source, so it is cheap.
 
-**Lock format.** The lock says which groups alone need a package:
-`groups = ["ci", "dev"]`; a package that `[dependencies]` needs has no `groups`.
-Before groups, a dev-only package was marked
-`dev = true`. Such a lock, format 1, is out of date: `lvpm lock --check`,
-`lvpm sync --locked` (the default on a headless machine) and `lvpm sync --frozen`
-refuse it and name `lvpm lock`. `lvpm lock`, a plain `lvpm sync`, and a named
-`install` and `uninstall` write it again as format 2; commit the result.
+**Lock format.** The lock is `version = 3`. A package has no `source`: a
+package is its name, version and SHA-256, so the same project locks to the same
+file on every machine, whatever feed, mirror or folder the bytes came from. The
+lock says which groups alone need a package: `groups = ["ci", "dev"]`; a
+package that `[dependencies]` needs has no `groups`. An OCI package keeps the
+`digest` of its OCI manifest.
+
+A lock in format 2 (every package has a `source`) is read, and the `source` is
+ignored. `lvpm lock --check` reports it as out of date and names the format.
+`lvpm sync --locked` (the default on a headless machine) and `lvpm sync
+--frozen` still install from it, so a CI job on a newer lvpm keeps working with
+the lock a teammate committed under an older one. `lvpm lock`, a plain
+`lvpm sync`, and a named `install` and `uninstall` write it again as format 3;
+the archives are the same, so nothing is fetched that the cache holds. Commit
+the result. A pipeline that runs `lvpm lock --check` fails after the upgrade
+until someone runs `lvpm lock` and commits.
+
+Before groups, a dev-only package was marked `dev = true`. Such a lock,
+format 1, is refused by `lvpm lock --check`, `lvpm sync --locked` and
+`lvpm sync --frozen`, which name `lvpm lock`.
 
 **Syncing.** `lvpm sync` installs what is missing, replaces what is at another
 version, and uninstalls the lvpm-installed packages the lock does not list. It
@@ -1044,8 +1059,9 @@ nothing written; fix them or pass --no-check`. With `--json` the result is
 
 **The SBOM.** The package carries `bom.cdx.json`, a CycloneDX 1.5 SBOM of
 the `[dependencies]` in `lvpm.lock` ([the spec](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/specs/lvpm-app-build-s9.md)):
-each locked package with its version, its SHA-256 and the source it came from,
-and what it requires. A package that only `[dev-dependencies]` or a
+each locked package with its version and its SHA-256, and what it requires.
+It lists no URL: the lock records none, and one taken from the sources at
+build time would differ between machines. A package that only `[dev-dependencies]` or a
 `[dependency-groups]` table needs is left out. The same lock gives the same
 bytes. `lvpm install` does not install the file. stdout says
 `built <path> (N files, with SBOM)`.
@@ -1559,8 +1575,9 @@ up in the next source. A dependency pinned with `index = "community"` is taken
 from the index or fails with `searched github:labview-package-manager/package-index`.
 
 The package file comes from its owner's GitHub Releases. lvpm checks the file
-against the SHA-256 the index lists, and the lock records the source as
-`github-index:<owner>/<repo>` with that `sha256`. `[policy]` applies as it does
+against the SHA-256 the index lists, and the lock records that `sha256` and
+no source. `lvpm sync` asks the community indexes in `[sources]` for the name
+and checks the index's pin again. `[policy]` applies as it does
 to a GitHub dependency: with `require-signature = true`, a package with no
 attestation is refused. To get a package into the index, see
 [Publish to the community index](#publish-to-the-community-index).
@@ -1682,10 +1699,13 @@ run docker login ghcr.io`, and does not fall through to another source.
 
 ### The lock and `sync --locked`
 
-For an OCI package `lvpm.lock` records the `source` (the `oci://` URL) and the
-`digest` of its OCI manifest, beside the `sha256` of the archive, which is the
-layer's digest. `lvpm sync --locked` asks the registry only by that digest,
-never by tag, and checks the layer's bytes against the lock's `sha256`. Someone
+For an OCI package `lvpm.lock` records the `digest` of its OCI manifest,
+beside the `sha256` of the archive, which is the layer's digest, and no source.
+The registry is the one the package's `index = "<source>"` pin names in
+`lvpm.toml`. `lvpm sync --locked` asks that registry only by the digest, never
+by tag, and checks the layer's bytes against the lock's `sha256`. A locked
+package with a digest and no pin in the manifest is an error naming the
+package. Someone
 who moves the tag to other bytes changes nothing for a project that is locked,
 and a package already in the cache needs no network at all. When the registry
 fails the fetch, the message says what to do:

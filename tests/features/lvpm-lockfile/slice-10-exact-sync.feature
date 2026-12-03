@@ -48,14 +48,14 @@ Feature: lvpm sync makes the destination equal the lock
     When I run "lvpm sync --prefix dest"
     Then lvpm.lock now holds "gamma" 1.0 and dest has "gamma" installed
 
-  Scenario: a package whose recorded hosted source is gone comes from a local folder
-    Given lvpm.lock records "alpha" 2.0 with the loopback feed as its source, and the cache is empty
+  Scenario: a package whose hosted source is gone comes from a local folder
+    Given lvpm.lock records "alpha" 2.0 from the loopback feed, and the cache is empty
     And the loopback feed is stopped and a local source folder holds the identical archive
     When I run "lvpm sync --prefix dest"
     Then "alpha" 2.0 is installed with the locked SHA-256
 
   Scenario: a local package found in a different local folder is accepted
-    Given lvpm.lock records "alpha" 2.0 with source "local", and the cache is empty
+    Given lvpm.lock records "alpha" 2.0 from the local folder, and the cache is empty
     And the original fixture folder is removed and a second configured local folder holds the identical archive
     When I run "lvpm sync --prefix dest"
     Then "alpha" 2.0 is installed with the locked SHA-256
