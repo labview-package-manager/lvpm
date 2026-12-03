@@ -38,6 +38,8 @@ Feature: a venv install's output is as short as 0.3.1's (#99)
     And the output has a line matching "^warning: LabVIEW 2099 has its own copy of 1 package"
     And the output has a line matching "^next: `lvpm launch` starts LabVIEW"
 
+  # Current behaviour; the hook-policy slice (hooks = "run" honoured in a venv)
+  # will change this scenario.
   Scenario: held-back post-install hooks end with one count that points at lvpm list
     Given a venv on a stand-in LabVIEW, for a project that reads only the local packages
     And a local package "lvpm_hook_one" that declares a PostInstall hook and requires "lvpm_hook_two"
