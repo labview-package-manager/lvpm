@@ -1313,3 +1313,8 @@ async fn fails_naming_the_package_and_its_hash(
         assert!(printed.contains(&said), "{said:?} is not in:\n{printed}");
     }
 }
+
+#[given(regex = r#"^"([^"]+)" is deleted$"#)]
+async fn the_file_is_deleted(world: &mut CliWorld, file: String) {
+    std::fs::remove_file(world.import_path(&file)).expect("delete the file");
+}

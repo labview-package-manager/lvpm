@@ -722,7 +722,7 @@ fn read_each(
         index_fetch,
         index_parse,
     } = source_set;
-    // The rank of what a source lists: the cache and the local folders first,
+    // The rank of what a source lists: the local folders first (imports take no rank and are set apart by first_source_wins),
     // then each `extra` by its line, then the public indexes, then OCI. The
     // entries are sorted by it (stably) once every source is read.
     let (defaults_rank, oci_rank) = (extra.len() + 1, extra.len() + 2);
@@ -829,7 +829,7 @@ fn read_each(
     Ok(Loaded { index, sources })
 }
 
-/// The rank of the cache and the local folders: before every remote source.
+/// The rank of the local folders: before every remote source.
 const LOCAL_RANK: usize = 0;
 
 fn at_rank(rank: usize, found: Vec<Entry>) -> impl Iterator<Item = (usize, Entry)> {
@@ -2435,14 +2435,13 @@ Package.URL=bar-3.0.vip
         );
         // The first import of a version (the newest, see `imported_packages`)
         // is the one kept.
-        assert_eq!(
-            kept(vec![
-                listed("1.0", CACHE_SOURCE),
-                listed("1.0", CACHE_SOURCE)
-            ])
-            .len(),
-            1
-        );
+        let from = |file: &str| Entry {
+            imported_from: Some(file.into()),
+            ..listed("1.0", CACHE_SOURCE)
+        };
+        let twice = first_source_wins(vec![from("newer.vip"), from("older.vip")], &HashMap::new());
+        let files: Vec<_> = twice.iter().map(|e| e.imported_from.as_deref()).collect();
+        assert_eq!(files, [Some("newer.vip")]);
         // A name only imports list is taken from them.
         assert_eq!(
             kept(vec![listed("1.0", CACHE_SOURCE)]),

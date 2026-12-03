@@ -53,6 +53,7 @@ Feature: an import hides no other source and is never a source (#100)
     And the project depends on "alpha" "*"
     And I have run "lvpm lock"
     And the cache is empty
+    And "pkgs/alpha-1.0.vip" is deleted
     When I run "lvpm sync --prefix dest"
     Then the command fails naming "alpha" 1.0 and its SHA-256
     And the error says "may exist only as a file imported on the machine that locked it"

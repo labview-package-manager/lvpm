@@ -272,7 +272,7 @@ impl Cache {
     /// Remote downloads are excluded: their availability is still decided by feeds.
     pub(crate) fn imported_packages(&self) -> Result<Vec<CachedPackage>> {
         let mut statement = self.db.prepare(
-            "SELECT entry, sha256, md5, source_ref FROM packages WHERE source_kind='local-add-cache' ORDER BY name, version, added_at DESC, source_ref",
+            "SELECT entry, sha256, md5, source_ref FROM packages WHERE source_kind='local-add-cache' ORDER BY added_at DESC, rowid DESC",
         )?;
         let rows = statement.query_map([], |row| {
             Ok((
