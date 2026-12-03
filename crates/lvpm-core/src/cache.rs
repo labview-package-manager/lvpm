@@ -616,7 +616,7 @@ fn is_zip(path: &Path) -> bool {
     let mut magic = [0u8; 4];
     std::fs::File::open(path)
         .and_then(|mut file| file.read_exact(&mut magic))
-        .is_ok_and(|()| magic == *b"PK")
+        .is_ok_and(|()| magic == *b"PK\x03\x04")
 }
 
 fn valid_sha256(sha: &str) -> bool {
@@ -696,7 +696,7 @@ mod tests {
             .unwrap();
         c.record_import(Path::new("A.vip"), None, &entry("A", "1.0"), &shared, "m")
             .unwrap();
-        let held = c.store(b"PKkept by sync").unwrap();
+        let held = c.store(b"PK\x03\x04kept by sync").unwrap();
         // A superseded index body is text: not an archive held for sync.
         c.store(b"an old index body").unwrap();
         let body = c.store(b"an index body").unwrap();
