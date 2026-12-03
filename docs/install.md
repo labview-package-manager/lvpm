@@ -2,7 +2,7 @@
 
 Windows 10/11 with LabVIEW 2020 or later; venvs need LabVIEW 2024 Q1 or
 later. Linux is built and tested in NI's LabVIEW Linux images (see
-[Continuous integration](https://github.com/ThatsTheEnd/lvpm/blob/main/CONTRIBUTING.md#continuous-integration)).
+[Continuous integration](https://github.com/labview-package-manager/lvpm/blob/main/CONTRIBUTING.md#continuous-integration)).
 
 ## Upgrading lvpm
 
@@ -16,7 +16,7 @@ is out, but never installs it
 
 ## With the install script
 
-[scripts/install.ps1](https://github.com/ThatsTheEnd/lvpm/blob/main/scripts/install.ps1) fetches the latest release,
+[scripts/install.ps1](https://github.com/labview-package-manager/lvpm/blob/main/scripts/install.ps1) fetches the latest release,
 verifies the zip's SHA-256 against the digest GitHub records for it (and
 against a `SHA256SUMS` file when a release ships one), extracts `lvpm.exe`,
 the VIs and `lvpkg.ico` it ships beside it to `%LOCALAPPDATA%\lvpm\bin`,
@@ -31,7 +31,7 @@ short.
 
 ```powershell
 cd $env:TEMP
-irm https://raw.githubusercontent.com/ThatsTheEnd/lvpm/main/scripts/install.ps1 -OutFile install.ps1
+irm https://raw.githubusercontent.com/labview-package-manager/lvpm/main/scripts/install.ps1 -OutFile install.ps1
 .\install.ps1
 ```
 
@@ -50,7 +50,7 @@ refuses to run scripts:
 ## By hand
 
 Download `lvpm-x86_64-pc-windows-msvc.msi` from the
-[Releases](https://github.com/ThatsTheEnd/lvpm/releases) page and run it. It
+[Releases](https://github.com/labview-package-manager/lvpm/releases) page and run it. It
 installs per-user to `%LOCALAPPDATA%\lvpm\bin`, adds that folder to your user
 `PATH`, registers the `.lvpkg` file type as the install script does, and
 upgrades an earlier install in place. Uninstalling it removes the registration.
@@ -98,7 +98,7 @@ cargo build --release      # target\release\lvpm.exe
 cargo test
 ```
 
-Toolchain setup is in [CONTRIBUTING.md](https://github.com/ThatsTheEnd/lvpm/blob/main/CONTRIBUTING.md).
+Toolchain setup is in [CONTRIBUTING.md](https://github.com/labview-package-manager/lvpm/blob/main/CONTRIBUTING.md).
 
 ## Test a local release installation
 

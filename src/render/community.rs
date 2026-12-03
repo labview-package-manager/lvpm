@@ -18,8 +18,7 @@ const MAX_SHOWN_CHARS: usize = 200;
 const MAX_LISTED_REFUSALS: usize = 50;
 
 /// Where a publisher reads how to register a package.
-const PUBLISH_DOCS: &str =
-    "https://github.com/ThatsTheEnd/lvpm/blob/main/docs/usage.md#publish-to-the-community-index";
+const PUBLISH_DOCS: &str = "https://github.com/labview-package-manager/lvpm/blob/main/docs/usage.md#publish-to-the-community-index";
 
 pub(super) fn render(r: &mut Renderer, event: &Event) {
     match event {
@@ -786,7 +785,7 @@ mod tests {
         assert_eq!(out.text(), "accepted a?b 1\n");
     }
 
-    const COMMENT_END: &str = "\n\nHow to publish to the community index: https://github.com/ThatsTheEnd/lvpm/blob/main/docs/usage.md#publish-to-the-community-index\n\nFix the cause, push a new tag, and close this PR.";
+    const COMMENT_END: &str = "\n\nHow to publish to the community index: https://github.com/labview-package-manager/lvpm/blob/main/docs/usage.md#publish-to-the-community-index\n\nFix the cause, push a new tag, and close this PR.";
 
     fn removed(name: &str) -> Finding {
         Finding::VersionRemoved {
@@ -982,7 +981,7 @@ mod tests {
         assert_eq!(
             comment,
             format!(
-                "lvpm index check found nothing wrong with this PR, but it does not merge it until a maintainer has looked:\n\n```\n{line}\n{line}\n```\n\nHow to publish to the community index: https://github.com/ThatsTheEnd/lvpm/blob/main/docs/usage.md#publish-to-the-community-index"
+                "lvpm index check found nothing wrong with this PR, but it does not merge it until a maintainer has looked:\n\n```\n{line}\n{line}\n```\n\nHow to publish to the community index: https://github.com/labview-package-manager/lvpm/blob/main/docs/usage.md#publish-to-the-community-index"
             )
         );
     }
