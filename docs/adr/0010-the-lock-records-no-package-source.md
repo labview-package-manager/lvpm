@@ -20,16 +20,19 @@ configuration, and configuration lives in `lvpm.toml`. A recorded source goes
 stale when a feed moves or a mirror is used, and `local` and `cache` name
 nothing another machine can use. A lock should be the same on every machine.
 
-Today `source` is used in three places:
+Today `source` is used in four places:
 
 | Use | Where |
 | --- | --- |
 | An OCI package is fetched by its locked digest from the registry the lock names | `LockedPackage::oci_reference` |
 | `lock` keeps a locked package only while it still comes from the pinned feed, the same GitHub repo or the same community index | `from_pinned_feed`, `from_same_repo` in `ops/lock.rs` |
 | A tag that moved is found by comparing the locked row's source with the entry's | `moved_tag` in `ops/lock.rs` |
+| `sync` decides which source may hold a locked package | `Source::answers_for` in `ops/sync.rs` |
 
-For an ordinary feed package `sync` does not use it: it asks every source and
-keeps the archive whose SHA-256 matches. `[inputs]` (`sources`, `defaults`,
+For an ordinary feed package `sync` asks every source and keeps the archive
+whose SHA-256 matches, but `answers_for` still reads `source` to exclude some
+sources: an OCI row is asked only of the registry the lock names, a community
+index row only of that index, and a feed row never of a community index. `[inputs]` (`sources`, `defaults`,
 `github`, `index`) already records what the manifest said, makes a lock stale
 when it changes, and stays.
 
@@ -88,6 +91,11 @@ when it changes, and stays.
    listed), or of the one it is pinned to. The lock's `sha256` is the check,
    and the index entry's own pin (the release URL and its SHA-256) is checked
    as before. No `github-index:` string is written.
+   `Source::answers_for` loses its `locked.source` tests and asks the
+   manifest instead: `Oci` answers a row with a `digest` only for the source
+   the name's pin names; `Index` answers any row not pinned elsewhere and not
+   a GitHub dependency; a feed or folder answers any row with no `digest` and
+   no `github` line. The SHA-256 check decides what a wider question finds.
 
 6. **A GitHub dependency needs nothing recorded.** Its repo is in
    `lvpm.toml` and in `[inputs] github`.
