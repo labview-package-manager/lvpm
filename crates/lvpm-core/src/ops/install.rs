@@ -993,13 +993,20 @@ fn report_unrun_hooks(
     }
     // A venv runs no hook, so naming each package would only repeat itself:
     // `finish` says it once.
-    if session.venv().is_some() {
-        if unrun.iter().any(|hook| hook.starts_with("PostInstall=")) {
+    let unrun = if session.venv().is_some() {
+        let (post, rest): (Vec<String>, Vec<String>) = unrun
+            .into_iter()
+            .partition(|hook| hook.starts_with("PostInstall="));
+        if !post.is_empty() {
             session.venv_hooks_not_run.push(pkg.entry.name.clone());
         }
-        return true;
+        rest
+    } else {
+        unrun
+    };
+    if !unrun.is_empty() {
+        env.sink.emit(Event::HooksNotRun { hooks: unrun });
     }
-    env.sink.emit(Event::HooksNotRun { hooks: unrun });
     true
 }
 
