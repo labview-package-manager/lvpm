@@ -71,7 +71,7 @@ Replace the table with:
 | Folder inside the project (`lvpm import` extracts a `.vipc`'s archives into one) | `[sources]` as `{ path = "…" }` (#101) | first-source-wins, ahead of `sources.local` (ADR 11) |
 | Per-user folder | `sources.local` | first-source-wins, ahead of `[sources]` (unchanged) |
 | Imported file (`lvpm cache add`) | nowhere: one machine's cache | **no rank; adds a version, hides nothing** |
-| Download | none | the cache entry of the source it came from |
+| Download | none | by the source it came from (its declared rank) |
 
 Replace "This slice" with:
 
@@ -100,14 +100,14 @@ Scenario changes (`lvpm.lock takes … from …` becomes `lvpm.lock takes …`):
   last, keep "no archive was downloaded".
 - "an import that is gone from cache and disk fails naming its path": the
   lock holds no path. It now says: `sync` fails naming "alpha" 1.0 and its
-  SHA-256, says the sources asked, says the version may exist only as a file imported on the machine that locked it, and suggests `lvpm cache add <file>`. Drop
+  SHA-256, says the sources asked, says the version may exist only as a file imported on the machine that locked it, and suggests `lvpm cache add <file>` or a path source. Drop
   "naming C:/pkgs/alpha-1.0.vip".
 - "a local folder still hides a later source": unchanged.
 - Add: "the failure for a public later source names it and suggests no pin".
 
 Open questions, answered:
 
-- Locks that record `"cache"`: ADR 10 reads and rewrites any v2 lock with
+- Locks that record `local`: ADR 10 reads and rewrites any v2 lock with
   `lvpm lock`. No `lock --upgrade` needed.
 - The same version imported twice: the newer import (`added_at`) is used and
   `lvpm lock` warns naming both files. The path is not recorded.
@@ -165,7 +165,8 @@ Add to "Done when" and the scenarios:
   Scenario: a path source that sits behind a link out of the project is refused
     Given "deps" is a junction to a folder outside the project
     When I run "lvpm lock"
-    Then the command fails naming "inside the project"
+    Then the command fails naming "sources.local" and "lvpm cache add"
+    # the manifest read refuses it, so any command that reads lvpm.toml does
 ```
 
 - A path source is ranked ahead of `sources.local`:

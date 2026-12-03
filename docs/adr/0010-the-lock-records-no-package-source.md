@@ -14,7 +14,7 @@ OCI source). [ADR 11](0011-the-model-for-local-packages.md) builds on it.
 
 Every `[[package]]` in `lvpm.lock` has a required `source`
 (`LockedPackage.source`): a feed's index URL, `https://github.com/<repo>`, an
-`oci://` URL, `github-index:<owner>/<repo>`, or `local` / `cache`. A package is
+`oci://` URL, `github-index:<owner>/<repo>`, or `local`. A package is
 identified by its name, version and SHA-256. Where the bytes came from is
 configuration, and configuration lives in `lvpm.toml`. A recorded source goes
 stale when a feed moves or a mirror is used, and `local` and `cache` name
