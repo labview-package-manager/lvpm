@@ -42,7 +42,7 @@ Feature: S8: lvpm index check
   Scenario: the JSON result of a refused PR carries the comment to post
     Given the head adds notes.md
     When I run "lvpm --json index check --base base --head head --author a"
-    Then the last line is the only one with a "result" key and it is {"command":"index-check","accepted":0,"refused":1,"verdict":"refuse","comment":"lvpm index check refused this PR:\n\n```\nrefused notes.md: only .toml files directly under packages/ may change. fix: remove this change\n```\n\nHow to publish to the community index: https://github.com/ThatsTheEnd/lvpm/blob/main/docs/usage.md#publish-to-the-community-index\n\nFix the cause, push a new tag, and close this PR."}
+    Then the last line is the only one with a "result" key and it is {"command":"index-check","accepted":0,"refused":1,"verdict":"refuse","comment":"lvpm index check refused this PR:\n\n```\nrefused notes.md: only .toml files directly under packages/ may change. fix: remove this change\n```\n\nHow to publish to the community index: https://github.com/labview-package-manager/lvpm/blob/main/docs/usage.md#publish-to-the-community-index\n\nFix the cause, push a new tag, and close this PR."}
 
   Scenario: a new name is accepted
     Given the head adds packages/bar.toml owned by "b/y", whose release is attested by b/y

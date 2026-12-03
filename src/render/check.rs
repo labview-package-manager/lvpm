@@ -192,9 +192,11 @@ fn next(problem: &Problem) -> String {
         Problem::NotResource => "restore the file (is it a git-LFS pointer or a cut-short copy?) \
                                  or delete it"
             .to_string(),
-        Problem::Unreadable { .. } => "report it at https://github.com/ThatsTheEnd/lvpm/issues \
+        Problem::Unreadable { .. } => {
+            "report it at https://github.com/labview-package-manager/lvpm/issues \
                                        with the VI attached"
-            .to_string(),
+                .to_string()
+        }
         Problem::TooNew { minimum, .. } => {
             format!("save the VI for LabVIEW {minimum}, or raise labview in lvpm.toml")
         }
@@ -287,7 +289,7 @@ mod tests {
              Good.vi: linker table not readable (LIvi at byte 1234): format not supported yet\n\
              x.vi: not a LabVIEW resource file\n\
              next: restore the file (is it a git-LFS pointer or a cut-short copy?) or delete it\n\
-             next: report it at https://github.com/ThatsTheEnd/lvpm/issues with the VI attached\n\
+             next: report it at https://github.com/labview-package-manager/lvpm/issues with the VI attached\n\
              next: restore the file, or open the VI in LabVIEW and relink it\n\
              VIs checked: 4, problems: 4, links not checked: 0\n"
         );

@@ -5,10 +5,10 @@
   </picture>
 </h1>
 
-[![Release](https://github.com/ThatsTheEnd/lvpm/actions/workflows/tag.yml/badge.svg?branch=main)](https://github.com/ThatsTheEnd/lvpm/actions/workflows/tag.yml)
-[![Docs](https://github.com/ThatsTheEnd/lvpm/actions/workflows/docs.yml/badge.svg?branch=main)](https://thatstheend.github.io/lvpm/)
-[![Latest release](https://img.shields.io/github/v/release/ThatsTheEnd/lvpm?include_prereleases&sort=semver)](https://github.com/ThatsTheEnd/lvpm/releases)
-[![Downloads](https://img.shields.io/github/downloads/ThatsTheEnd/lvpm/total)](https://github.com/ThatsTheEnd/lvpm/releases)
+[![Release](https://github.com/labview-package-manager/lvpm/actions/workflows/tag.yml/badge.svg?branch=main)](https://github.com/labview-package-manager/lvpm/actions/workflows/tag.yml)
+[![Docs](https://github.com/labview-package-manager/lvpm/actions/workflows/docs.yml/badge.svg?branch=main)](https://thatstheend.github.io/lvpm/)
+[![Latest release](https://img.shields.io/github/v/release/labview-package-manager/lvpm?include_prereleases&sort=semver)](https://github.com/labview-package-manager/lvpm/releases)
+[![Downloads](https://img.shields.io/github/downloads/labview-package-manager/lvpm/total)](https://github.com/labview-package-manager/lvpm/releases)
 [![Rust](https://img.shields.io/badge/rust-stable%20%C2%B7%20edition%202024-orange?logo=rust)](Cargo.toml)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)](docs/install.md)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
@@ -65,12 +65,12 @@ byte.
 
 Windows 10/11 with LabVIEW 2020 or later (venvs need LabVIEW 2024 Q1 or
 later). Run `lvpm-x86_64-pc-windows-msvc.msi` from the
-[Releases](https://github.com/ThatsTheEnd/lvpm/releases) page, or in
+[Releases](https://github.com/labview-package-manager/lvpm/releases) page, or in
 PowerShell:
 
 ```powershell
 cd $env:TEMP
-irm https://raw.githubusercontent.com/ThatsTheEnd/lvpm/main/scripts/install.ps1 -OutFile install.ps1
+irm https://raw.githubusercontent.com/labview-package-manager/lvpm/main/scripts/install.ps1 -OutFile install.ps1
 .\install.ps1
 ```
 
