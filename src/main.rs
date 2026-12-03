@@ -748,6 +748,12 @@ enum CacheCmd {
         /// A `.vip`, `.ogp` or `.lvpkg` file, or a directory holding them.
         path: PathBuf,
     },
+    /// List what the cache holds: each package version it has, whether it was
+    /// imported or downloaded, and where from.
+    List {
+        /// Only this package's entries.
+        name: Option<String>,
+    },
     /// Fetch the package indexes again: the public NI and JKI indexes,
     /// lvpm.toml's [sources] (a github: index for the project's dependencies
     /// only), and re-read each sources.local folder. Each feed is a
@@ -1271,6 +1277,13 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
                 "versions": catalog.entries.len(),
             });
             Report::new(render::query::cache_refresh(&catalog), result)
+        }
+        Cmd::Cache(CacheCmd::List { name }) => {
+            let contents = ops::query::cache_list(&env, name.as_deref())?;
+            Report::new(
+                render::query::cache_list(&contents, name.as_deref()),
+                &contents,
+            )
         }
         Cmd::Cache(CacheCmd::Add { path }) => {
             let imports = ops::query::cache_add(&env, path)?;

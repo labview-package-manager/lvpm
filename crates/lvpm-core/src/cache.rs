@@ -123,6 +123,44 @@ pub struct SourceState {
     pub sha256: Option<String>,
 }
 
+/// How an entry got into the cache (ADR 11, point 13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EntryKind {
+    /// `lvpm cache add`, or a `.vipc`'s archive: `source_kind = 'local-add-cache'`.
+    Imported,
+    /// A fetch from an index or feed: `source_kind = 'remote'`.
+    Downloaded,
+}
+
+/// One `packages` row: what `cache list` shows and `cache remove` removes.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CacheEntry {
+    pub name: String,
+    pub version: String,
+    pub kind: EntryKind,
+    /// The file or `.vipc!/...` label it was imported from, or the URL it was downloaded from.
+    pub origin: String,
+    pub sha256: String,
+}
+
+/// A count of archives and the bytes they take on disk.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct Archives {
+    pub count: usize,
+    pub bytes: u64,
+}
+
+/// What the cache holds, for `cache list`.
+#[derive(Debug, serde::Serialize)]
+pub struct Contents {
+    pub entries: Vec<CacheEntry>,
+    /// The distinct archives the entries refer to (by SHA-256).
+    pub archives: Archives,
+    /// Archives no entry refers to, and no index either: what sync kept.
+    pub held_for_sync: Archives,
+}
+
 /// SQLite metadata and the SHA-256 content store under one configured directory.
 pub struct Cache {
     db: Connection,
@@ -156,6 +194,83 @@ impl Cache {
             db,
             root: root.to_path_buf(),
         })
+    }
+
+    /// The entries, sorted by name and version, of `name` (any case) or of all
+    /// packages, and the archives they and the unreferenced blobs take.
+    pub fn contents(&self, name: Option<&str>) -> Result<Contents> {
+        let mut statement = self.db.prepare(
+            "SELECT name, version, source_kind, source_ref, sha256 FROM packages
+             WHERE ?1 IS NULL OR name = ?1 COLLATE NOCASE",
+        )?;
+        let mut entries = statement
+            .query_map(params![name], |row| {
+                let kind: String = row.get(2)?;
+                Ok(CacheEntry {
+                    name: row.get(0)?,
+                    version: row.get(1)?,
+                    kind: match kind.as_str() {
+                        "local-add-cache" => EntryKind::Imported,
+                        _ => EntryKind::Downloaded,
+                    },
+                    origin: row.get(3)?,
+                    sha256: row.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        entries.sort_by_cached_key(|e| {
+            (
+                e.name.to_lowercase(),
+                crate::version::Version::parse(&e.version),
+                e.origin.clone(),
+            )
+        });
+        let size = |sha: &str| std::fs::metadata(self.blob_path(sha)).map_or(0, |meta| meta.len());
+        let mut distinct: Vec<&str> = entries.iter().map(|e| e.sha256.as_str()).collect();
+        distinct.sort_unstable();
+        distinct.dedup();
+        let archives = Archives {
+            count: distinct.len(),
+            bytes: distinct.iter().map(|sha| size(sha)).sum(),
+        };
+        let held_for_sync =
+            self.unreferenced()?
+                .iter()
+                .fold(Archives::default(), |sum, (_, bytes)| Archives {
+                    count: sum.count + 1,
+                    bytes: sum.bytes + bytes,
+                });
+        Ok(Contents {
+            entries,
+            archives,
+            held_for_sync,
+        })
+    }
+
+    /// Every stored blob no `packages` row and no index (`sources` row) refers
+    /// to, with its size. shortcut: an OCI manifest sync kept counts as an
+    /// archive; both are fetched again when needed.
+    fn unreferenced(&self) -> Result<Vec<(String, u64)>> {
+        let mut statement = self.db.prepare(
+            "SELECT sha256 FROM packages UNION SELECT sha256 FROM sources WHERE sha256 IS NOT NULL",
+        )?;
+        let referenced = statement
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
+        let mut blobs = Vec::new();
+        let Ok(shards) = std::fs::read_dir(self.root.join("content").join("sha256")) else {
+            return Ok(blobs);
+        };
+        for shard in shards {
+            for blob in std::fs::read_dir(shard?.path())? {
+                let blob = blob?;
+                let sha = blob.file_name().to_string_lossy().into_owned();
+                if valid_sha256(&sha) && !referenced.contains(&sha) {
+                    blobs.push((sha, blob.metadata()?.len()));
+                }
+            }
+        }
+        Ok(blobs)
     }
 
     /// Reuse metadata only when the absolute path, size, and modification time match.
@@ -551,6 +666,57 @@ mod tests {
         assert_eq!(c.store(b"[Self]\n").unwrap(), sha);
 
         assert!(c.load(&sha256_hex(b"never stored")).unwrap().is_none());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn the_contents_count_an_archive_once_and_split_off_what_no_entry_holds() {
+        let root = temp_root("contents");
+        let c = Cache::open(&root).unwrap();
+        let entry = |name: &str, version: &str| LocalEntry {
+            name: name.into(),
+            version: version.into(),
+            display_name: None,
+            requires: Vec::new(),
+            lv_min: None,
+        };
+        let shared = c.store(b"shared").unwrap();
+        c.record_download(&entry("b", "10.0"), "http://feed/b", &shared, "m")
+            .unwrap();
+        c.record_import(Path::new("b.vip"), None, &entry("b", "9.0"), &shared, "m")
+            .unwrap();
+        c.record_import(Path::new("A.vip"), None, &entry("A", "1.0"), &shared, "m")
+            .unwrap();
+        let held = c.store(b"kept by sync").unwrap();
+        let body = c.store(b"an index body").unwrap();
+        c.record(
+            "http://feed/",
+            "feed",
+            "http://feed/",
+            &SourceState {
+                sha256: Some(body),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let all = c.contents(None).unwrap();
+        let names: Vec<_> = all
+            .entries
+            .iter()
+            .map(|e| (&*e.name, &*e.version))
+            .collect();
+        assert_eq!(names, [("A", "1.0"), ("b", "9.0"), ("b", "10.0")]);
+        assert_eq!(all.archives, Archives { count: 1, bytes: 6 });
+        assert_eq!(
+            all.held_for_sync,
+            Archives {
+                count: 1,
+                bytes: 12
+            }
+        );
+        assert!(c.blob_path(&held).is_file());
+        assert_eq!(c.contents(Some("B")).unwrap().entries.len(), 2);
         std::fs::remove_dir_all(&root).ok();
     }
 

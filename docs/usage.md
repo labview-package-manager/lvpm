@@ -25,6 +25,7 @@
 | `lvpm run-hooks <name>` / `--all`                    | Run a package's PostInstall hook now, for one that failed or was skipped during install ([Install hooks](#install-hooks))                    |
 | `lvpm cache refresh`                                 | Fetch the package indexes again and re-read the local folders, so the next command sees new versions ([Refreshing the index cache](#refreshing-the-index-cache)) |
 | `lvpm cache add <path>`                              | Import a `.vip`, `.ogp` or `.lvpkg`, or every one in a folder, into the cache ([Package sources](#package-sources)) |
+| `lvpm cache list [<name>]`                           | Show what the cache holds: each package version, imported or downloaded, and where from ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm refresh`                                       | Rebuild palettes and the File/Tools/Help menus from disk (`install` does this itself)                                                        |
 | `lvpm start`                                         | Start the selected LabVIEW and wait until its VI Server answers                                                                              |
 | `lvpm venv create` / `status` / `remove` / `shortcut` | Manage the project's venv (see [Per-project dependencies](#per-project-dependencies-venvs))                                                  |
@@ -1528,7 +1529,18 @@ name/version alone does not identify their bytes. `--refresh` refreshes feeds,
 not already verified package blobs. Dry runs may populate the cache without
 writing package files into the target.
 
-### Refreshing the index cache
+### What the cache holds
+
+`lvpm cache list` prints one line per cache entry, sorted by name and version:
+the package, its version, whether it was `imported` (`lvpm cache add`, or a
+`.vipc`'s archive) or `downloaded` (from an index or feed), and its origin: the
+file or `.vipc!/...` label, or the URL. `lvpm cache list <name>` shows one
+package. The last line counts the entries, the distinct archives they refer to
+(one archive in two entries counts once) and their size, and, when there are
+any, the archives held for sync: copies `sync` kept that no entry describes.
+`--json` gives the entries with their SHA-256 and that count.
+
+## Refreshing the index cache
 
 lvpm keeps every index it reads in `%LOCALAPPDATA%\lvpm\cache`
 (`lvpm-cache.db`) and reads that copy from then on, without the network. A
