@@ -44,7 +44,7 @@
     Do not add InstallDir to the user PATH.
 
 .PARAMETER Repo
-    GitHub repository as owner/name. Default: ThatsTheEnd/lvpm
+    GitHub repository as owner/name. Default: labview-package-manager/lvpm
 
 .PARAMETER BuildLocal
     Build this checkout with cargo build --release --locked, package it,
@@ -76,7 +76,7 @@ param(
     [string]$Sha256,
     [switch]$NoPath,
     [ValidatePattern('^[\w.-]+/[\w.-]+$')]
-    [string]$Repo = 'ThatsTheEnd/lvpm',
+    [string]$Repo = 'labview-package-manager/lvpm',
     [switch]$BuildLocal,
     [string]$Archive
 )

@@ -147,7 +147,7 @@
 
         <SetProperty Id='ARPINSTALLLOCATION' Value='[APPLICATIONFOLDER]' After='CostFinalize'/>
 
-        <Property Id='ARPHELPLINK' Value='https://github.com/ThatsTheEnd/lvpm'/>
+        <Property Id='ARPHELPLINK' Value='https://github.com/labview-package-manager/lvpm'/>
 
         <UI>
             <UIRef Id='WixUI_FeatureTree'/>
