@@ -186,17 +186,19 @@ the tag with the same secret.
 ### Release by tag
 
 Any core maintainer can release by pushing a tag, without waiting for the
-release PR: `git tag vX.Y.Z <commit>` then `git push org vX.Y.Z`. The commit's
+release PR: `git tag vX.Y.Z <commit>` then `git push <remote> vX.Y.Z` (the remote for this repository). The commit's
 `Cargo.toml` must carry that version, because dist refuses a tag that matches
 no package version. A release candidate is `vX.Y.Z-rc.N` on a commit whose
-`Cargo.toml` carries `X.Y.Z-rc.N`; it needs no release PR, and
-mark-prerelease.yml marks it a pre-release. Either tag starts release.yml.
-The tag-pushing account needs tag rules that allow `v*`. Check the version is
-free first with `ci/version-check.sh --release`.
+`Cargo.toml` carries `X.Y.Z-rc.N`; it needs no release PR. Either tag
+starts release.yml, and dist marks an rc a pre-release because of its suffix
+(mark-prerelease.yml only handles `vX.Y.Z` tags).
+The tag-pushing account needs tag rules that allow `v*`. For a final release,
+check the version is free first with `ci/version-check.sh --release` (it
+rejects rc versions).
 
 The first release on `main` is v0.4.0. `release-please-config.json` pins it
 with `"release-as": "0.4.0"`, and the manifest and `Cargo.toml` stay at 0.3.1,
-the last tag before it, so merging `integration/fork` tags nothing and
+the last tag before it, so merging `integration/fork` tags nothing (tag.yml's guard relies on tag `v0.3.1` existing in this repository) and
 release-please opens the `chore(main): release 0.4.0` PR. After v0.4.0 is
 released, delete the `release-as` line, or it keeps proposing 0.4.0.
 
