@@ -47,9 +47,11 @@ Feature: lvpm cache remove takes a package out of the cache
   Scenario: a version the lock can get only from the cache needs a yes
     Given "alpha" 1.0 was imported with "lvpm cache add" and no source lists it
     And the project depends on "alpha" "*" and lvpm.lock is current
+    And lvpm.toml and lvpm.lock are noted
     When I run "lvpm cache remove alpha" with no terminal
     Then the command fails naming "lvpm.lock" and "next: lvpm cache remove alpha --yes"
     And the cache holds "alpha" 1.0
+    And nothing changed
 
   Scenario: --yes removes it anyway
     Given "alpha" 1.0 was imported with "lvpm cache add" and no source lists it
@@ -63,10 +65,12 @@ Feature: lvpm cache remove takes a package out of the cache
   Scenario: in a terminal it asks, and "n" changes nothing
     Given "alpha" 1.0 was imported with "lvpm cache add" and no source lists it
     And the project depends on "alpha" "*" and lvpm.lock is current
+    And lvpm.toml and lvpm.lock are noted
     When I run "lvpm cache remove alpha" in a terminal and answer "n"
     Then the command fails naming "nothing was removed"
     And it asked "alpha 1.0"
     And the cache holds "alpha" 1.0
+    And nothing changed
 
   Scenario: in a terminal, "y" removes it
     Given "alpha" 1.0 was imported with "lvpm cache add" and no source lists it

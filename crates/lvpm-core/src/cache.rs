@@ -268,12 +268,19 @@ impl Cache {
     pub fn remove_entries(&self, entries: &[CacheEntry]) -> Result<Archives> {
         let transaction = self.db.unchecked_transaction()?;
         for entry in entries {
-            transaction.execute(
+            let deleted = transaction.execute(
                 // The sha256 pins the row the plan listed: a concurrent import
                 // may have replaced it since.
                 "DELETE FROM packages WHERE name=?1 AND version=?2 AND source_ref=?3 AND sha256=?4",
                 params![entry.name, entry.version, entry.origin, entry.sha256],
             )?;
+            if deleted == 0 {
+                anyhow::bail!(
+                    "{} {} changed in the cache while it was being removed: run the command again",
+                    entry.name,
+                    entry.version
+                );
+            }
         }
         let mut shas: Vec<&str> = entries.iter().map(|e| e.sha256.as_str()).collect();
         shas.sort_unstable();
