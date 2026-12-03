@@ -25,6 +25,7 @@
 | `lvpm run-hooks <name>` / `--all`                    | Run a package's PostInstall hook now, for one that failed or was skipped during install ([Install hooks](#install-hooks))                    |
 | `lvpm cache refresh`                                 | Fetch the package indexes again and re-read the local folders, so the next command sees new versions ([Refreshing the index cache](#refreshing-the-index-cache)) |
 | `lvpm cache add <path>`                              | Import a `.vip`, `.ogp` or `.lvpkg`, or every one in a folder, into the cache ([Package sources](#package-sources)) |
+| `lvpm cache remove <name>[@<version>]...`            | Take packages out of the cache, imported or downloaded, and the archives nothing else refers to ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm cache list [<name>]`                           | Show what the cache holds: each package version, imported or downloaded, and where from ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm refresh`                                       | Rebuild palettes and the File/Tools/Help menus from disk (`install` does this itself)                                                        |
 | `lvpm start`                                         | Start the selected LabVIEW and wait until its VI Server answers                                                                              |
@@ -1539,6 +1540,17 @@ package. The last line counts the entries, the distinct archives they refer to
 (one archive in two entries counts once) and their size, and, when there are
 any, the archives held for sync: copies `sync` kept that no entry describes.
 `--json` gives the entries with their SHA-256 and that count.
+
+`lvpm cache remove <name>[@<version>]...` removes every entry of a name, or of
+one version, whether it was imported or downloaded, and then each archive no
+other entry refers to. It says what each entry was (imported from a file,
+downloaded from a URL). Installed packages, `lvpm.toml`, `lvpm.lock` and the
+package indexes stay as they are. A downloaded version comes back by a fresh
+download the next time `lvpm sync` needs it. An import that no source lists
+cannot be fetched again: when the project's `lvpm.lock` lists that version at
+the import's SHA-256, `remove` asks first, and with no terminal it fails and
+names `--yes`. A name or version that matches nothing is an error and nothing
+is removed.
 
 ## Refreshing the index cache
 

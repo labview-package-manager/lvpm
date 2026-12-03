@@ -754,6 +754,15 @@ enum CacheCmd {
         /// Only this package's entries.
         name: Option<String>,
     },
+    /// Take packages out of the cache: every entry of each `name`, or of
+    /// `name@version`, imported or downloaded, and the archives nothing else
+    /// refers to. Installed packages, lvpm.toml and lvpm.lock stay as they
+    /// are. Asks first when lvpm.lock can get a version only from an import.
+    Remove {
+        /// `name` for every version, or `name@version`.
+        #[arg(required = true)]
+        targets: Vec<String>,
+    },
     /// Fetch the package indexes again: the public NI and JKI indexes,
     /// lvpm.toml's [sources] (a github: index for the project's dependencies
     /// only), and re-read each sources.local folder. Each feed is a
@@ -1284,6 +1293,24 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
                 render::query::cache_list(&contents, name.as_deref()),
                 &contents,
             )
+        }
+        Cmd::Cache(CacheCmd::Remove { targets }) => {
+            let plan = ops::query::cache_remove_plan(&env, targets)?;
+            if !plan.needed_by_lock.is_empty() && !cli.yes {
+                let needed = render::query::cache_removal_needed(&plan.needed_by_lock);
+                if stdin_is_terminal() && !cli.json {
+                    let question = format!("{needed}\nremove anyway? [y/N] ");
+                    let stdin = std::io::stdin();
+                    if !read_yes(&mut stdin.lock(), &mut std::io::stderr(), &question)? {
+                        bail!("nothing was removed");
+                    }
+                } else {
+                    bail!("{needed}\nno terminal to ask in\nnext: {rerun}");
+                }
+            }
+            let deleted = ops::query::cache_remove(&env, &plan.entries)?;
+            let result = json!({ "removed": plan.entries, "archives_deleted": deleted });
+            Report::new(render::query::cache_remove(&plan.entries, deleted), result)
         }
         Cmd::Cache(CacheCmd::Add { path }) => {
             let imports = ops::query::cache_add(&env, path)?;

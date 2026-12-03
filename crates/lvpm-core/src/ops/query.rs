@@ -261,6 +261,80 @@ pub fn cache_list(env: &OpEnv, name: Option<&str>) -> Result<crate::cache::Conte
     Cache::open(&env.config.cache)?.contents(name)
 }
 
+/// What `cache remove` would take out of the cache.
+#[derive(Debug)]
+pub struct CacheRemoval {
+    pub entries: Vec<crate::cache::CacheEntry>,
+    /// Removed imports the current project's `lvpm.lock` lists at the same
+    /// SHA-256, with no downloaded entry holding it: name and version.
+    pub needed_by_lock: Vec<(String, String)>,
+}
+
+/// The entries `targets` (`name` or `name@version`) name. A target that
+/// matches nothing is an error naming it; nothing is removed here.
+pub fn cache_remove_plan(env: &OpEnv, targets: &[String]) -> Result<CacheRemoval> {
+    let cache = Cache::open(&env.config.cache)?;
+    let mut entries: Vec<crate::cache::CacheEntry> = Vec::new();
+    for target in targets {
+        let (name, version) = match target.split_once('@') {
+            Some((name, version)) => (name, Some(version)),
+            None => (target.as_str(), None),
+        };
+        let found = cache.find(name, version)?;
+        if found.is_empty() {
+            match version {
+                Some(version) => bail!("the cache holds no {name} {version}"),
+                None => bail!("the cache holds no package {name}"),
+            }
+        }
+        for entry in found {
+            let known = |e: &crate::cache::CacheEntry| {
+                (&e.name, &e.version, &e.origin) == (&entry.name, &entry.version, &entry.origin)
+            };
+            if !entries.iter().any(known) {
+                entries.push(entry);
+            }
+        }
+    }
+    let locked = crate::project::find_manifest(&env.cwd)
+        .map(|manifest| manifest.with_file_name(crate::lockfile::FILE_NAME))
+        .and_then(|path| crate::lockfile::Lockfile::read(&path).ok());
+    let all = cache.contents(None)?.entries;
+    let mut needed_by_lock = Vec::new();
+    for entry in &entries {
+        let downloaded = all
+            .iter()
+            .any(|e| e.kind == crate::cache::EntryKind::Downloaded && e.sha256 == entry.sha256);
+        let in_lock = locked.as_ref().is_some_and(|lock| {
+            lock.packages.iter().any(|p| {
+                same_name(&p.name, &entry.name)
+                    && p.version == entry.version
+                    && p.sha256 == entry.sha256
+            })
+        });
+        let pair = (entry.name.clone(), entry.version.clone());
+        if entry.kind == crate::cache::EntryKind::Imported
+            && in_lock
+            && !downloaded
+            && !needed_by_lock.contains(&pair)
+        {
+            needed_by_lock.push(pair);
+        }
+    }
+    Ok(CacheRemoval {
+        entries,
+        needed_by_lock,
+    })
+}
+
+/// Remove `entries`; the archives deleted come back.
+pub fn cache_remove(
+    env: &OpEnv,
+    entries: &[crate::cache::CacheEntry],
+) -> Result<crate::cache::Archives> {
+    Cache::open(&env.config.cache)?.remove_entries(entries)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

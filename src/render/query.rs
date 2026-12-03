@@ -4,7 +4,7 @@
 //! write to stdout.
 
 use super::{Renderer, Stream, printable};
-use lvpm_core::cache::{CacheEntry, Contents, EntryKind};
+use lvpm_core::cache::{Archives, CacheEntry, Contents, EntryKind};
 use lvpm_core::events::Event;
 use lvpm_core::index::{Entry, Import};
 use lvpm_core::install::Manifest;
@@ -271,6 +271,37 @@ pub fn cache_list(contents: &Contents, name: Option<&str>) -> String {
     }
     text.push('\n');
     // An origin is a URL a feed wrote: no escape reaches the terminal.
+    printable(text)
+}
+
+/// Why a removal asks: lvpm.lock lists these only as imports.
+pub fn cache_removal_needed(needed: &[(String, String)]) -> String {
+    let list: Vec<String> = needed.iter().map(|(n, v)| format!("{n} {v}")).collect();
+    format!(
+        "lvpm.lock lists {}, which no downloaded copy backs: only an import supplies it",
+        list.join(", ")
+    )
+}
+
+/// What `lvpm cache remove` took out: a line per entry, then the archives deleted.
+pub fn cache_remove(entries: &[CacheEntry], deleted: Archives) -> String {
+    let mut text = String::new();
+    for entry in entries {
+        let kind = match entry.kind {
+            EntryKind::Imported => "imported",
+            EntryKind::Downloaded => "downloaded",
+        };
+        text.push_str(&format!(
+            "removed {} {} ({kind} from {})\n",
+            entry.name, entry.version, entry.origin
+        ));
+    }
+    text.push_str(&format!(
+        "{} removed, {} deleted, {} freed\n",
+        count(entries.len(), "entry", "entries"),
+        count(deleted.count, "archive", "archives"),
+        size(deleted.bytes)
+    ));
     printable(text)
 }
 

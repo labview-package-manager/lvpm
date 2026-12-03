@@ -247,6 +247,66 @@ impl Cache {
         })
     }
 
+    /// The entries of `name` (any case), of `version` only when one is given.
+    pub fn find(&self, name: &str, version: Option<&str>) -> Result<Vec<CacheEntry>> {
+        let wanted = version.map(crate::version::Version::parse);
+        Ok(self
+            .contents(Some(name))?
+            .entries
+            .into_iter()
+            .filter(|e| {
+                wanted
+                    .as_ref()
+                    .is_none_or(|wanted| crate::version::Version::parse(&e.version) == *wanted)
+            })
+            .collect())
+    }
+
+    /// Remove `entries`, then each archive no other entry refers to, and the
+    /// import shortcuts that pointed at it. Returns the archives deleted.
+    /// Installed packages, indexes and the manifest are not touched.
+    pub fn remove_entries(&self, entries: &[CacheEntry]) -> Result<Archives> {
+        let transaction = self.db.unchecked_transaction()?;
+        for entry in entries {
+            transaction.execute(
+                "DELETE FROM packages WHERE name=?1 AND version=?2 AND source_ref=?3",
+                params![entry.name, entry.version, entry.origin],
+            )?;
+        }
+        let mut shas: Vec<&str> = entries.iter().map(|e| e.sha256.as_str()).collect();
+        shas.sort_unstable();
+        shas.dedup();
+        let mut gone = Vec::new();
+        for sha in shas {
+            let held: bool = transaction.query_row(
+                "SELECT EXISTS(SELECT 1 FROM packages WHERE sha256=?1)",
+                params![sha],
+                |row| row.get(0),
+            )?;
+            if !held {
+                transaction.execute("DELETE FROM local_files WHERE sha256=?1", params![sha])?;
+                gone.push(sha);
+            }
+        }
+        transaction.commit()?;
+        let mut deleted = Archives::default();
+        for sha in gone.into_iter().filter(|sha| valid_sha256(sha)) {
+            let blob = self.blob_path(sha);
+            let bytes = std::fs::metadata(&blob).map_or(0, |meta| meta.len());
+            match std::fs::remove_file(&blob) {
+                Ok(()) => {
+                    deleted.count += 1;
+                    deleted.bytes += bytes;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(error).with_context(|| format!("removing {}", blob.display()));
+                }
+            }
+        }
+        Ok(deleted)
+    }
+
     /// Every stored package archive no `packages` row and no index (`sources`
     /// row) refers to, with its size. An archive is a zip (`PK` magic): index
     /// bodies, listings and attestation bundles are text and are not counted.
@@ -728,6 +788,40 @@ mod tests {
         );
         assert!(c.blob_path(&held).is_file());
         assert_eq!(c.contents(Some("B")).unwrap().entries.len(), 2);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn removing_entries_deletes_an_archive_only_when_no_entry_still_refers_to_it() {
+        let root = temp_root("remove");
+        let c = Cache::open(&root).unwrap();
+        let entry = |version: &str| LocalEntry {
+            name: "a".into(),
+            version: version.into(),
+            display_name: None,
+            requires: Vec::new(),
+            lv_min: None,
+        };
+        let shared = c.store(b"PK\x03\x04shared").unwrap();
+        let own = c.store(b"PK\x03\x04own").unwrap();
+        c.record_download(&entry("1.0"), "http://feed/a", &shared, "m")
+            .unwrap();
+        c.record_import(Path::new("a.vip"), None, &entry("1.0"), &shared, "m")
+            .unwrap();
+        c.record_import(Path::new("b.vip"), None, &entry("2.0"), &own, "m")
+            .unwrap();
+
+        let imported = c.find("A", Some("1.0.0")).unwrap();
+        assert_eq!(imported.len(), 2, "any case, and 1.0 is 1.0.0");
+        let one = &imported[..1];
+        assert_eq!(c.remove_entries(one).unwrap(), Archives::default());
+        assert!(c.blob_path(&shared).is_file(), "the other entry keeps it");
+
+        let rest = c.find("a", None).unwrap();
+        let deleted = c.remove_entries(&rest).unwrap();
+        assert_eq!(deleted.count, 2);
+        assert!(!c.blob_path(&shared).exists() && !c.blob_path(&own).exists());
+        assert!(c.contents(None).unwrap().entries.is_empty());
         std::fs::remove_dir_all(&root).ok();
     }
 
