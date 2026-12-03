@@ -164,9 +164,12 @@ async fn run_with_a_refused_first_request(world: &mut CliWorld, command_line: St
     let output = std::thread::scope(|scope| {
         let running = scope.spawn(|| sandbox.run_lvpm(&args, None));
         let deadline = Instant::now() + FIRST_REQUEST_DEADLINE;
-        while feed.hits(&archive) == 0 && Instant::now() < deadline {
+        while feed.hits(&archive) == 0 && !running.is_finished() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
+        // The feed counts a request before it reads the refusal flag: give it
+        // time to refuse this one. The install retries only after two seconds.
+        std::thread::sleep(Duration::from_millis(300));
         feed.accept_archives();
         running.join().expect("the install thread")
     });

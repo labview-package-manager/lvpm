@@ -15,7 +15,7 @@ Feature: a venv install's output is as short as 0.3.1's (#99)
     And a local package "lvpm_lf_fixture" with three libraries that linkfix changes
     When I run "lvpm install lvpm_lf_fixture --no-project"
     Then the exit code is 0
-    And the output has a line matching "3 LabVIEW files looked at in [0-9.]+s: 3 changed"
+    And the output has a line matching "^3 LabVIEW files looked at in [0-9.]+s: 3 changed"
     And the output has no line matching "One\.lvlib|Two\.lvlib|Three\.lvlib"
     And the venv's log has a linkfix_file_changed event for each of "One.lvlib", "Two.lvlib" and "Three.lvlib"
 
@@ -35,7 +35,7 @@ Feature: a venv install's output is as short as 0.3.1's (#99)
     When I run "lvpm install lvpm_shadow_fixture --no-project --relink"
     Then the exit code is 1
     And the output has a line matching "^Error: launching "
-    And the output has a line matching "^warning: LabVIEW 2099 has its own copy of 1 package"
+    And the output has a line matching "^warning: LabVIEW 2099 has its own copy of 1 package in this venv"
     And the output has a line matching "^next: `lvpm launch` starts LabVIEW"
 
   # Current behaviour; the hook-policy slice (hooks = "run" honoured in a venv)
@@ -47,7 +47,7 @@ Feature: a venv install's output is as short as 0.3.1's (#99)
     When I run "lvpm install lvpm_hook_one --no-project"
     Then the exit code is 0
     And the output has a line matching "^2 post-install hook\(s\) not run \(a venv runs no hooks\); `lvpm list` shows which$"
-    And the output has no line matching "lvpm_hook_one.*hooks not run"
+    And the output has no line matching "hooks not run"
     And the output has no line matching "hooks = \"run\""
     And the venv's log names "lvpm_hook_one" and "lvpm_hook_two" in its venv_hooks_not_run event
 
@@ -55,8 +55,8 @@ Feature: a venv install's output is as short as 0.3.1's (#99)
     Given a venv on a stand-in LabVIEW, for a project that reads only the local packages
     And a local package "lvpm_lf_fixture" with three libraries that linkfix changes
     When I run "lvpm install lvpm_lf_fixture --no-project"
-    Then the output has a line matching "^done\. 3 files written in [0-9.]+s\.$"
-    And the output has a line matching "in [0-9.]+s: 3 changed"
+    Then the exit code is 0
+    And the output has a line matching "^done\. 3 files written in [0-9.]+s\.$"
     And the output has a line matching "^install took [0-9.]+s$"
 
   Scenario: a linkfix install does not mention LabVIEW's relink
@@ -64,6 +64,7 @@ Feature: a venv install's output is as short as 0.3.1's (#99)
     And a local package "lvpm_lf_fixture" with three libraries that linkfix changes
     When I run "lvpm install lvpm_lf_fixture --no-project"
     Then the exit code is 0
+    And the output has a line matching "^done\. 3 files written"
     And the output has no line matching "relink: skipped"
 
   Scenario: venv status names the venv's log
