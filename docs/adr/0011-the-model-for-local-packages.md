@@ -4,13 +4,14 @@ Date: 2026-12-03
 
 ## Status
 
-Proposed 2026-12-03. Settles #100, #101 and the open question of #98. It
+Proposed 2026-12-03. Settles #100, #101 and the open question of #98, and adds `cache prune` to #98. It
 amends [ADR 4](0004-sources-first-wins-and-pinning.md) (where local packages
 sit in the order, and decision 1's "versions of one name are never merged":
 an import's versions merge with the winning source's, point 2) and [ADR 9](0009-the-public-defaults-are-one-source.md) (its
 consequence that the cache hides the defaults). It rests on
 [ADR 10](0010-the-lock-records-no-package-source.md): the lock records no
-source, so nothing below is written into it.
+source, so no package row below carries one; the only lock write is the
+`path:` entry in `[inputs] sources` (point 9).
 
 ## Context
 
@@ -42,7 +43,7 @@ import is not declared anywhere. It is one machine's copy of a file.
    which source wins. A name only imports list is taken from them.
 3. **A declared source wins for a version both list.** `[sources]`,
    `sources.local`, a path source and the public defaults all count as
-   declared. The lock holds the version and its SHA-256 and nothing else
+   declared. The lock holds the version and its SHA-256, and no source
    (ADR 10), so it works on every machine. `sync` still finds the bytes by
    SHA-256 in the cache first, so an import that matches downloads nothing.
    An import with other bytes than the declared source's is not used: the lock
@@ -50,9 +51,12 @@ import is not declared anywhere. It is one machine's copy of a file.
 4. **An import is locked only for a version no declared source lists** (an old
    version no index carries, a one-off file). `lvpm lock` then warns, naming
    the file the import came from (`source_ref`), that the version can be
-   synced only on this machine. On another machine `sync` fails with ADR 10's
-   message: the package, version and SHA-256, the sources asked, and
-   `lvpm cache add <file>` or a path source. The lock never records the path.
+   synced only on this machine. A lock built from an import-only version
+   cannot be synced on a machine without that file, and `sync`'s error must
+   say so: ADR 10's message (the package, version and SHA-256 and the sources
+   asked) plus that this version may exist only as a file imported on the
+   machine that locked it, and `lvpm cache add <file>` or a path source as the
+   way out. The lock never records the path.
 5. **The same version imported twice with different bytes:** the newer import
    (`added_at`) is the one used, and `lvpm lock` warns naming both files.
 6. **A pin ignores imports** (`index = "..."`, ADR 4), as before.
@@ -85,9 +89,10 @@ import is not declared anywhere. It is one machine's copy of a file.
    - It takes part in first-source-wins and can be pinned
      (`index = "vendored"`). Private names are what ADR 4 protects, and a
      committed folder holds them.
-   - **Read live, never copied into the cache.** `sync` reads each archive
-     and checks its SHA-256 against the lock, as `sources.local` is read
-     today. A missing folder fails naming it.
+   - **Read live, never imported into the cache** (no entry is made; sync
+     may keep a blob of an archive it read, point 14). `sync` reads each
+     archive and checks its SHA-256 against the lock, as `sources.local` is
+     read today. A missing folder fails naming it.
    - `[inputs] sources` records it as `path:<relative path>`, so a changed
      path makes the lock stale. A changed file does not; the SHA-256 at sync
      decides.
@@ -143,10 +148,14 @@ import is not declared anywhere. It is one machine's copy of a file.
       imported and downloaded loses both entries.
     - A blob with no entry is never matched by name. `cache list` counts
       them on its last line ("and N archives held for sync, X MB") so the
-      space is not hidden, and a later `cache prune` may remove them; it is
-      not part of #98.
-    - After `remove`, a blob that sync stored for the same SHA-256 as a
-      removed entry is also deleted, since the entry's SHA-256 names it. So a
+      space is not hidden.
+    - `lvpm cache prune` removes every blob no entry refers to, and prints
+      the count and size it freed. It touches no entry, installed package,
+      `lvpm.toml` or `lvpm.lock`. A pruned archive that a lock needs is
+      fetched again by the next `sync`; one that exists only as an import has
+      an entry and is not pruned. It is part of #98.
+    - The blob of a removed entry is deleted whether sync or an import
+      stored it, unless another entry still refers to that SHA-256. So a
       removed package is no longer found by SHA-256 either, and `sync`
       fetches it again from the sources.
 15. **A removal the lock needs asks.** When the current project's `lvpm.lock`
