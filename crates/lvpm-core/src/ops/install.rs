@@ -662,12 +662,13 @@ fn install_one(
         // A LabVIEW installation or a venv warns per package, once the install
         // is done.
         Verdict::Skip(reason) if session.target().is_some() => {
-            let venv = session.venv().is_some();
-            let skip = hook_skip_for(&pkg, venv, reason, opts);
-            if venv {
-                // A venv counts what it held back once, at the end; a preview
-                // held nothing back. The hooks it never runs are named here.
-                if skip.is_some() && !opts.dry_run {
+            let in_venv = session.venv().is_some();
+            let skip = hook_skip_for(&pkg, in_venv, reason, opts);
+            if in_venv {
+                // A venv counts what nothing allowed once, at the end; a
+                // preview held nothing back. The hooks it never runs are named
+                // here. A headless hold is not counted: only `--hooks` lifts it.
+                if skip.is_some() && !opts.dry_run && reason == SkipReason::NotAllowed {
                     session.venv_hooks_not_run.push(pkg.entry.name.clone());
                 }
                 report_hooks_a_venv_never_runs(env, &pkg);
@@ -892,7 +893,7 @@ fn unpack(
     };
     // A venv runs PostInstall only: PreInstall needs the files not yet landed.
     if run
-        && session.venv().is_none()
+        && (session.venv().is_none() || venv_runs(HookKind::PreInstall.name()))
         && let (Some(vi), Some(t)) = (&pre, &pkg.roots.target)
     {
         let planned: Vec<String> = pkg

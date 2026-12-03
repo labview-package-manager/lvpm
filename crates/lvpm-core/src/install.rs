@@ -655,8 +655,10 @@ pub fn mark_hook_ran_for(
     ran_for: &Manifest,
     hook: crate::events::HookKind,
 ) -> Result<()> {
-    read_current_record(roots, ran_for)?;
-    mark_hook_ran(roots, &ran_for.name, hook)
+    let mut m = read_current_record(roots, ran_for)?;
+    let prefix = format!("{}=", hook.name());
+    m.skipped_hooks.retain(|h| !h.starts_with(&prefix));
+    write_manifest(roots, &m)
 }
 
 /// The record on disk, which must still be the one the hook ran from.

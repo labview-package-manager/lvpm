@@ -5,7 +5,8 @@ Date: 2026-12-03
 ## Status
 
 Proposed 2026-12-03. Amends [ADR 3](0003-install-hooks-off-by-default.md)
-decision 1 ("Venvs never run them"). Settles #115.
+decisions 1 and 4 ("Venvs never run them"; uninstall hooks follow the install
+hook, which a venv breaks on purpose). Settles #115.
 
 ## Context
 

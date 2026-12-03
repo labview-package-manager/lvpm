@@ -1089,6 +1089,19 @@ pre = {RUN}
     }
 
     #[test]
+    fn a_named_install_into_a_venv_follows_the_user_config_allowlist() {
+        for (listed, started_hooks) in [("hooked", vec![post("hooked")]), ("other", vec![])] {
+            let bed = Bed::new("venv-config");
+            bed.package("hooked", "1.0", "", POST);
+            let _venv = venv_in(&bed.root);
+            let sink = Recorded::default();
+            let env = bed.env(&sink, &[listed]);
+            install_package(&env, Some("hooked"), &options(false)).unwrap();
+            assert_eq!(started(&sink.events()), started_hooks, "config: {listed}");
+        }
+    }
+
+    #[test]
     fn a_venv_dry_run_starts_nothing_and_counts_nothing_held_back() {
         let bed = Bed::new("venv-dry");
         bed.package("hooked", "1.0", "", POST);
@@ -1146,7 +1159,7 @@ pre = {RUN}
     }
 
     #[test]
-    fn run_hooks_inside_a_project_with_a_venv_runs_the_hook_in_the_venv() {
+    fn run_hooks_inside_a_project_with_a_venv_reads_the_venv_record() {
         let bed = Bed::new("venv-rerun");
         bed.package("hooked", "1.0", "", POST);
         bed.manifest(

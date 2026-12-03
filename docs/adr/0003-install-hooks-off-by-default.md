@@ -4,7 +4,12 @@ Date: 2026-10-26
 
 ## Status
 
-Accepted, amended by 12
+Accepted
+
+Amended by [ADR 12](0012-a-venv-runs-an-allowed-post-install.md) (proposed)
+on 2026-12-03: decision 1's "Venvs never run them" no longer holds. A venv runs
+an allowed PostInstall, and nothing else, so decision 4 does not hold there
+either: its uninstall hooks never run.
 
 ## Context
 

@@ -11,7 +11,7 @@ each hook VI's link table and diagram strings (`tools/linkfix/linkobjs.py`,
 that matter in a LabVIEW installation.
 
 A venv install runs PostInstall only, and only for a package the root
-`lvpm.toml` allows or with `--hooks` ([Hooks](labview-integration.md#hooks));
+`lvpm.toml` allows (or, with no project, the user config), or with `--hooks` ([Hooks](labview-integration.md#hooks));
 `lvpm run-hooks` runs a kept one by hand. "Hook not needed" below means the package works without it.
 
 | Package | Checked | Status |
@@ -105,8 +105,9 @@ DQMH Framework: Palette. Checked: 7.1.2.1547.
   LabVIEW installation, not the venv. A venv not running it keeps that
   installation as it was.
 - **The DQMH install marker.** Each Delacor package's PreInstall creates
-  `DQMH Install In Progress.txt` and its PostInstall deletes it. A venv runs
-  neither, so the marker never exists.
+  `DQMH Install In Progress.txt` and its PostInstall deletes it. A venv never
+  runs the PreInstall, so the marker is never created, and an allowed PostInstall
+  finds nothing to delete.
 
 ### `ni_lib_advanced_http_client_api`
 
