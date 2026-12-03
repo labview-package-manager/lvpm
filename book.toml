@@ -15,7 +15,7 @@ command = "mdbook-mermaid"
 
 [output.html]
 site-url = "/lvpm/"
-git-repository-url = "https://github.com/ThatsTheEnd/lvpm"
-edit-url-template = "https://github.com/ThatsTheEnd/lvpm/edit/main/docs/{path}"
+git-repository-url = "https://github.com/labview-package-manager/lvpm"
+edit-url-template = "https://github.com/labview-package-manager/lvpm/edit/main/docs/{path}"
 # Written by `mdbook-mermaid install .`, not committed.
 additional-js = ["mermaid.min.js", "mermaid-init.js"]
