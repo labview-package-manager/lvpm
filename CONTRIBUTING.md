@@ -193,8 +193,10 @@ no package version. A release candidate is `vX.Y.Z-rc.N` on a commit whose
 starts release.yml, and dist marks an rc a pre-release because of its suffix
 (mark-prerelease.yml only handles `vX.Y.Z` tags).
 The tag-pushing account needs tag rules that allow `v*`. For a final release,
-check the version is free first with `ci/version-check.sh --release` (it
-rejects rc versions).
+check the version is free first with `git ls-remote --tags <remote>`
+(`ci/version-check.sh --release` also works in a clone that holds only this
+repository's tags; it rejects rc versions). Never `git push --tags`: a clone
+may hold tags from the fork.
 
 The first release on `main` is v0.4.0. `release-please-config.json` pins it
 with `"release-as": "0.4.0"`, and the manifest and `Cargo.toml` stay at 0.3.1,
@@ -282,8 +284,8 @@ A release is two runs on [Actions](https://github.com/ThatsTheEnd/lvpm/actions):
 3. If **Release** failed, re-run its failed jobs. dist creates the release
    only after every build passed, so a failed build publishes nothing.
 
-Releases before v0.4.0 (v0.3.1 and older) are in the repository this one
-was forked from. Releases here start at v0.4.0.
+Releases up to v0.3.1 are in this repository's earlier history. v0.4.0 to
+v0.27.0 exist only on the ThatsTheEnd/lvpm fork. Releases here start at v0.4.0.
 
 ### Test a local release installation
 
