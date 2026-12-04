@@ -1332,6 +1332,7 @@ mod tests {
             palette_files: Vec::new(),
             dependencies: Vec::new(),
             skipped_hooks: Vec::new(),
+            post_install: None,
             relinked: false,
             relink_folders: Vec::new(),
             post_install_vi: None,

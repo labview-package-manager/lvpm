@@ -59,6 +59,10 @@ pub struct Manifest {
     /// and be retried.
     #[serde(default)]
     pub post_install_vi: Option<String>,
+    /// How the PostInstall of a package that ships one stands. Absent for a
+    /// package with none, and in records written before lvpm kept it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post_install: Option<PostInstall>,
     /// Where `PreInstall.vi` was extracted to, when the package ships one. It
     /// has already run by the time this manifest exists — kept for the record
     /// and so uninstall can clean it up.
@@ -79,6 +83,17 @@ pub struct Manifest {
     /// Manifests written before it was recorded have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive_sha256: Option<String>,
+}
+
+/// Whether a package's PostInstall hook has run: `Pending` until it does
+/// (nothing allowed it yet, or the install stopped first), `Failed` when it ran
+/// and did not succeed. `lvpm run-hooks` sets either right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PostInstall {
+    Pending,
+    Ran,
+    Failed,
 }
 
 impl Manifest {
@@ -105,10 +120,18 @@ impl Manifest {
         self.skipped_hooks.retain(|h| !h.starts_with(&prefix));
     }
 
+    /// A PostInstall that ran is `Ran`; no other hook is tracked.
+    fn ran(&mut self, hook: crate::events::HookKind) {
+        if hook == crate::events::HookKind::PostInstall {
+            self.post_install = self.post_install.map(|_| PostInstall::Ran);
+        }
+    }
+
     /// Forget every skipped hook, install ones and uninstall ones alike: the
     /// user ran the package's install hook by hand, so none is held back.
     pub fn clear_skipped_hooks(&mut self) {
         self.skipped_hooks.clear();
+        self.post_install = self.post_install.map(|_| PostInstall::Ran);
     }
 }
 
@@ -548,6 +571,7 @@ pub(crate) fn unpack_to(
             None => Vec::new(),
         },
         relinked: false,
+        post_install: post_install_vi.is_some().then_some(PostInstall::Pending),
         post_install_vi: post_install_vi.map(|p| p.to_string_lossy().replace('\\', "/")),
         pre_install_vi: pre_install_vi.map(|p| p.to_string_lossy().replace('\\', "/")),
         pre_uninstall_vi: pre_uninstall_vi.map(|p| p.to_string_lossy().replace('\\', "/")),
@@ -639,6 +663,25 @@ pub fn mark_hook_skipped(roots: &Roots, name: &str, hook: &str) -> Result<()> {
 pub fn mark_hook_ran(roots: &Roots, name: &str, hook: crate::events::HookKind) -> Result<()> {
     let mut m = read_manifest(roots, name)?;
     m.forget_skipped(hook);
+    m.ran(hook);
+    write_manifest(roots, &m)
+}
+
+/// Record that the package's PostInstall ran and failed. `ran_for` is the
+/// record it ran from, as for [`mark_hook_ran_for`]; with none, the one on disk.
+pub fn mark_post_install_failed(
+    roots: &Roots,
+    name: &str,
+    ran_for: Option<&Manifest>,
+) -> Result<()> {
+    let mut m = match ran_for {
+        Some(r) => read_current_record(roots, r)?,
+        None => read_manifest(roots, name)?,
+    };
+    if m.post_install.is_none() {
+        return Ok(());
+    }
+    m.post_install = Some(PostInstall::Failed);
     write_manifest(roots, &m)
 }
 
@@ -662,6 +705,7 @@ pub fn mark_hook_ran_for(
 ) -> Result<()> {
     let mut m = read_current_record(roots, ran_for)?;
     m.forget_skipped(hook);
+    m.ran(hook);
     write_manifest(roots, &m)
 }
 
@@ -879,6 +923,7 @@ mod tests {
             palette_files: Vec::new(),
             dependencies: Vec::new(),
             skipped_hooks: Vec::new(),
+            post_install: None,
             relinked: false,
             relink_folders: Vec::new(),
             post_install_vi: None,

@@ -1180,11 +1180,12 @@ fn post_install_hooks(env: &OpEnv, session: &mut InstallSession, opts: &InstallO
                 timeout_secs: opts.relink.timeout,
             },
         );
-        // The copy listed it as owed; one that failed stays listed.
-        if ran
-            && let Err(e) =
-                install::mark_hook_ran(session.store(), &hook.package, HookKind::PostInstall)
-        {
+        // The copy listed it as owed; one that failed stays listed, marked failed.
+        let marked = match ran {
+            true => install::mark_hook_ran(session.store(), &hook.package, HookKind::PostInstall),
+            false => install::mark_post_install_failed(session.store(), &hook.package, None),
+        };
+        if let Err(e) = marked {
             env.sink.emit(Event::HookRecordNotUpdated {
                 package: hook.package.clone(),
                 error: format!("{e:#}"),

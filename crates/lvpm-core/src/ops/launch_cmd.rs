@@ -4,9 +4,10 @@
 //! the user's from the moment it appears.
 
 use super::env::{Destination, OpEnv};
+use super::hook_policy::{HookAllow, HookContext, Verdict};
 use super::sync::{Selection, plan_sync};
 use crate::events::{Event, SyncStep};
-use crate::install::{self, Manifest};
+use crate::install::{self, Manifest, PostInstall};
 use crate::launch;
 use crate::lockfile::{self, Lockfile};
 use crate::paths;
@@ -152,18 +153,58 @@ fn check_against_lock(env: &OpEnv, venv: &Venv) -> Result<()> {
     if let Err(why) = crate::palette::verify(&venv.store()) {
         found.push(format!("palettes: {why:#}"));
     }
-    if found.is_empty() {
+    let allow = HookAllow::for_command(&env.config, Some(&project));
+    let hooks = hook_problems(&allow, &installed);
+    if found.is_empty() && hooks.is_empty() {
         return Ok(());
     }
-    let mut why = format!("the venv does not match {}:", lock_path.display());
-    for problem in &found {
-        why.push_str("\n  ");
+    let mut why = match found.is_empty() {
+        true => "a PostInstall hook the project allows has not completed:".to_string(),
+        false => format!("the venv does not match {}:", lock_path.display()),
+    };
+    for problem in found.iter().chain(&hooks) {
+        why.push_str(
+            "
+  ",
+        );
         why.push_str(problem);
     }
-    why.push_str(
-        "\nrun `lvpm sync` to bring it in line, or `lvpm launch --no-check` to start anyway",
-    );
+    why.push_str(match found.is_empty() {
+        true => {
+            "
+run the `lvpm run-hooks` command above, or `lvpm launch --no-check` to start anyway"
+        }
+        false => {
+            "
+run `lvpm sync` to bring it in line, or `lvpm launch --no-check` to start anyway"
+        }
+    });
     bail!(why)
+}
+
+/// The packages whose PostInstall the project allows to run but which has not
+/// completed, one line each, naming the command that runs it. A package nothing
+/// allows keeps its hook pending without blocking the launch.
+fn hook_problems(allow: &HookAllow, installed: &[Manifest]) -> Vec<String> {
+    let cx = HookContext {
+        headless: false,
+        forced: false,
+    };
+    (installed.iter())
+        .filter(|m| allow.verdict(cx, &m.name) == Verdict::Run)
+        .filter_map(|m| {
+            let state = match m.post_install? {
+                PostInstall::Pending => "has not run",
+                PostInstall::Failed => "failed",
+                PostInstall::Ran => return None,
+            };
+            Some(format!(
+                "{}: its PostInstall hook {state} (run `lvpm run-hooks {}`)",
+                m.name,
+                super::env::shell_word(&m.name)
+            ))
+        })
+        .collect()
 }
 
 /// Every way the venv's install records fall short of `lock`, one line each:
@@ -245,6 +286,7 @@ mod tests {
             palette_files: Vec::new(),
             dependencies: Vec::new(),
             skipped_hooks: Vec::new(),
+            post_install: None,
             relinked,
             relink_folders: Vec::new(),
             post_install_vi: None,
@@ -277,6 +319,46 @@ mod tests {
             packages,
             unresolved: Vec::new(),
         }
+    }
+
+    #[test]
+    fn only_an_allowed_package_with_a_pending_or_failed_post_install_blocks_launch() {
+        let project = crate::project::parse(
+            "[dependencies]
+late = { version = \"1\", hooks = \"run\" }
+bad = { version = \"1\", hooks = \"run\" }
+done = { version = \"1\", hooks = \"run\" }
+held = \"1\"
+",
+        )
+        .unwrap();
+        let config = crate::config::Config {
+            log_dir: Default::default(),
+            venv_title: Default::default(),
+            cache: PathBuf::from("cache"),
+            hooks_run: Vec::new(),
+            local_sources: Vec::new(),
+            venv_dir: PathBuf::from(".lv-venv"),
+        };
+        let allow = HookAllow::for_command(&config, Some(&project));
+        let with = |name: &str, state| Manifest {
+            post_install: state,
+            ..record(name, "1.0", &[], false)
+        };
+        let installed = [
+            with("late", Some(PostInstall::Pending)),
+            with("bad", Some(PostInstall::Failed)),
+            with("done", Some(PostInstall::Ran)),
+            with("held", Some(PostInstall::Pending)),
+            with("old", None),
+        ];
+        assert_eq!(
+            hook_problems(&allow, &installed),
+            [
+                "late: its PostInstall hook has not run (run `lvpm run-hooks late`)",
+                "bad: its PostInstall hook failed (run `lvpm run-hooks bad`)",
+            ]
+        );
     }
 
     #[test]

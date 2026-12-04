@@ -358,6 +358,7 @@ mod tests {
             palette_files: Vec::new(),
             dependencies: Vec::new(),
             skipped_hooks: skipped_hooks.iter().map(|h| h.to_string()).collect(),
+            post_install: None,
             relinked,
             relink_folders: Vec::new(),
             post_install_vi: None,

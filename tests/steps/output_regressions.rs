@@ -137,6 +137,27 @@ async fn record_relinked(world: &mut CliWorld, name: String) {
     std::fs::write(&path, serde_json::to_vec_pretty(&data).expect("render")).expect("write");
 }
 
+#[then(regex = r#"^the install record of "([^"]+)" says post_install "([^"]+)"$"#)]
+async fn record_post_install(world: &mut CliWorld, name: String, state: String) {
+    let text = std::fs::read(record(world, &name)).expect("read the record");
+    let data: serde_json::Value = serde_json::from_slice(&text).expect("a JSON record");
+    assert_eq!(data["post_install"], state.as_str(), "{data}");
+}
+
+/// The project's `lvpm.toml` depends on the package and allows its hooks.
+#[given(regex = r#"^lvpm\.toml allows "([^"]+)" to run its hooks$"#)]
+async fn manifest_allows_hooks(world: &mut CliWorld, name: String) {
+    let path = world.sandbox.work_dir().join("lvpm.toml");
+    let mut text = std::fs::read_to_string(&path).expect("read lvpm.toml");
+    text.push_str(&format!(
+        "
+[dependencies]
+{name} = {{ version = \"*\", hooks = \"run\" }}
+"
+    ));
+    std::fs::write(&path, text).expect("write lvpm.toml");
+}
+
 #[given(regex = r#"^the install record of "([^"]+)" is not valid JSON$"#)]
 async fn record_broken(world: &mut CliWorld, name: String) {
     std::fs::write(record(world, &name), b"{ not json").expect("write the record");

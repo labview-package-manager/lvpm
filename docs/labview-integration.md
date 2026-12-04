@@ -153,6 +153,13 @@ failed, already listed their install hooks as skipped. Their uninstall hooks
 no longer run: run `lvpm run-hooks <pkg>` to get them back. `lvpm list` shows
 which hooks a package skipped.
 
+The install record also keeps `post_install`: `pending` until the PostInstall
+has run, `ran` once it did, `failed` when it ran and did not succeed (set by
+the install and by `lvpm run-hooks`). It is absent for a package with no
+PostInstall and in records written before lvpm kept it, and it is not in
+`lvpm.lock`. `lvpm launch` refuses a venv holding an allowed package whose
+`post_install` is `pending` or `failed`, and names `lvpm run-hooks <pkg>`.
+
 ### Script-VI hooks
 
 The install hooks a package declares are extracted from the archive and run
