@@ -43,7 +43,7 @@ This folder is this fork's direction. The upstream author's plan stays in
 Each one is usable on its own. Ticks mean done.
 
 **M0 — consume (done)**
-- [x] Install from VIPM/NI indexes and folders; hooks run on a developer machine only for allowed packages, never run in a venv, and are skipped headless unless `--hooks` is given
+- [x] Install from VIPM/NI indexes and folders; hooks run on a developer machine only for allowed packages, run in a venv only as an allowed PostInstall (ADR 12), and are skipped headless unless `--hooks` is given
 - [x] Per-project venvs, `lvpm launch`, relink, refresh, headless
 - [x] NIPM dependencies checked
 

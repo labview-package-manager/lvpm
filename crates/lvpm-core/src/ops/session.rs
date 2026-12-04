@@ -9,7 +9,7 @@
 //! [`finish`]: super::install::finish
 
 use super::env::{Destination, OpEnv};
-use super::hooks::{HookCall, PostInstallHook, run_reported_hook};
+use super::hooks::{HookCall, HookLink, PostInstallHook, run_reported_hook};
 use super::resave::Resaver;
 use super::staging::Staging;
 use crate::cache::{Cache, Stored};
@@ -22,7 +22,6 @@ use crate::oci::{self, Access, Oci};
 use crate::target::{LvTarget, Roots};
 use crate::venv::Venv;
 use crate::verify::{Invalid, Outcome};
-use crate::viserver::Connection;
 use anyhow::Result;
 use reqwest::blocking::Client;
 use std::path::{Path, PathBuf};
@@ -178,7 +177,7 @@ pub struct InstallSession {
     downloads: Option<Downloads>,
     /// Opened by the first hook and shared by the rest, so a LabVIEW is asked
     /// once however many packages have hooks.
-    hook_connection: Option<Connection>,
+    hook_connection: Option<HookLink>,
     /// Per package, in install order: the folders its files landed in.
     /// Relinking happens after every package is on disk, so no package can be
     /// relinked against a dependency that is not there yet.
@@ -188,8 +187,8 @@ pub struct InstallSession {
     /// PostInstall hooks extracted so far, executed only after the relink
     /// pass has made them runnable.
     pub(super) post_install_hooks: Vec<PostInstallHook>,
-    /// Packages of a venv install that declare a PostInstall hook, which a venv
-    /// never runs; told once, as a count, when the install is done.
+    /// Packages of a venv install whose PostInstall hook was held back because
+    /// nothing allowed it; told once, as a count, when the install is done.
     pub(super) venv_hooks_not_run: Vec<String>,
     /// The LabVIEW a venv install with `--resave` resaves its staged packages in.
     pub(super) resaver: Resaver,
@@ -265,7 +264,11 @@ impl InstallSession {
     /// Run one hook on the session's VI Server connection, opening it if no
     /// hook has yet, and report how it went. Whether it ran to the end.
     pub fn run_hook(&mut self, env: &OpEnv, target: &LvTarget, call: &HookCall) -> bool {
-        run_reported_hook(env, &mut self.hook_connection, target, call)
+        let venv = match &self.dest {
+            Destination::Venv(v) => Some(v),
+            _ => None,
+        };
+        run_reported_hook(env, &mut self.hook_connection, target, venv, call)
     }
 
     /// Resave a staged venv package; anywhere else there is nothing to do.
@@ -278,8 +281,8 @@ impl InstallSession {
 
     /// Let go of the hook connection: the hooks that follow open their own.
     pub fn close_hook_connection(&mut self) {
-        if let Some(connection) = self.hook_connection.take() {
-            connection.close();
+        if let Some(link) = self.hook_connection.take() {
+            link.close();
         }
     }
 }

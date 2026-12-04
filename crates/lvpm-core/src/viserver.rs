@@ -1157,6 +1157,13 @@ fn describe_error(code: i32) -> &'static str {
 }
 
 impl Connection {
+    /// How long a call may go unanswered from now on.
+    pub fn set_timeout(&self, timeout: Duration) -> Result<()> {
+        self.sock.set_read_timeout(Some(timeout))?;
+        self.sock.set_write_timeout(Some(timeout))?;
+        Ok(())
+    }
+
     /// Connect and complete the handshake.
     pub fn connect(host: &str, port: u16, timeout: Duration) -> Result<Connection> {
         let addr = format!("{host}:{port}");

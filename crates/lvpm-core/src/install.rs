@@ -33,8 +33,8 @@ pub struct Manifest {
     /// [`records_without_dependencies`].
     #[serde(default)]
     pub dependencies: Vec<String>,
-    /// Hooks the package declares that were not run: every one in a venv
-    /// (hooks act on a LabVIEW installation, and a venv is not one), every
+    /// Hooks the package declares that were not run: every one in a venv but
+    /// a PostInstall that ran (a venv runs no other), every
     /// one of a package the install skipped (nothing allowed its hooks, or
     /// LabVIEW ran headless), and otherwise only a PostInstall that failed.
     /// Uninstall hooks of a package that ran its install hooks are not
@@ -97,6 +97,12 @@ impl Manifest {
     /// hooks did not all run, so its uninstall hooks stay off too.
     pub fn any_hook_skipped(&self) -> bool {
         !self.skipped_hooks.is_empty()
+    }
+
+    /// Stop listing `hook` as not run; the others stay listed.
+    pub fn forget_skipped(&mut self, hook: crate::events::HookKind) {
+        let prefix = format!("{}=", hook.name());
+        self.skipped_hooks.retain(|h| !h.starts_with(&prefix));
     }
 
     /// Forget every skipped hook, install ones and uninstall ones alike: the
@@ -632,8 +638,7 @@ pub fn mark_hook_skipped(roots: &Roots, name: &str, hook: &str) -> Result<()> {
 /// Record that `hook` has run: the record stops listing it as not run.
 pub fn mark_hook_ran(roots: &Roots, name: &str, hook: crate::events::HookKind) -> Result<()> {
     let mut m = read_manifest(roots, name)?;
-    let prefix = format!("{}=", hook.name());
-    m.skipped_hooks.retain(|h| !h.starts_with(&prefix));
+    m.forget_skipped(hook);
     write_manifest(roots, &m)
 }
 
@@ -644,12 +649,29 @@ pub fn mark_hook_ran(roots: &Roots, name: &str, hook: crate::events::HookKind) -
 // them (or within the same second) is not caught; add a store lock if lvpm ever
 // supports two commands on one installation at once.
 pub fn clear_skipped_hooks(roots: &Roots, ran_for: &Manifest) -> Result<()> {
-    let mut m = read_manifest(roots, &ran_for.name)?;
+    let mut m = read_current_record(roots, ran_for)?;
+    m.clear_skipped_hooks();
+    write_manifest(roots, &m)
+}
+
+/// Like [`clear_skipped_hooks`], for the one `hook` a venv runs by hand.
+pub fn mark_hook_ran_for(
+    roots: &Roots,
+    ran_for: &Manifest,
+    hook: crate::events::HookKind,
+) -> Result<()> {
+    let mut m = read_current_record(roots, ran_for)?;
+    m.forget_skipped(hook);
+    write_manifest(roots, &m)
+}
+
+/// The record on disk, which must still be the one the hook ran from.
+fn read_current_record(roots: &Roots, ran_for: &Manifest) -> Result<Manifest> {
+    let m = read_manifest(roots, &ran_for.name)?;
     if (m.installed_at, &m.version) != (ran_for.installed_at, &ran_for.version) {
         bail!("{} was reinstalled while its hook ran", m.name);
     }
-    m.clear_skipped_hooks();
-    write_manifest(roots, &m)
+    Ok(m)
 }
 
 /// The install record is a file on disk, and uninstall deletes and runs what

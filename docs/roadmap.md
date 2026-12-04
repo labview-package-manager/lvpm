@@ -39,8 +39,8 @@ wins over the overlay; `LVAddons.AdditionalLocations` needs LabVIEW 2024 Q1.
 
 ### Iteration 2 - WIP
 
-- ~~**Install hooks in a venv.**~~ Done upstream; this fork still runs no
-  hook in a venv ([usage](usage.md#install-hooks)). Upstream, `PostInstall` now runs in the venv's
+- ~~**Install hooks in a venv.**~~ Done upstream, and in this fork: an allowed
+  package's PostInstall runs in a venv ([usage](usage.md#install-hooks)). Upstream, `PostInstall` now runs in the venv's
   own instance, sharing the one LabVIEW the install already starts, and
   `lvpm run-hooks` is venv-aware too. Confirmed on
   `ni_lib_advanced_http_client_api`: it ships both `lvwebclient_32.dll` and
