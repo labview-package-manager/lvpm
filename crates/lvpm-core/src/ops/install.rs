@@ -1180,7 +1180,11 @@ fn post_install_hooks(env: &OpEnv, session: &mut InstallSession, opts: &InstallO
                 timeout_secs: opts.relink.timeout,
             },
         );
-        // The copy listed it as owed; one that failed stays listed.
+        // The copy listed it as owed; one that failed stays listed, marked failed.
+        // A failure the record cannot note is not reported: the package stays pending.
+        if !ran {
+            let _ = install::mark_post_install_failed(session.store(), &hook.package, None);
+        }
         if ran
             && let Err(e) =
                 install::mark_hook_ran(session.store(), &hook.package, HookKind::PostInstall)

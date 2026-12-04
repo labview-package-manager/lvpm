@@ -27,7 +27,7 @@ use crate::manifest_edit::{self, DependencyTable};
 use crate::project::{self, Constraint, PackageArg, PackageArgError, Project};
 use crate::solve;
 use anyhow::{Context, anyhow};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Put `spec` (`name`, or `name@constraint`) in `table` of `lvpm.toml`, lock,
 /// and sync the destination. Without a constraint the entry is a floor at the
@@ -329,7 +329,13 @@ impl Prepared {
                 index: pinned_to,
             }),
         };
-        Edit::of(text, change, table, self.is_new_group(table))
+        Edit::of(
+            text,
+            &self.found.1.dir,
+            change,
+            table,
+            self.is_new_group(table),
+        )
     }
 
     /// The table is a `[dependency-groups]` table the manifest does not have yet.
@@ -349,7 +355,7 @@ impl Prepared {
             constraint: constraint_text(constraint),
         };
         let text = manifest_edit::remove(&self.text, table, entry)?;
-        Edit::of(text, Some(change), table, false)
+        Edit::of(text, &self.found.1.dir, Some(change), table, false)
     }
 
     /// Why `name` is not in `table`: every other table that holds it, else none.
@@ -396,11 +402,13 @@ struct Edit {
 impl Edit {
     fn of(
         text: String,
+        dir: &Path,
         change: Option<ManifestEdit>,
         table: &DependencyTable,
         created_table: bool,
     ) -> Result<Edit, EditError> {
-        let project = project::parse(&text).context("parsing the new manifest")?;
+        let mut project = project::parse(&text).context("parsing the new manifest")?;
+        project.dir = dir.to_path_buf();
         let (dev, group) = table.flags();
         Ok(Edit {
             text,
