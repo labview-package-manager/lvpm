@@ -313,10 +313,36 @@ impl Cache {
                 unreferenced.push(sha);
             }
         }
-        // Move each archive aside before the commit: a failure puts them back
-        // and keeps the rows, so no entry is left without its archive.
+        self.delete_archives(transaction, &unreferenced)
+    }
+
+    /// Remove every archive no entry and no index refers to (the ones `cache
+    /// list` counts as held for sync). Returns what was deleted.
+    pub fn prune(&self) -> Result<Archives> {
+        // Listed under the write lock: an archive recorded since is not in it.
+        let transaction = self.write_transaction()?;
+        let shas: Vec<String> = self
+            .unreferenced()?
+            .into_iter()
+            .map(|(sha, _)| sha)
+            .collect();
+        let shas: Vec<&str> = shas.iter().map(String::as_str).collect();
+        for sha in &shas {
+            transaction.execute("DELETE FROM local_files WHERE sha256=?1", params![sha])?;
+        }
+        self.delete_archives(transaction, &shas)
+    }
+
+    /// Delete the archives of `shas`, then commit `transaction`. Each archive
+    /// is moved aside first: a failure puts them back and keeps the rows, so
+    /// no entry is left without its archive.
+    fn delete_archives(
+        &self,
+        transaction: rusqlite::Transaction<'_>,
+        shas: &[&str],
+    ) -> Result<Archives> {
         let mut staged: Vec<(PathBuf, PathBuf, u64)> = Vec::new();
-        for sha in unreferenced.into_iter().filter(|sha| valid_sha256(sha)) {
+        for sha in shas.iter().copied().filter(|sha| valid_sha256(sha)) {
             let blob = self.blob_path(sha);
             let Ok(bytes) = std::fs::metadata(&blob).map(|meta| meta.len()) else {
                 continue;
@@ -381,11 +407,18 @@ impl Cache {
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
         let mut blobs = Vec::new();
-        let Ok(shards) = std::fs::read_dir(self.root.join("content").join("sha256")) else {
-            return Ok(blobs);
+        let shards = match std::fs::read_dir(self.root.join("content").join("sha256")) {
+            Ok(shards) => shards,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(blobs),
+            Err(error) => return Err(error.into()),
         };
         for shard in shards {
-            for blob in std::fs::read_dir(shard?.path())? {
+            let shard = shard?;
+            // A stray file beside the shard folders (a `.DS_Store`) is no shard.
+            if !shard.file_type()?.is_dir() {
+                continue;
+            }
+            for blob in std::fs::read_dir(shard.path())? {
                 let blob = blob?;
                 let sha = blob.file_name().to_string_lossy().into_owned();
                 if valid_sha256(&sha) && !referenced.contains(&sha) && is_zip(&blob.path()) {
@@ -1004,6 +1037,63 @@ mod tests {
         assert_eq!(c.remove_entries(&twice).unwrap(), Archives::default());
         assert!(c.blob_path(&sha).is_file(), "an index still refers to it");
         assert!(c.find("a", None).unwrap().is_empty());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn pruning_deletes_only_the_archives_nothing_refers_to() {
+        let root = temp_root("prune");
+        let c = Cache::open(&root).unwrap();
+        let entry = LocalEntry {
+            name: "a".into(),
+            version: "1.0".into(),
+            display_name: None,
+            requires: Vec::new(),
+            lv_min: None,
+        };
+        let kept = c.store(b"PK\x03\x04kept").unwrap();
+        let indexed = c.store(b"PK\x03\x04indexed").unwrap();
+        let held = c.store(b"PK\x03\x04held").unwrap();
+        let text = c.store(b"not a zip").unwrap();
+        std::fs::write(root.join("content").join("sha256").join(".DS_Store"), b"x").unwrap();
+        c.record_import(Path::new("a.vip"), None, &entry, &kept, "m")
+            .unwrap();
+        c.db.execute(
+            "INSERT INTO sources (ref, kind, base_url, sha256, fetched_at) VALUES ('feed', 'x', 'http://feed', ?1, 0)",
+            params![indexed],
+        )
+        .unwrap();
+
+        c.db.execute(
+            "INSERT INTO local_files (path, size, modified, entry, sha256) VALUES ('h.vip', '1', '1', '{}', ?1)",
+            params![held],
+        )
+        .unwrap();
+
+        let deleted = c.prune().unwrap();
+        let rows: i64 =
+            c.db.query_row(
+                "SELECT COUNT(*) FROM local_files WHERE sha256=?1",
+                params![held],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(rows, 0, "the shortcut to a pruned archive goes with it");
+        assert_eq!(
+            deleted,
+            Archives {
+                count: 1,
+                bytes: b"PK\x03\x04held".len() as u64
+            }
+        );
+        assert!(!c.blob_path(&held).exists());
+        assert!(c.blob_path(&kept).is_file() && c.blob_path(&indexed).is_file());
+        assert!(
+            c.blob_path(&text).is_file(),
+            "an index body is not an archive"
+        );
+        assert_eq!(c.prune().unwrap(), Archives::default(), "nothing left");
+        assert_eq!(c.find("a", None).unwrap().len(), 1);
         std::fs::remove_dir_all(&root).ok();
     }
 

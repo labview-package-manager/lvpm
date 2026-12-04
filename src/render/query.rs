@@ -316,6 +316,16 @@ pub fn cache_remove(entries: &[CacheEntry], deleted: Archives) -> String {
     printable(text)
 }
 
+/// What `lvpm cache prune` removed.
+pub fn cache_prune(deleted: Archives) -> String {
+    format!(
+        "removed {}, {} freed
+",
+        count(deleted.count, "archive", "archives"),
+        size(deleted.bytes)
+    )
+}
+
 /// What `lvpm cache refresh` read: each source, then the total.
 pub fn cache_refresh(catalog: &Catalog) -> String {
     let mut text = String::new();
@@ -366,6 +376,7 @@ mod tests {
             palette_files: Vec::new(),
             dependencies: Vec::new(),
             skipped_hooks: skipped_hooks.iter().map(|h| h.to_string()).collect(),
+            post_install: None,
             relinked,
             relink_folders: Vec::new(),
             post_install_vi: None,
@@ -539,6 +550,19 @@ mod tests {
         assert!(
             removed.ends_with("1 entry removed, 1 archive deleted, 10 B freed\n"),
             "{removed:?}"
+        );
+    }
+
+    #[test]
+    fn a_prune_says_how_many_archives_and_how_much_space() {
+        let text = cache_prune(Archives {
+            count: 2,
+            bytes: 2048,
+        });
+        assert_eq!(
+            text,
+            "removed 2 archives, 2.0 KB freed
+"
         );
     }
 
