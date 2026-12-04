@@ -334,7 +334,7 @@ pub(crate) fn feed_url(folder: &str) -> String {
 pub(crate) const PATH_SCHEME: &str = "path:";
 
 /// Why a path source is refused, naming where such packages do go.
-pub(crate) const PATH_ELSEWHERE: &str = "a folder elsewhere goes in `lvpm config set sources.local <dir>`      for every project on this machine, or `lvpm cache add <dir>` for one machine";
+pub(crate) const PATH_ELSEWHERE: &str = "a folder elsewhere goes in `lvpm config set sources.local <dir>` for every project on this machine, or `lvpm cache add <dir>` for one machine";
 
 /// The folder of the path source `name`, once it is a relative path that does
 /// not leave the project. Whether it is a folder, and still inside the project
@@ -353,7 +353,7 @@ fn path_folder(name: &str, written: &str) -> Result<String> {
         || leaves
     {
         bail!(
-            "[sources] {name}: path {written:?} is not a folder inside the project;              {PATH_ELSEWHERE}"
+            "[sources] {name}: path {written:?} is not a folder inside the project; {PATH_ELSEWHERE}"
         );
     }
     Ok(written.trim_end_matches(['/', '\\']).to_string())
