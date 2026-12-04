@@ -6,7 +6,7 @@ Feature: a venv install's output is as short as 0.3.1's (#99)
   These scenarios hold the output to it. None needs LabVIEW: the venv is on an
   empty stand-in installation.
 
-  #115 made hooks off by default everywhere, so a held-back venv hook ends the
+  Hooks are off by default everywhere, so a held-back venv hook ends the
   install with one hint on how to enable it, then the count, and `lvpm list`
   is where the held-back hooks are named.
 

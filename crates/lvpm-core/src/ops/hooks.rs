@@ -54,16 +54,15 @@ pub struct PostInstallHook {
 ///
 /// A hook that fails does not stop the others; the call fails at the end when
 /// any did. Hooks write palette files, so the palettes and menus are
-/// refreshed afterwards, as an install does.
+/// refreshed afterwards, as an install does; a venv merges its palette addon
+/// instead.
 pub fn run_hooks(env: &OpEnv, package: Option<&str>, all: bool, timeout_secs: u64) -> Result<()> {
     // With no destination flag, a venv at or above here is where the hook
     // runs, in a LabVIEW started on it; otherwise the installation.
-    let venv =
-        match env.flags.global || env.flags.prefix.is_some() || env.flags.labview_version.is_some()
-        {
-            true => None,
-            false => env.find_venv()?,
-        };
+    let venv = match env.flags.global || env.flags.prefix.is_some() {
+        true => None,
+        false => env.find_venv()?,
+    };
     let roots = match &venv {
         Some(v) => v.store(),
         None => env.write_roots()?,
@@ -154,9 +153,11 @@ pub fn run_hooks(env: &OpEnv, package: Option<&str>, all: bool, timeout_secs: u6
             Ok(())
         }
     };
-    // The hooks that failed are the news; a palette error comes after them.
     if failed > 0 {
-        bail!("{failed} hook(s) failed");
+        match merged {
+            Err(why) => bail!("{failed} hook(s) failed (and merging the palettes: {why:#})"),
+            Ok(()) => bail!("{failed} hook(s) failed"),
+        }
     }
     merged
 }
@@ -315,16 +316,23 @@ pub(crate) fn run_hook_vi(
     // costs (a DQMH pre-install reads as 0.0s otherwise), and it is work the
     // hook caused, not the connection.
     let t0 = Instant::now();
-    let r = c.open_vi_reference(vi)?;
-    // Best-effort: the standard hook template has this control, but a hook is
-    // free not to — running it matters more than parameterising it.
-    let _ = c.ctrl_val_set(r, "Variant", action_info.clone());
-    let run = c.run_vi(r);
-    let _ = c.release(r);
-    let took = run.map(|()| t0.elapsed());
-    // A timed-out hook may still be running there: the next one gets a fresh
-    // LabVIEW, which ends this one. (lvpm cannot end an installation's.)
-    if took.is_err() && matches!(conn, Some(HookLink::Venv(_))) {
+    let took = (|| {
+        let r = c.open_vi_reference(vi)?;
+        // Best-effort: the standard hook template has this control, but a hook
+        // is free not to — running it matters more than parameterising it.
+        let _ = c.ctrl_val_set(r, "Variant", action_info.clone());
+        let run = c.run_vi(r);
+        let _ = c.release(r);
+        run.map(|()| t0.elapsed())
+    })();
+    // A call LabVIEW never answered (a timeout, a broken socket) may leave the
+    // hook running there: the next one gets a fresh LabVIEW, which ends this
+    // one. An error LabVIEW replied with leaves it healthy. (lvpm cannot end
+    // an installation's LabVIEW.)
+    if let Err(why) = &took
+        && why.downcast_ref::<viserver::ViError>().is_none()
+        && matches!(conn, Some(HookLink::Venv(_)))
+    {
         *conn = None;
     }
     took

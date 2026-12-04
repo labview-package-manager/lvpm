@@ -1193,11 +1193,12 @@ resave (1/1) alpha ... 1 saved (9s)
                     "pilot_a",
                     &[PostInstall],
                     Headless,
-                    false,
+                    true,
                     false,
                     Some(AllowLine::PassHooks),
                 )],
                 "warning: pilot_a: skipped install hook PostInstall (LabVIEW runs headless; hooks = \"run\" and hooks.run do not apply)\n\
+                 \x20 run it now:     lvpm run-hooks pilot_a\n\
                  \x20 always run it:  add --hooks to this command\n"
                     .to_string(),
             ),

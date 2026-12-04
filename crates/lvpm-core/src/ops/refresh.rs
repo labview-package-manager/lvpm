@@ -1,5 +1,5 @@
 //! The last step of an install or uninstall: telling a running LabVIEW to
-//! rebuild its palettes and menus.
+//! rebuild its palettes and menus, or, for a venv, merging its palette addon.
 
 use super::env::OpEnv;
 use crate::events::Event;

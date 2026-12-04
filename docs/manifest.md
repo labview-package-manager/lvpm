@@ -360,7 +360,7 @@ pilot_a = { version = "*", hooks = "run" }
   `lvpm.toml` allows nothing. To allow a package that only another package
   needs, list it yourself with `version = "*"`.
 - `hooks = "skip"`, which the lvpm 0.3.x docs describe, is read as no key:
-  hooks are off. An install into a LabVIEW installation that skips that
+  hooks are off. An install into a LabVIEW installation or a venv that skips that
   package's hooks warns that the key does nothing, and says to delete it. A
   package without hooks gets no warning. `--hooks` still runs that package's
   hooks.

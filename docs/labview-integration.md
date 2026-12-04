@@ -114,7 +114,8 @@ warning: pilot_a: skipped install hook PostInstall (hooks are off by default; se
 Outside a project the always-run-it line is `lvpm config set hooks.run <names>`.
 It appears once, on the last warning, and lists the names already in
 `hooks.run` and every package that command skipped. A headless install says
-`(LabVIEW runs headless; hooks = "run" and hooks.run do not apply)` and
+`(LabVIEW runs headless; hooks = "run" and hooks.run do not apply)`, gives
+the `run it now: lvpm run-hooks <pkg>` line when it skipped a PostInstall, and
 offers `add --hooks to this command`. `--dry-run` says `would skip`.
 
 A package whose line says `hooks = "skip"` gets no run-it line. Its warning
@@ -140,7 +141,8 @@ note: declared but not run (its install hook did not run; next time, run lvpm ru
 ```
 
 A `lvpm run-hooks <pkg>` that succeeds counts the package's hooks as run, so
-its uninstall hooks run again. Run it before you uninstall. A package with
+its uninstall hooks run again. Run it before you uninstall. (In a venv it
+clears the PostInstall entry only: a venv never runs uninstall hooks.) A package with
 only a PreInstall hook stays off, as above. `lvpm run-hooks --all` does this
 for every installed package with a PostInstall hook, allowed or not.
 

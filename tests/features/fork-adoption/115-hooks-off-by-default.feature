@@ -20,7 +20,7 @@ Feature: hooks are off by default everywhere and a package opts in in the root m
     hooks_run_in_a_dependencys_own_manifest_allows_nothing
   - the user config opts in outside a project:
     with_no_project_the_config_allows_its_names_and_no_other
-  - held-back hooks end with the hint and a count: the #99 scenario in
+  - held-back hooks end with the hint and a count: the held-back-count scenario in
     99-output-regressions.feature
 
   Scenario: a venv install runs no hook by default and says how to run it

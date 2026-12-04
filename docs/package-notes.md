@@ -105,8 +105,9 @@ DQMH Framework: Palette. Checked: 7.1.2.1547.
   `functions_Delacor_lib_QMH.mnu` into the palette's `dir.mnu` under the
   LabVIEW installation, not the venv. A venv not running it keeps that
   installation as it was.
-- **The DQMH install marker.** Each Delacor package's PreInstall creates
-  `DQMH Install In Progress.txt` and its PostInstall deletes it. A venv never
+- **The DQMH install marker (unverified).** Each Delacor package's PreInstall
+  appears to create `DQMH Install In Progress.txt` and its PostInstall to
+  delete it; no run here has confirmed it. A venv never
   runs the PreInstall, so the marker is never created. How the PostInstall
   behaves without it has not been checked with a real run.
 

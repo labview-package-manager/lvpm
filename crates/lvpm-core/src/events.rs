@@ -209,7 +209,7 @@ pub enum Event {
     /// An install record in the destination cannot be read, is not valid JSON
     /// or is not a record, so the package it describes is not listed. `error` is the cause's text.
     InstallRecordIgnored { path: PathBuf, error: String },
-    /// A package's install hooks were not run on a LabVIEW installation, for
+    /// A package's install hooks were not run on a LabVIEW installation or a venv, for
     /// `reason`; or, with [`SkipReason::AlreadyInstalled`], were not run when
     /// it was installed, and may be now. A dry run says what it would skip.
     /// `run_now`: `lvpm run-hooks` can run its PostInstall at once. `allow` is

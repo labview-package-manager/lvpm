@@ -728,9 +728,7 @@ fn hook_skip_for(
     (!hooks.is_empty()).then(|| HookSkip {
         package: pkg.entry.name.clone(),
         // `lvpm run-hooks` runs a PostInstall now, headless or not.
-        run_now: !opts.dry_run
-            && matches!(reason, SkipReason::NotAllowed | SkipReason::Headless)
-            && hooks.contains(&HookKind::PostInstall),
+        run_now: !opts.dry_run && hooks.contains(&HookKind::PostInstall),
         hooks,
         reason,
     })
@@ -1005,7 +1003,8 @@ fn report_hooks_a_venv_never_runs(env: &OpEnv, pkg: &Unpacking) {
 /// Warn only about hooks this install owes and will not run. Where they run,
 /// PreInstall has run, PostInstall runs after the relink pass, and the
 /// uninstall hooks are extracted for `lvpm uninstall` to run — nothing to say.
-/// Where the verdict is anything else, no hook runs at all, so every declared
+/// A venv never runs PreInstall or an uninstall hook, so those are always
+/// listed. Where the verdict is anything else, no hook runs at all, so every declared
 /// one is reported, except on a LabVIEW installation or a venv, whose skipped
 /// install hooks are warned about by [`Event::HooksSkipped`] once the install
 /// is done. Whether there was any.
