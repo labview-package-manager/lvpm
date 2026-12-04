@@ -235,9 +235,8 @@ impl Renderer {
             Event::InitManifestWritten { .. }
             | Event::InitNoLabview
             | Event::InitDependenciesAdded { .. }
-            | Event::InitPackageImported { .. }
+            | Event::InitArchivesExtracted { .. }
             | Event::InitPackageNotEmbedded { .. }
-            | Event::InitPackageImportFailed { .. }
             | Event::InitGitignore { .. }
             | Event::InitGit { .. } => init::render(self, event),
             Event::AppBuildStarting { .. } => build::render(self, event),

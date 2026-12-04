@@ -493,6 +493,16 @@ pub enum InitError {
     /// `why` leads with the file as typed.
     #[error("{why}")]
     BadSource { why: String },
+    /// `--extract-to` is not a folder inside the project; `dir` is as typed.
+    #[error("--extract-to {dir} is not a folder inside the project")]
+    ExtractOutside { dir: String },
+    /// A file of the `.vipc` already exists in the folder with other bytes;
+    /// `file` is `folder/name`.
+    #[error(
+        "{file} already exists with other bytes than the .vipc holds; \
+         move it away (lvpm import can choose another folder with --extract-to)"
+    )]
+    ExtractConflict { file: String },
     /// Anything else that went wrong: its own text.
     #[error(transparent)]
     Other(#[from] anyhow::Error),

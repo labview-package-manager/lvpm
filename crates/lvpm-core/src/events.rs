@@ -627,12 +627,14 @@ pub enum Event {
         added: Vec<AddedDependency>,
         skipped: usize,
     },
-    /// `init` put the archive of `name` `version` that `from` (as typed) carries
-    /// into the cache.
-    InitPackageImported {
-        name: String,
-        version: String,
+    /// `init` or `import` put the archives that `from` (as typed) carries into
+    /// `folder` of the project (`files`, as `folder/name`), and `source` is the
+    /// `[sources]` entry for it. `from` is no longer needed.
+    InitArchivesExtracted {
         from: String,
+        source: String,
+        folder: String,
+        files: Vec<String>,
     },
     /// `from` marks `name` `version` as included and holds no archive for it.
     /// The dependency is added all the same.
@@ -640,13 +642,6 @@ pub enum Event {
         name: String,
         version: String,
         from: String,
-    },
-    /// The archive of `name` `version` could not be put into the cache, for
-    /// `why`, once the manifest was written.
-    InitPackageImportFailed {
-        name: String,
-        version: String,
-        why: String,
     },
     /// `init` wrote a `.gitignore` at `path`, or `failed` to; one that was
     /// already there is left alone and says nothing.
@@ -782,7 +777,6 @@ impl Event {
             | Event::SyncMigration { .. }
             | Event::InitNoLabview
             | Event::InitPackageNotEmbedded { .. }
-            | Event::InitPackageImportFailed { .. }
             | Event::OciSourceUnpinned { .. }
             | Event::LabviewBareYear { .. }
             | Event::OldFormGroup { .. }
@@ -873,7 +867,7 @@ impl Event {
             | Event::SyncNothingToDo
             | Event::InitManifestWritten { .. }
             | Event::InitDependenciesAdded { .. }
-            | Event::InitPackageImported { .. }
+            | Event::InitArchivesExtracted { .. }
             | Event::InitGitignore { .. }
             | Event::InitGit { .. }
             | Event::AppBuildStarting { .. }

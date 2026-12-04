@@ -18,6 +18,7 @@ pub mod global_install;
 pub mod global_labview;
 pub mod headless;
 pub mod hooks;
+pub mod import_extract;
 pub mod in_process;
 pub mod init;
 pub mod install;
