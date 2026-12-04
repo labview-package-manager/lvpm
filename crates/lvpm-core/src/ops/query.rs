@@ -256,6 +256,11 @@ pub fn cache_add(env: &OpEnv, path: &Path) -> Result<Vec<Import>> {
     )
 }
 
+/// What the cache holds: the entries of `name`, or of every package.
+pub fn cache_list(env: &OpEnv, name: Option<&str>) -> Result<crate::cache::Contents> {
+    Cache::open(&env.config.cache)?.contents(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

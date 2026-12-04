@@ -25,6 +25,7 @@
 | `lvpm run-hooks <name>` / `--all`                    | Run a package's PostInstall hook now, for one that failed or was skipped during install ([Install hooks](#install-hooks))                    |
 | `lvpm cache refresh`                                 | Fetch the package indexes again and re-read the local folders, so the next command sees new versions ([Refreshing the index cache](#refreshing-the-index-cache)) |
 | `lvpm cache add <path>`                              | Import a `.vip`, `.ogp` or `.lvpkg`, or every one in a folder, into the cache ([Package sources](#package-sources)) |
+| `lvpm cache list [<name>]`                           | Show what the cache holds: each package version, imported or downloaded, and where from ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm refresh`                                       | Rebuild palettes and the File/Tools/Help menus from disk (`install` does this itself)                                                        |
 | `lvpm start`                                         | Start the selected LabVIEW and wait until its VI Server answers                                                                              |
 | `lvpm venv create` / `status` / `remove` / `shortcut` | Manage the project's venv (see [Per-project dependencies](#per-project-dependencies-venvs))                                                  |
@@ -369,8 +370,11 @@ prints each change and why before it acts. Before it removes a package that
 `lvpm.lock` does not list, it asks `remove 1 package (extra 1.0)? [y/N] `, and
 only when stdin is a terminal; "n" cancels the whole sync and changes nothing,
 not even the lock. Without a terminal, or with `--json`, it goes ahead, except
-that a `--global` sync then needs `--yes`. `--yes` or `LVPM_YES` answers the
-question. Removals that `--no-dev` or `--group` select do not ask. `--dry-run`
+that a `--global` sync then needs `--yes`, and so does a sync that would remove
+every installed package and install none, as after an emptied
+`[dependencies]`: it fails and changes nothing. `--yes` or `LVPM_YES` answers
+the question. Removals that `--no-dev` or `--group` select do not ask, and are
+not refused either when they alone remove everything: you typed the flag. `--dry-run`
 prints that plan and changes nothing, not even the lock. Each archive is taken
 from the cache by SHA-256, else from any source with the same name and version
 whose SHA-256 matches; one that does not match is never installed. If none
@@ -1537,7 +1541,18 @@ name/version alone does not identify their bytes. `--refresh` refreshes feeds,
 not already verified package blobs. Dry runs may populate the cache without
 writing package files into the target.
 
-### Refreshing the index cache
+### What the cache holds
+
+`lvpm cache list` prints one line per cache entry, sorted by name and version:
+the package, its version, whether it was `imported` (`lvpm cache add`, or a
+`.vipc`'s archive) or `downloaded` (from an index or feed), and its origin: the
+file or `.vipc!/...` label, or the URL. `lvpm cache list <name>` shows one
+package. The last line counts the entries, the distinct archives they refer to
+(one archive in two entries counts once) and their size, and, when there are
+any, the archives held for sync: copies `sync` kept that no entry describes.
+`--json` gives the entries with their SHA-256 and that count.
+
+## Refreshing the index cache
 
 lvpm keeps every index it reads in `%LOCALAPPDATA%\lvpm\cache`
 (`lvpm-cache.db`) and reads that copy from then on, without the network. A

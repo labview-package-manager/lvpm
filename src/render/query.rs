@@ -4,6 +4,7 @@
 //! write to stdout.
 
 use super::{Renderer, Stream, printable};
+use lvpm_core::cache::{CacheEntry, Contents, EntryKind};
 use lvpm_core::events::Event;
 use lvpm_core::index::{Entry, Import};
 use lvpm_core::install::Manifest;
@@ -214,6 +215,63 @@ pub fn cache_add(imports: &[Import]) -> String {
         .collect();
     text.push_str(&format!("{} package(s) processed\n", imports.len()));
     text
+}
+
+/// A size as `1.5 MB`, in the units the downloads line of `index` uses.
+fn size(bytes: u64) -> String {
+    match bytes {
+        0..1024 => format!("{bytes} B"),
+        1024..1_048_576 => format!("{:.1} KB", bytes as f64 / 1024.0),
+        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
+    }
+}
+
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// What `lvpm cache list` shows: a line per entry, then the counts.
+pub fn cache_list(contents: &Contents, name: Option<&str>) -> String {
+    let held = contents.held_for_sync;
+    let mut text = String::new();
+    match (contents.entries.is_empty(), name) {
+        (true, _) if held.count == 0 && name.is_none() => {
+            return "the cache holds no packages\n".to_string();
+        }
+        (true, Some(name)) => text.push_str(&format!("the cache holds no package {name}\n")),
+        _ => {}
+    }
+    let width = |f: fn(&CacheEntry) -> usize| contents.entries.iter().map(f).max().unwrap_or(0);
+    let (name_width, version_width) = (
+        width(|e| e.name.chars().count()),
+        width(|e| e.version.chars().count()),
+    );
+    for entry in &contents.entries {
+        let kind = match entry.kind {
+            EntryKind::Imported => "imported",
+            EntryKind::Downloaded => "downloaded",
+        };
+        text.push_str(&format!(
+            "{:name_width$}  {:version_width$}  {kind:<10}  {}\n",
+            entry.name, entry.version, entry.origin
+        ));
+    }
+    text.push_str(&format!(
+        "{}, {}, {}",
+        count(contents.entries.len(), "entry", "entries"),
+        count(contents.archives.count, "archive", "archives"),
+        size(contents.archives.bytes),
+    ));
+    if held.count > 0 {
+        text.push_str(&format!(
+            ", and {} held for sync, {}",
+            count(held.count, "archive", "archives"),
+            size(held.bytes)
+        ));
+    }
+    text.push('\n');
+    // An origin is a URL a feed wrote: no escape reaches the terminal.
+    printable(text)
 }
 
 /// What `lvpm cache refresh` read: each source, then the total.
