@@ -112,7 +112,7 @@ public defaults, and OCI registries that a dependency pins with `index`
 | Key        | Type    | Meaning                                                                           |
 | ---------- | ------- | --------------------------------------------------------------------------------- |
 | `<name>`   | string  | An `http://` or `https://` folder holding an `index.vipr`, an `oci://host[:port]/prefix` registry, or `github:owner/repo`. The name is a label, and what `index` names. |
-| `<name>`   | table   | `{ path = "Dependencies" }`: a folder inside the project, relative to `lvpm.toml`, holding `.vip` and `.lvpkg` files (not its subfolders). Read live, never copied into the cache; `lvpm.lock` has each archive's SHA-256, which sync checks. It ranks ahead of `sources.local` and every other source. An absolute path, a path that leaves the project (links followed), a file or a missing folder is an error. |
+| `<name>`   | table   | `{ path = "Dependencies" }`: a folder inside the project, relative to `lvpm.toml`, holding `.vip` and `.lvpkg` files (not its subfolders). Read live, never copied into the cache; `lvpm.lock` has each archive's SHA-256, which sync checks. It ranks ahead of `sources.local` and every other source. An absolute path, any `..` segment, a path that leaves the project (links followed), a file or a missing folder is an error. |
 | `defaults` | boolean | `true` (default): also use the public indexes. `false`: only the sources listed. |
 | `min-age-days` | integer | Skip versions released fewer than this many days ago. `0` (default) is off. A negative value, a non-integer, or a value larger than 4294967295 is an error. See [A minimum release age](#a-minimum-release-age). |
 

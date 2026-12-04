@@ -591,7 +591,10 @@ pub struct PathSource {
     /// What its entries' `source` holds: `path:<folder>`, as the lock's inputs
     /// record it, and what a source pin is compared with.
     pub label: String,
+    /// The folder, absolute, below `root`.
     pub dir: PathBuf,
+    /// The project folder, canonical: an archive that resolves outside it is refused.
+    pub root: PathBuf,
 }
 
 /// The path sources of `feeds`, in order, each checked: a folder that exists,
@@ -608,7 +611,7 @@ pub fn path_sources(feeds: &[(String, Feed)], root: &Path) -> Result<Vec<PathSou
     let mut found = Vec::new();
     for (name, feed) in feeds {
         let Feed::Path(folder) = feed else { continue };
-        let dir = root.join(folder);
+        let dir = inside.join(folder);
         let real = dir.canonicalize().with_context(|| {
             format!("[sources] {name}: the folder {folder:?} of this path source is missing")
         })?;
@@ -621,6 +624,7 @@ pub fn path_sources(feeds: &[(String, Feed)], root: &Path) -> Result<Vec<PathSou
         found.push(PathSource {
             label: feed.owner(),
             dir,
+            root: inside.clone(),
         });
     }
     Ok(found)
@@ -796,7 +800,9 @@ fn read_each(
 
     for source in *paths {
         let mut found = Vec::new();
-        match scan_local_repo(&cache, &source.dir, refresh, &mut found, sink) {
+        let scanned = scan_local_repo(&cache, &source.dir, refresh, &mut found, sink)
+            .and_then(|()| keep_inside(&found, &source.root));
+        match scanned {
             Ok(()) => {
                 label(&mut found, &source.label);
                 entries.extend(at_rank(PATH_RANK, found));
@@ -891,6 +897,18 @@ fn read_each(
         entries: entries.into_iter().map(|(_, entry)| entry).collect(),
     };
     Ok(Loaded { index, sources })
+}
+
+/// Refuses a package file of a path source that is a link to a file outside
+/// the project.
+fn keep_inside(found: &[Entry], root: &Path) -> Result<()> {
+    for entry in found {
+        let real = Path::new(&entry.url).canonicalize()?;
+        if !real.starts_with(root) {
+            bail!("{} leads out of the project; {PATH_ELSEWHERE}", entry.url);
+        }
+    }
+    Ok(())
 }
 
 /// The rank of the project's folders: before every other source.
@@ -2640,5 +2658,43 @@ mod path_source_tests {
             let error = path_sources(&feeds(folder), root.path()).unwrap_err();
             assert!(format!("{error:#}").contains(why), "{folder}: {error:#}");
         }
+    }
+}
+
+#[cfg(test)]
+mod path_source_link_tests {
+    use super::*;
+
+    #[test]
+    fn a_package_file_that_is_a_link_out_of_the_project_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("x.vip"), b"").unwrap();
+        let root_real = root.path().canonicalize().unwrap();
+        let link = root_real.join("x.vip");
+        // Making a link needs a privilege on some Windows setups: nothing to test there.
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(outside.path().join("x.vip"), &link).is_ok();
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(outside.path().join("x.vip"), &link).is_ok();
+        if !made {
+            return;
+        }
+        let entry = Entry {
+            url: link.to_string_lossy().into_owned(),
+            ..local_entry(
+                LocalEntry {
+                    name: "x".into(),
+                    version: "1.0".into(),
+                    display_name: None,
+                    requires: Vec::new(),
+                    lv_min: None,
+                },
+                String::new(),
+                None,
+            )
+        };
+        let error = keep_inside(&[entry], &root_real).unwrap_err();
+        assert!(error.to_string().contains("leads out of the project"));
     }
 }

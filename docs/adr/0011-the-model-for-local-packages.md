@@ -84,7 +84,7 @@ import is not declared anywhere. It is one machine's copy of a file.
      junctions, to a folder inside the project. An absolute path, a path that
      leaves the project, or a file is refused when the manifest is read,
      naming `sources.local` and `lvpm cache add`.
-   - It lists the `.vip`, `.ogp` and `.lvpkg` files directly in the folder.
+   - It lists the `.vip` and `.lvpkg` files directly in the folder.
      Subfolders and other files are ignored, as for `sources.local`.
    - It takes part in first-source-wins and can be pinned
      (`index = "vendored"`). Private names are what ADR 4 protects, and a

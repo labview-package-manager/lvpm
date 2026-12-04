@@ -337,7 +337,7 @@ pub(crate) const PATH_SCHEME: &str = "path:";
 pub(crate) const PATH_ELSEWHERE: &str = "a folder elsewhere goes in `lvpm config set sources.local <dir>` for every project on this machine, or `lvpm cache add <dir>` for one machine";
 
 /// The folder of the path source `name`, once it is a relative path that does
-/// not leave the project. Whether it is a folder, and still inside the project
+/// not leave the project (any `..` segment is refused). Whether it is a folder, and still inside the project
 /// once links are followed, is read where the project's folder is known.
 fn path_folder(name: &str, written: &str) -> Result<String> {
     let path = Path::new(written);
@@ -567,13 +567,13 @@ pub(crate) fn parse(text: &str) -> Result<Project> {
                 let folder = match (table.get("path"), table.len()) {
                     (Some(toml::Value::String(folder)), 1) => path_folder(&key, folder)?,
                     _ => bail!(
-                        "[sources] {key}: a table source is {{ path = \"<folder>\" }},                          a folder inside the project"
+                        "[sources] {key}: a table source is {{ path = \"<folder>\" }}, a folder inside the project"
                     ),
                 };
                 p.sources.push((key, format!("{PATH_SCHEME}{folder}")))
             }
             (k, toml::Value::String(s)) if s.starts_with(PATH_SCHEME) => bail!(
-                "[sources] {k}: {s:?} is not an index URL; a folder in the project is                  {{ path = \"<folder>\" }}"
+                "[sources] {k}: {s:?} is not an index URL; a folder in the project is {{ path = \"<folder>\" }}"
             ),
             (_, toml::Value::String(s)) => {
                 // Refused as the manifest is read, so that no command carries a
@@ -1472,7 +1472,15 @@ v = { path = \"deps/\" }
             p.resolved_sources().unwrap()[0].1,
             Feed::Path("deps".into())
         );
-        for refused in ["C:/pkgs", "/pkgs", "\\\\srv\\x", "../x", "a/../../x", ""] {
+        for refused in [
+            "C:/pkgs",
+            "/pkgs",
+            "a/../b",
+            "\\\\srv\\x",
+            "../x",
+            "a/../../x",
+            "",
+        ] {
             let why = parse(&format!(
                 "[sources]
 v = {{ path = {refused:?} }}

@@ -81,13 +81,14 @@ Feature: a [sources] entry can be a folder inside the project (#101)
 
   Scenario: changing a path source's folder makes the lock stale
     Given the project folder "deps" holds "alpha" 1.0
+    And the project folder "vendor" holds "alpha" 1.0
     And lvpm.toml has the path source "vendored" for "deps"
     And the project depends on "alpha" "*"
     And I have run "lvpm lock"
     When lvpm.toml names the path source "vendored" for "vendor"
     And I run "lvpm lock --check"
     Then the command fails
-    And the error says "sources"
+    And the error says "out of date"
 
   Scenario: the project's folder beats a per-user folder
     Given the local folder holds "alpha" 2.0

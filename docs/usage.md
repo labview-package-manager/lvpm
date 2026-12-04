@@ -1452,7 +1452,7 @@ your own, named in the manifest's `[sources]`. A `[sources]` entry is an
 project, `vendored = { path = "Dependencies" }`: its `.vip` and `.lvpkg` files
 (subfolders are not listed) are read live on every clone, and sync checks each
 against the SHA-256 in `lvpm.lock`. The path is relative to `lvpm.toml`; an
-absolute path, one that leaves the project (even through a link) or a file is
+absolute path, one with a `..` segment, one that leaves the project (even through a link) or a file is
 refused. A folder elsewhere is a per-user directory of
 `.vip`, `.ogp` and `.lvpkg` files, configured globally with `lvpm config set sources.local`
 instead; lvpm reads their specs and package files directly. These local
