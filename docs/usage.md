@@ -337,7 +337,9 @@ fails. Constraints are exact (`7.1.2.1547`), `>=` or `*`.
 
 **Out of date.** A lock is out of date when a dependency was added or removed
 in any table, a constraint no longer admits the locked version, `labview` changed, the
-hosted `[sources]` changed, including their order, a dependency's `github`
+hosted `[sources]` changed, including their order, a `{ path = ... }` source
+was added, removed or given another path (a changed file inside it does not),
+a dependency's `github`
 repo was added, removed or changed, a dependency's source pin (`index`) was
 added, removed or changed, or `[policy]` changed. New releases upstream do not make it so, and
 neither does the per-user `sources.local`. A lock written before source pins
@@ -1454,8 +1456,13 @@ adds an MD5 per entry. Anything they lack can come from an index folder of
 your own, named in the manifest's `[sources]`. A `[sources]` entry is an
 `http://` or `https://` folder holding an `index.vipr`, an `oci://` registry
 ([OCI registries](#oci-registries)), or a `github:` community index
-([below](#a-github-source-is-a-community-index)). Local directories of
-`.vip`, `.ogp` and `.lvpkg` files are configured globally with `lvpm config set sources.local`
+([below](#a-github-source-is-a-community-index)), or a folder inside the
+project, `vendored = { path = "Dependencies" }`: its `.vip` and `.lvpkg` files
+(subfolders are not listed) are read live on every clone, and sync checks each
+against the SHA-256 in `lvpm.lock`. The path is relative to `lvpm.toml`; an
+absolute path, one with a `..` segment, one that leaves the project (even through a link) or a file is
+refused. A folder elsewhere is a per-user directory of
+`.vip` and `.lvpkg` files, configured globally with `lvpm config set sources.local`
 instead; lvpm reads their specs and package files directly. These local
 directories reuse cached spec metadata when file size and modification time
 match; installation still reads their original archives unless imported.
@@ -1464,9 +1471,12 @@ match; installation still reads their original archives unless imported.
 first one, in this order, that lists it, unless the name has a source pin
 ([below](#package-sources)).
 
-1. Each `sources.local` folder, in config order.
-2. Each `[sources]` entry, in file order.
-3. The public NI and JKI indexes, unless `defaults = false`. These two count
+1. Each `[sources]` folder inside the project (`path`), in file order: the
+   committed files are the same on every clone, so a per-user folder must not
+   hide them (ADR 11).
+2. Each `sources.local` folder, in config order.
+3. Each other `[sources]` entry, in file order.
+4. The public NI and JKI indexes, unless `defaults = false`. These two count
    as one source: a name both list has the versions of both (ADR 9). NI's
    index stopped taking some packages JKI's still carries, such as DQMH 7.
 
@@ -1843,7 +1853,7 @@ value is kept and turns the file's list off. Precedence, highest first:
 | --- | --- | --- |
 | `LVPM_CONFIG_CACHE` | `%LOCALAPPDATA%\lvpm\cache` (Linux: `$XDG_CACHE_HOME/lvpm/cache`, else `~/.cache/lvpm/cache`) | Where the cache DB, feed bodies, and imported package archives live |
 | `LVPM_CONFIG_LOG_DIR` | `%LOCALAPPDATA%\lvpm\logs` (Linux: `$XDG_STATE_HOME/lvpm/logs`, else `~/.local/state/lvpm/logs`) | Where lvpm writes its logs ([Logs](#logs)) |
-| `LVPM_CONFIG_SOURCES_LOCAL` | Empty | Local package directories (`.vip`, `.ogp`, `.lvpkg`); separate paths with `;` on Windows or `:` on Linux |
+| `LVPM_CONFIG_SOURCES_LOCAL` | Empty | Local package directories (`.vip`, `.lvpkg`); separate paths with `;` on Windows or `:` on Linux |
 | `LVPM_CONFIG_VENV_DIR` | `.lv-venv` | Project-relative venv directory (or an absolute path) |
 | `LVPM_CONFIG_VENV_TITLE` | `end` | Where `lvpm launch` puts the venv's name in LabVIEW's window titles (Windows): `end`, `start` or `off` ([Window titles, icon and taskbar](#window-titles-icon-and-taskbar)) |
 | `LVPM_CONFIG_HOOKS_RUN` | Empty | Packages whose install hooks may run in an install outside a project ([Install hooks](#install-hooks)); separate names with commas or spaces |
