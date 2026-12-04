@@ -1,6 +1,6 @@
 # The lvpm community index
 
-This repository lists LabVIEW packages that [lvpm](https://github.com/ThatsTheEnd/lvpm) installs. Each package name has one file, `packages/<name>.toml`. That file names the GitHub repository that owns the name and lists each version's release file and SHA-256. The package files themselves stay on their owners' GitHub Releases.
+This repository lists LabVIEW packages that [lvpm](https://github.com/labview-package-manager/lvpm) installs. Each package name has one file, `packages/<name>.toml`. That file names the GitHub repository that owns the name and lists each version's release file and SHA-256. The package files themselves stay on their owners' GitHub Releases.
 
 A project reads the index only when it lists it in `lvpm.toml`:
 
@@ -13,7 +13,7 @@ Source order matters: lvpm takes a package from the first source that lists it.
 
 ## How to register a package
 
-Follow [Publish to the community index](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/usage.md#publish-to-the-community-index) in the lvpm docs. In short: your release workflow runs `lvpm index add` and opens a pull request here.
+Follow [Publish to the community index](https://github.com/labview-package-manager/lvpm/blob/main/docs/usage.md#publish-to-the-community-index) in the lvpm docs. In short: your release workflow runs `lvpm index add` and opens a pull request here.
 
 ## The rules
 
