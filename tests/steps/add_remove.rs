@@ -124,7 +124,7 @@ fn files_under(dir: &Path) -> Vec<String> {
 
 impl CliWorld {
     /// Remember the manifest, the lock and the destination as they are now.
-    fn note_state(&mut self) {
+    pub(super) fn note_state(&mut self) {
         self.note_the_project();
         self.lock.manifest_before = Some(self.manifest_bytes());
     }
