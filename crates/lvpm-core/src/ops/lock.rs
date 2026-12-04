@@ -470,6 +470,15 @@ fn relock_in(
     let attested = attest_archives(env, &resolution, &hashes, previous, &project.policy)?;
     let lock = build(project, labview, &resolution, &hashes, &attested.signers);
 
+    for entry in resolution.packages.values() {
+        if let Some(file) = &entry.imported_from {
+            env.sink.emit(Event::ImportLocked {
+                name: entry.name.clone(),
+                version: entry.version.to_string(),
+                file: file.clone(),
+            });
+        }
+    }
     for unresolved in &resolution.unresolved {
         env.sink.emit(Event::RequirementUnresolved {
             name: unresolved.name.clone(),
@@ -1210,6 +1219,7 @@ mod tests {
             source: String::new(),
             released: None,
             index_pin: None,
+            imported_from: None,
         }
     }
 

@@ -476,6 +476,14 @@ pub enum Event {
     /// A requirement of a locked package that no source lists; the lock
     /// records it as unresolved and goes on.
     RequirementUnresolved { name: String, required_by: String },
+    /// `name` `version` is locked from an archive imported with `lvpm cache add`
+    /// from `file`, which no source lists: another machine can sync it only
+    /// with that file (ADR 11).
+    ImportLocked {
+        name: String,
+        version: String,
+        file: String,
+    },
     /// A newer version of `name` than the `chosen` one was kept out by
     /// `[sources] min-age-days`: `released` (Unix seconds) is when `version`
     /// came out, and `eligible` when `min_age_days` days after that has
@@ -767,6 +775,7 @@ impl Event {
             | Event::PostUninstallNotStaged { .. }
             | Event::UninstallHooksNotRun { .. }
             | Event::RequirementUnresolved { .. }
+            | Event::ImportLocked { .. }
             | Event::AttestationsNotChecked { .. }
             | Event::UninstalledStillListed { .. }
             | Event::SyncUnresolved { .. }

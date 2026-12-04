@@ -727,6 +727,7 @@ mod tests {
             source: String::new(),
             released: None,
             index_pin: None,
+            imported_from: None,
         };
         let catalog = lvpm_core::ops::query::Catalog {
             entries: vec![entry("alpha", 20.0), entry("gamma", 99.0)],
@@ -942,6 +943,7 @@ mod tests {
             source: String::new(),
             released: None,
             index_pin: None,
+            imported_from: None,
         };
         Catalog {
             entries: names.iter().map(|n| entry(n)).collect(),

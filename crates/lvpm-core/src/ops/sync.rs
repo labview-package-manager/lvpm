@@ -1043,6 +1043,7 @@ impl<'a> Search<'a> {
             source: feed.to_string(),
             released: None,
             index_pin: None,
+            imported_from: None,
         };
         let (name, version) = (&self.locked.name, &self.locked.version);
         let fetched = downloads.fetch(&entry);
@@ -1124,6 +1125,7 @@ impl<'a> Search<'a> {
                 source: String::new(),
                 released: None,
                 index_pin: None,
+                imported_from: None,
             },
             expected_sha256: Some(self.sha256()),
         }

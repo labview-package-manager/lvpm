@@ -1246,3 +1246,86 @@ async fn names_the_formats(world: &mut CliWorld) {
         );
     }
 }
+
+// ---- imports hide no other source (#100) ----
+
+impl CliWorld {
+    /// The file `lvpm cache add` read in the scenario, `relative` to the
+    /// sandbox.
+    fn import_path(&self, relative: &str) -> PathBuf {
+        self.sandbox.root().join(relative)
+    }
+}
+
+/// The fixture archive is written to `file` first and then imported, so the
+/// cache has it and so does the disk.
+#[given(regex = r#"^"([^"]+)" (\S+) was imported with "lvpm cache add" from "([^"]+)"$"#)]
+async fn imported_from(world: &mut CliWorld, name: String, version: String, file: String) {
+    let archive = world.import_path(&file);
+    std::fs::create_dir_all(archive.parent().expect("a folder")).expect("create the folder");
+    std::fs::write(&archive, fixture(&name, &version).build_vip()).expect("write the archive");
+    let archive = archive.to_str().expect("a path");
+    world.sandbox.setup_lvpm(&["cache", "add", archive]);
+}
+
+/// The wording is ADR 11 point 4's: the lock cannot say where the file was.
+#[then(regex = r#"^the output names "([^"]+)" as the file only this machine has$"#)]
+async fn output_names_the_import(world: &mut CliWorld, file: String) {
+    let printed = world.printed().replace(std::path::MAIN_SEPARATOR, "/");
+    assert!(printed.contains(&file), "{file:?} is not in:\n{printed}");
+    assert!(
+        printed.contains("only on this machine"),
+        "no warning in:\n{printed}"
+    );
+}
+
+#[then(regex = r#"^the output does not name "([^"]+)"$"#)]
+async fn output_does_not_name(world: &mut CliWorld, file: String) {
+    let printed = world.printed().replace(std::path::MAIN_SEPARATOR, "/");
+    assert!(!printed.contains(&file), "{file:?} is in:\n{printed}");
+}
+
+#[given("the cache is empty")]
+async fn the_cache_is_empty(world: &mut CliWorld) {
+    std::fs::remove_dir_all(
+        world
+            .sandbox
+            .root()
+            .join(crate::support::sandbox::CACHE_DIR),
+    )
+    .expect("remove the cache");
+}
+
+#[then("no archive was downloaded")]
+async fn no_archive_was_downloaded(world: &mut CliWorld) {
+    let hits: usize = (world.listings.by_source.iter())
+        .flat_map(|(source, items)| items.iter().map(move |item| (source, item)))
+        .map(|(source, item)| {
+            let path = archive_path(dir(source), &item.package.file_name());
+            world.sandbox.feed().hits(&path)
+        })
+        .sum();
+    assert_eq!(hits, 0, "{}", world.printed());
+}
+
+#[then(regex = r#"^the command fails naming "([^"]+)" (\S+) and its SHA-256$"#)]
+async fn fails_naming_the_package_and_its_hash(
+    world: &mut CliWorld,
+    name: String,
+    version: String,
+) {
+    world.assert_failed();
+    let sha256 = world.locked_package(&name)["sha256"]
+        .as_str()
+        .expect("a SHA-256")
+        .to_string();
+    let printed = world.printed();
+    for said in [name, version, sha256] {
+        assert!(printed.contains(&said), "{said:?} is not in:\n{printed}");
+    }
+}
+
+#[given(regex = r#"^"([^"]+)" is deleted$"#)]
+async fn the_file_is_deleted(world: &mut CliWorld, file: String) {
+    std::fs::remove_file(world.import_path(&file)).expect("delete the file");
+}
