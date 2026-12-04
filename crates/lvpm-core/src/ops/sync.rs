@@ -1142,6 +1142,8 @@ enum Source {
     GitHub(String, String),
     Imported,
     Folder(PathBuf),
+    /// A `[sources]` folder inside the project, read live.
+    Path(index::PathSource),
     PublicFeeds,
     Feed(String),
     /// A community index repo: asked for the locked names that no pin or
@@ -1158,6 +1160,12 @@ impl Source {
             .map(|(name, repo)| Source::GitHub(name.clone(), repo.clone()))
             .collect();
         sources.push(Source::Imported);
+        let feeds = project.resolved_sources()?;
+        sources.extend(
+            index::path_sources(&feeds, &project.dir)?
+                .into_iter()
+                .map(Source::Path),
+        );
         sources.extend(env.local_sources().into_iter().map(Source::Folder));
         if project.default_sources {
             sources.push(Source::PublicFeeds);
@@ -1201,6 +1209,9 @@ impl Source {
                     })
             }
             Source::Feed(url) => listed() && pinned_to(&|f| *f == Feed::Hosted(url.clone())),
+            Source::Path(path) => {
+                listed() && pinned_to(&|f| matches!(f, Feed::Path(_) if f.owner() == path.label))
+            }
             Source::Imported | Source::Folder(_) | Source::PublicFeeds => listed() && pin.is_none(),
         }
     }
@@ -1220,6 +1231,19 @@ impl Source {
             Source::Index(feed) => return index_entries(env, feed, wanted),
             Source::Imported => (Vec::new(), Vec::new(), false),
             Source::Folder(dir) => (Vec::new(), vec![dir.clone()], false),
+            Source::Path(path) => {
+                return index::load(
+                    &env.config.cache,
+                    env.refresh,
+                    &index::SourceSet {
+                        paths: std::slice::from_ref(path),
+                        ..index::SourceSet::default()
+                    },
+                    &env.oci,
+                    env.sink,
+                    &env.cancel,
+                );
+            }
             Source::PublicFeeds => (Vec::new(), Vec::new(), true),
             Source::Feed(url) => (vec![index::Remote::Hosted(url.clone())], Vec::new(), false),
             // Fetched by digest in `fetch_locked`, which never asks for this.

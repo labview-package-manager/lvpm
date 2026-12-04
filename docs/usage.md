@@ -1448,8 +1448,13 @@ adds an MD5 per entry. Anything they lack can come from an index folder of
 your own, named in the manifest's `[sources]`. A `[sources]` entry is an
 `http://` or `https://` folder holding an `index.vipr`, an `oci://` registry
 ([OCI registries](#oci-registries)), or a `github:` community index
-([below](#a-github-source-is-a-community-index)). Local directories of
-`.vip`, `.ogp` and `.lvpkg` files are configured globally with `lvpm config set sources.local`
+([below](#a-github-source-is-a-community-index)), or a folder inside the
+project, `vendored = { path = "Dependencies" }`: its `.vip` and `.lvpkg` files
+(subfolders are not listed) are read live on every clone, and sync checks each
+against the SHA-256 in `lvpm.lock`. The path is relative to `lvpm.toml`; an
+absolute path, one that leaves the project (even through a link) or a file is
+refused. A folder elsewhere is a per-user directory of
+`.vip`, `.ogp` and `.lvpkg` files, configured globally with `lvpm config set sources.local`
 instead; lvpm reads their specs and package files directly. These local
 directories reuse cached spec metadata when file size and modification time
 match; installation still reads their original archives unless imported.
@@ -1458,9 +1463,12 @@ match; installation still reads their original archives unless imported.
 first one, in this order, that lists it, unless the name has a source pin
 ([below](#package-sources)).
 
-1. Each `sources.local` folder, in config order.
-2. Each `[sources]` entry, in file order.
-3. The public NI and JKI indexes, unless `defaults = false`. These two count
+1. Each `[sources]` folder inside the project (`path`), in file order: the
+   committed files are the same on every clone, so a per-user folder must not
+   hide them (ADR 11).
+2. Each `sources.local` folder, in config order.
+3. Each other `[sources]` entry, in file order.
+4. The public NI and JKI indexes, unless `defaults = false`. These two count
    as one source: a name both list has the versions of both (ADR 9). NI's
    index stopped taking some packages JKI's still carries, such as DQMH 7.
 

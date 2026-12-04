@@ -111,7 +111,8 @@ public defaults, and OCI registries that a dependency pins with `index`
 
 | Key        | Type    | Meaning                                                                           |
 | ---------- | ------- | --------------------------------------------------------------------------------- |
-| `<name>`   | string  | An `http://` or `https://` folder holding an `index.vipr`, or an `oci://host[:port]/prefix` registry. The name is a label, and what `index` names. |
+| `<name>`   | string  | An `http://` or `https://` folder holding an `index.vipr`, an `oci://host[:port]/prefix` registry, or `github:owner/repo`. The name is a label, and what `index` names. |
+| `<name>`   | table   | `{ path = "Dependencies" }`: a folder inside the project, relative to `lvpm.toml`, holding `.vip` and `.lvpkg` files (not its subfolders). Read live, never copied into the cache; `lvpm.lock` has each archive's SHA-256, which sync checks. It ranks ahead of `sources.local` and every other source. An absolute path, a path that leaves the project (links followed), a file or a missing folder is an error. |
 | `defaults` | boolean | `true` (default): also use the public indexes. `false`: only the sources listed. |
 | `min-age-days` | integer | Skip versions released fewer than this many days ago. `0` (default) is off. A negative value, a non-integer, or a value larger than 4294967295 is an error. See [A minimum release age](#a-minimum-release-age). |
 
@@ -120,11 +121,12 @@ it is `true` or `false`; a string under `defaults` is read as a source.
 
 The public defaults are NI's `download.ni.com/.../index.vipr` and JKI's
 `jkisoft.ogpd`. They count as one source, so a name both list has the versions
-of both ([ADR 9](adr/0009-the-public-defaults-are-one-source.md)). A path on disk is refused here rather than silently resolving
-nothing: local `.vip` directories are a per-user setting
+of both ([ADR 9](adr/0009-the-public-defaults-are-one-source.md)). A string that is a path on disk is refused: a
+folder outside the project is a per-user setting
 (`lvpm config set sources.local`) and imported packages live in the shared
 cache (`lvpm cache add`), because a filesystem path rarely means the same
-thing on a teammate's machine or a CI runner.
+thing on a teammate's machine or a CI runner. Only a folder inside the
+project, written `{ path = "..." }`, is the same on every clone.
 
 ### An OCI registry as a source
 

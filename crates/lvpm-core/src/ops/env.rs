@@ -554,8 +554,10 @@ impl<'a> OpEnv<'a> {
         let mut registries = Vec::new();
         let mut defaults = true;
         let mut owners = HashMap::new();
-        if let Some((_, proj)) = manifest {
+        let mut paths = Vec::new();
+        if let Some((manifest_path, proj)) = manifest {
             let feeds = proj.resolved_sources()?;
+            paths = index::path_sources(&feeds, manifest_path.parent().unwrap_or(Path::new("")))?;
             owners = index::owners(&feeds, &proj.source_pins);
             (remotes, registries) = index::split_sources(feeds, &proj.source_pins);
             defaults = proj.default_sources;
@@ -574,6 +576,7 @@ impl<'a> OpEnv<'a> {
         };
         let sources = index::SourceSet {
             extra: &remotes,
+            paths: &paths,
             local: &self.local_sources(),
             defaults,
             oci: &registries,

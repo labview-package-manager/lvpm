@@ -12,9 +12,9 @@ use crate::cancel::CancelToken;
 use crate::errors::{Cancelled, ListingFailure, ListingFailures, ListingFault};
 use crate::events::{Event, EventSink, FeedOutcome};
 use crate::oci::{self, Access, Oci, Package, Reference, Repo, Target};
-use crate::project::{Feed, feed_url, folder_base, same_name};
+use crate::project::{Feed, PATH_ELSEWHERE, feed_url, folder_base, same_name};
 use crate::version::{Version, split_id};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use md5::{Digest, Md5};
 use reqwest::StatusCode;
 use reqwest::blocking::Client;
@@ -570,6 +570,8 @@ pub fn split_sources(
         match feed {
             Feed::Hosted(folder) => remotes.push(Remote::Hosted(folder)),
             Feed::Index { owner, repo } => remotes.push(Remote::Index(IndexFeed { owner, repo })),
+            // Read from the project's folder: see `path_sources`.
+            Feed::Path(_) => {}
             Feed::Oci(url) => {
                 let pinned = (pins.iter())
                     .filter(|(_, source)| **source == name)
@@ -580,6 +582,41 @@ pub fn split_sources(
         }
     }
     (remotes, registries)
+}
+
+/// A `[sources]` folder inside the project, resolved against the folder of
+/// `lvpm.toml`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathSource {
+    /// What its entries' `source` holds: `path:<folder>`, as the lock's inputs
+    /// record it, and what a source pin is compared with.
+    pub label: String,
+    pub dir: PathBuf,
+}
+
+/// The path sources of `feeds`, in order, each checked: a folder that exists,
+/// and inside `root` once links and junctions are followed.
+pub fn path_sources(feeds: &[(String, Feed)], root: &Path) -> Result<Vec<PathSource>> {
+    let inside = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let mut found = Vec::new();
+    for (name, feed) in feeds {
+        let Feed::Path(folder) = feed else { continue };
+        let dir = root.join(folder);
+        let real = dir.canonicalize().with_context(|| {
+            format!("[sources] {name}: the folder {folder:?} of this path source is missing")
+        })?;
+        if !real.is_dir() {
+            bail!("[sources] {name}: path {folder:?} is not a folder; {PATH_ELSEWHERE}");
+        }
+        if !real.starts_with(&inside) {
+            bail!("[sources] {name}: path {folder:?} leads out of the project; {PATH_ELSEWHERE}");
+        }
+        found.push(PathSource {
+            label: feed.owner(),
+            dir,
+        });
+    }
+    Ok(found)
 }
 
 /// The OCI manifest an entry from an OCI source is fetched by, which is its
@@ -628,6 +665,9 @@ pub struct SourceSet<'a> {
     /// `[sources]` lines: an earlier one wins a name, and all of them before
     /// the public indexes.
     pub extra: &'a [Remote],
+    /// Folders inside the project, in the order of their `[sources]` lines:
+    /// they rank before everything else (ADR 11, point 10).
+    pub paths: &'a [PathSource],
     /// Local package folders.
     pub local: &'a [PathBuf],
     /// Whether the public indexes are read too.
@@ -661,6 +701,7 @@ impl Default for SourceSet<'_> {
     fn default() -> Self {
         SourceSet {
             extra: &[],
+            paths: &[],
             local: &[],
             defaults: false,
             oci: &[],
@@ -715,6 +756,7 @@ fn read_each(
 ) -> Result<Loaded> {
     let SourceSet {
         extra,
+        paths,
         local,
         defaults,
         oci: oci_feeds,
@@ -722,12 +764,13 @@ fn read_each(
         index_fetch,
         index_parse,
     } = source_set;
-    // The rank of what a source lists: the local folders first, then each
-    // `extra` by its line, then the public indexes, then OCI. The entries are
+    // The rank of what a source lists: the project's folders first, then the
+    // local folders, then each `extra` by its line, then the public indexes,
+    // then OCI. The entries are
     // sorted by it (stably) once every source is read. Imports are read at
     // LOCAL_RANK only so that sort keeps their newest-first order; they take
     // no rank, and first_source_wins sets them apart (ADR 11).
-    let (defaults_rank, oci_rank) = (extra.len() + 1, extra.len() + 2);
+    let (defaults_rank, oci_rank) = (extra.len() + 2, extra.len() + 3);
     let mut entries: Vec<(usize, Entry)> = Vec::new();
     let mut sources = Vec::new();
     let cache = Cache::open(cache_dir)?;
@@ -742,6 +785,18 @@ fn read_each(
             )
         };
         entries.push((LOCAL_RANK, entry));
+    }
+
+    for source in *paths {
+        let mut found = Vec::new();
+        match scan_local_repo(&cache, &source.dir, refresh, &mut found, sink) {
+            Ok(()) => {
+                label(&mut found, &source.label);
+                entries.extend(at_rank(PATH_RANK, found));
+            }
+            Err(error) => on_fail(&source.label, error)?,
+        }
+        sources.push(source.label.clone());
     }
 
     for dir in *local {
@@ -765,7 +820,7 @@ fn read_each(
     }
 
     let hosted: Vec<(usize, String)> = (extra.iter().enumerate())
-        .filter_map(|(line, remote)| Some((line + 1, remote.folder()?.to_string())))
+        .filter_map(|(line, remote)| Some((line + 2, remote.folder()?.to_string())))
         .collect();
     let folders: Vec<String> = hosted.iter().map(|(_, folder)| folder.clone()).collect();
     let feed_ranks = (hosted.iter().map(|(rank, _)| *rank)).chain(std::iter::repeat(defaults_rank));
@@ -793,7 +848,7 @@ fn read_each(
 
     let index_feeds: Vec<(usize, &IndexFeed)> = (extra.iter().enumerate())
         .filter_map(|(line, remote)| match remote {
-            Remote::Index(feed) => Some((line + 1, feed)),
+            Remote::Index(feed) => Some((line + 2, feed)),
             Remote::Hosted(_) => None,
         })
         .collect();
@@ -831,8 +886,11 @@ fn read_each(
     Ok(Loaded { index, sources })
 }
 
-/// The rank of the local folders: before every remote source.
-const LOCAL_RANK: usize = 0;
+/// The rank of the project's folders: before every other source.
+const PATH_RANK: usize = 0;
+
+/// The rank of the local folders: after the project's, before every remote source.
+const LOCAL_RANK: usize = 1;
 
 fn at_rank(rank: usize, found: Vec<Entry>) -> impl Iterator<Item = (usize, Entry)> {
     found.into_iter().map(move |entry| (rank, entry))
@@ -2556,5 +2614,24 @@ Package.URL=bar-3.0.vip
         };
         assert!(login.is_host_level());
         assert_eq!(fault_of(&login), ListingFault::Host(login.to_string()));
+    }
+}
+
+#[cfg(test)]
+mod path_source_tests {
+    use super::*;
+
+    #[test]
+    fn a_path_source_must_be_an_existing_folder_inside_the_project() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("deps")).unwrap();
+        std::fs::write(root.path().join("f.vip"), b"").unwrap();
+        let feeds = |folder: &str| vec![("v".to_string(), Feed::Path(folder.to_string()))];
+        let found = path_sources(&feeds("deps"), root.path()).unwrap();
+        assert_eq!(found[0].label, "path:deps");
+        for (folder, why) in [("gone", "missing"), ("f.vip", "not a folder")] {
+            let error = path_sources(&feeds(folder), root.path()).unwrap_err();
+            assert!(format!("{error:#}").contains(why), "{folder}: {error:#}");
+        }
     }
 }
