@@ -908,13 +908,9 @@ mod tests {
         let sha256 = cache.store(bytes).unwrap();
         let blob = root.join("content/sha256").join(&sha256[..2]).join(&sha256);
         for corrupt in [false, true] {
-            if corrupt {
-                std::fs::write(&blob, b"corrupt").unwrap()
-            } else {
-                std::fs::remove_file(&blob).unwrap()
-            }
             let (url, thread) = server(bytes);
             let entry = entry(url, Some(index::md5_hex(bytes)));
+            // Recording needs the archive there; the damage comes after it.
             cache
                 .record_download(
                     &LocalEntry::from(&entry),
@@ -923,6 +919,11 @@ mod tests {
                     entry.md5.as_ref().unwrap(),
                 )
                 .unwrap();
+            if corrupt {
+                std::fs::write(&blob, b"corrupt").unwrap()
+            } else {
+                std::fs::remove_file(&blob).unwrap()
+            }
             assert_eq!(package(&cache, &Client::new(), &entry).unwrap(), bytes);
             thread.join().unwrap();
             assert_eq!(cache.load(&sha256).unwrap().unwrap(), bytes);

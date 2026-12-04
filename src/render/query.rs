@@ -4,7 +4,7 @@
 //! write to stdout.
 
 use super::{Renderer, Stream, printable};
-use lvpm_core::cache::{CacheEntry, Contents, EntryKind};
+use lvpm_core::cache::{Archives, CacheEntry, Contents, EntryKind};
 use lvpm_core::events::Event;
 use lvpm_core::index::{Entry, Import};
 use lvpm_core::install::Manifest;
@@ -247,10 +247,7 @@ pub fn cache_list(contents: &Contents, name: Option<&str>) -> String {
         width(|e| e.version.chars().count()),
     );
     for entry in &contents.entries {
-        let kind = match entry.kind {
-            EntryKind::Imported => "imported",
-            EntryKind::Downloaded => "downloaded",
-        };
+        let kind = kind_label(entry.kind);
         text.push_str(&format!(
             "{:name_width$}  {:version_width$}  {kind:<10}  {}\n",
             entry.name, entry.version, entry.origin
@@ -271,6 +268,43 @@ pub fn cache_list(contents: &Contents, name: Option<&str>) -> String {
     }
     text.push('\n');
     // An origin is a URL a feed wrote: no escape reaches the terminal.
+    printable(text)
+}
+
+fn kind_label(kind: EntryKind) -> &'static str {
+    match kind {
+        EntryKind::Imported => "imported",
+        EntryKind::Downloaded => "downloaded",
+    }
+}
+
+/// Why a removal asks: lvpm.lock lists these imports, and no downloaded copy
+/// of them would stay in the cache.
+pub fn cache_removal_needed(needed: &[(String, String)]) -> String {
+    let list: Vec<String> = needed.iter().map(|(n, v)| format!("{n} {v}")).collect();
+    // The names come from archives: no escape reaches the terminal.
+    printable(format!(
+        "lvpm.lock lists {}, and no downloaded copy of it would stay in the cache",
+        list.join(", ")
+    ))
+}
+
+/// What `lvpm cache remove` took out: a line per entry, then the archives deleted.
+pub fn cache_remove(entries: &[CacheEntry], deleted: Archives) -> String {
+    let mut text = String::new();
+    for entry in entries {
+        let kind = kind_label(entry.kind);
+        text.push_str(&format!(
+            "removed {} {} ({kind} from {})\n",
+            entry.name, entry.version, entry.origin
+        ));
+    }
+    text.push_str(&format!(
+        "{} removed, {} deleted, {} freed\n",
+        count(entries.len(), "entry", "entries"),
+        count(deleted.count, "archive", "archives"),
+        size(deleted.bytes)
+    ));
     printable(text)
 }
 
@@ -468,6 +502,36 @@ mod tests {
             );
             assert!(text.contains("evil?[2K"), "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_removal_names_nothing_that_reaches_the_terminal_as_a_control_character() {
+        let hostile = CacheEntry {
+            name: "evil\x1b[2K".into(),
+            version: "1.0".into(),
+            kind: EntryKind::Imported,
+            origin: "a\x07.vip".into(),
+            sha256: "0".repeat(64),
+        };
+        let removed = cache_remove(
+            std::slice::from_ref(&hostile),
+            Archives {
+                count: 1,
+                bytes: 10,
+            },
+        );
+        let needed = cache_removal_needed(&[(hostile.name.clone(), hostile.version.clone())]);
+        for text in [&removed, &needed] {
+            assert!(
+                !text.chars().any(|c| c.is_control() && c != '\n'),
+                "{text:?}"
+            );
+            assert!(text.contains("evil?[2K"), "{text:?}");
+        }
+        assert!(
+            removed.ends_with("1 entry removed, 1 archive deleted, 10 B freed\n"),
+            "{removed:?}"
+        );
     }
 
     fn package_info(description: lvpm_core::spec::Description) -> PackageInfo {

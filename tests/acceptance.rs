@@ -112,6 +112,7 @@ const FEATURE_FILES: &[&str] = &[
     "tests/features/fork-adoption/115-hooks-off-by-default.feature",
     "tests/features/fork-adoption/100-imports-hide-no-source.feature",
     "tests/features/fork-adoption/98-cache-list.feature",
+    "tests/features/fork-adoption/98-cache-remove.feature",
 ];
 const TEST_LABVIEW_ENV_VAR: &str = "LVPM_TEST_LABVIEW";
 const ONLY_LABVIEW_ENV_VAR: &str = "LVPM_TEST_ONLY_LABVIEW";
