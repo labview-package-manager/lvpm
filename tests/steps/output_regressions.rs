@@ -148,14 +148,20 @@ async fn record_post_install(world: &mut CliWorld, name: String, state: String) 
 #[given(regex = r#"^lvpm\.toml allows "([^"]+)" to run its hooks$"#)]
 async fn manifest_allows_hooks(world: &mut CliWorld, name: String) {
     let path = world.sandbox.work_dir().join("lvpm.toml");
-    let mut text = std::fs::read_to_string(&path).expect("read lvpm.toml");
-    text.push_str(&format!(
-        "
-[dependencies]
-{name} = {{ version = \"*\", hooks = \"run\" }}
-"
-    ));
-    std::fs::write(&path, text).expect("write lvpm.toml");
+    let text = std::fs::read_to_string(&path).expect("read lvpm.toml");
+    let mut manifest: toml::Table = text.parse().expect("lvpm.toml is TOML");
+    let line: toml::Table = "version = \"*\"
+hooks = \"run\""
+        .parse()
+        .expect("an inline table");
+    manifest
+        .entry("dependencies")
+        .or_insert_with(|| toml::Table::new().into())
+        .as_table_mut()
+        .expect("a table")
+        .insert(name, line.into());
+    std::fs::write(&path, toml::to_string(&manifest).expect("render lvpm.toml"))
+        .expect("write lvpm.toml");
 }
 
 #[given(regex = r#"^the install record of "([^"]+)" is not valid JSON$"#)]

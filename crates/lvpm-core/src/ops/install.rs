@@ -1181,11 +1181,14 @@ fn post_install_hooks(env: &OpEnv, session: &mut InstallSession, opts: &InstallO
             },
         );
         // The copy listed it as owed; one that failed stays listed, marked failed.
-        let marked = match ran {
-            true => install::mark_hook_ran(session.store(), &hook.package, HookKind::PostInstall),
-            false => install::mark_post_install_failed(session.store(), &hook.package, None),
-        };
-        if let Err(e) = marked {
+        // A failure the record cannot note is not reported: the package stays pending.
+        if !ran {
+            let _ = install::mark_post_install_failed(session.store(), &hook.package, None);
+        }
+        if ran
+            && let Err(e) =
+                install::mark_hook_ran(session.store(), &hook.package, HookKind::PostInstall)
+        {
             env.sink.emit(Event::HookRecordNotUpdated {
                 package: hook.package.clone(),
                 error: format!("{e:#}"),

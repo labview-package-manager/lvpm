@@ -57,8 +57,8 @@ Feature: hooks are off by default everywhere and a package opts in in the root m
     Given a venv on a stand-in LabVIEW, for a project that reads only the local packages
     And a local package "lvpm_hooked" that declares a PostInstall hook and requires ""
     And lvpm.toml allows "lvpm_hooked" to run its hooks
-    When I run "lvpm install lvpm_hooked"
-    And I run "lvpm launch"
+    And "lvpm install lvpm_hooked" has succeeded
+    When I run "lvpm launch"
     Then the exit code is 1
     And the output has a line matching "lvpm_hooked: its PostInstall hook failed \(run `lvpm run-hooks lvpm_hooked`\)"
     And the output has no line matching "lvpm sync"
@@ -66,6 +66,7 @@ Feature: hooks are off by default everywhere and a package opts in in the root m
   Scenario: a PostInstall nothing allows does not block launch
     Given a venv on a stand-in LabVIEW, for a project that reads only the local packages
     And a local package "lvpm_hooked" that declares a PostInstall hook and requires ""
-    When I run "lvpm install lvpm_hooked"
-    And I run "lvpm launch"
+    And "lvpm install lvpm_hooked" has succeeded
+    When I run "lvpm launch"
     Then the output has no line matching "PostInstall hook"
+    And the output has no line matching "venv does not match"

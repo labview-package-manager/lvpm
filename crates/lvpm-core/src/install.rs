@@ -86,8 +86,9 @@ pub struct Manifest {
 }
 
 /// Whether a package's PostInstall hook has run: `Pending` until it does
-/// (nothing allowed it yet, or the install stopped first), `Failed` when it ran
-/// and did not succeed. `lvpm run-hooks` sets either right.
+/// (nothing allowed it yet, or the install stopped first), `Failed` when it was
+/// tried and did not succeed, a hook that could not be started included.
+/// `lvpm run-hooks` sets either right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PostInstall {
@@ -822,14 +823,28 @@ mod tests {
         let roots = Roots::scratch(&dir);
         std::fs::create_dir_all(manifest_path(&roots, "p").parent().unwrap()).unwrap();
         let record = r#"{"name":"p","version":"1","display_name":null,"installed_at":0,"target":"t",
-            "files":[],"skipped_hooks":["PostInstall=a.vi","PreUninstall=b.vi"]}"#;
+            "files":[],"skipped_hooks":["PostInstall=a.vi","PreUninstall=b.vi"],
+            "post_install":"pending"}"#;
         let m: Manifest = serde_json::from_str(record).unwrap();
         write_manifest(&roots, &m).unwrap();
 
+        mark_hook_ran(&roots, "p", HookKind::PreUninstall).unwrap();
+        assert_eq!(
+            read_manifest(&roots, "p").unwrap().post_install,
+            Some(PostInstall::Pending)
+        );
         mark_hook_ran(&roots, "p", HookKind::PostInstall).unwrap();
 
         let m = read_manifest(&roots, "p").unwrap();
         assert_eq!(m.skipped_hooks, ["PreUninstall=b.vi"]);
+        assert_eq!(m.post_install, Some(PostInstall::Ran));
+
+        // A package with no PostInstall has no state to fail.
+        let mut none = read_manifest(&roots, "p").unwrap();
+        none.post_install = None;
+        write_manifest(&roots, &none).unwrap();
+        mark_post_install_failed(&roots, "p", None).unwrap();
+        assert_eq!(read_manifest(&roots, "p").unwrap().post_install, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

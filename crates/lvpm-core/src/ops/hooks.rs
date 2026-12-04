@@ -481,6 +481,7 @@ mod tests {
             after.skipped_hooks,
             ["PreInstall=a.vi", "PreUninstall=c.vi"]
         );
+        assert_eq!(after.post_install, Some(install::PostInstall::Ran));
 
         let mut newer = install::read_manifest(&roots, "hooked").unwrap();
         newer.installed_at += 1;
@@ -490,6 +491,7 @@ mod tests {
         assert!(format!("{why:#}").ends_with("hooked was reinstalled while its hook ran"));
         let kept = install::read_manifest(&roots, "hooked").unwrap();
         assert_eq!(kept.skipped_hooks, ["PostInstall=b.vi"]);
+        assert_eq!(kept.post_install, newer.post_install);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -163,20 +163,18 @@ fn check_against_lock(env: &OpEnv, venv: &Venv) -> Result<()> {
         false => format!("the venv does not match {}:", lock_path.display()),
     };
     for problem in found.iter().chain(&hooks) {
-        why.push_str(
-            "
-  ",
-        );
+        why.push_str("\n  ");
         why.push_str(problem);
     }
-    why.push_str(match found.is_empty() {
-        true => {
-            "
-run the `lvpm run-hooks` command above, or `lvpm launch --no-check` to start anyway"
+    why.push_str(match (found.is_empty(), hooks.is_empty()) {
+        (true, _) => {
+            "\nrun the `lvpm run-hooks` command above, or `lvpm launch --no-check` to start anyway"
         }
-        false => {
-            "
-run `lvpm sync` to bring it in line, or `lvpm launch --no-check` to start anyway"
+        (false, true) => {
+            "\nrun `lvpm sync` to bring it in line, or `lvpm launch --no-check` to start anyway"
+        }
+        (false, false) => {
+            "\nrun `lvpm sync`, then the `lvpm run-hooks` command above, or `lvpm launch --no-check` to start anyway"
         }
     });
     bail!(why)
@@ -329,6 +327,7 @@ late = { version = \"1\", hooks = \"run\" }
 bad = { version = \"1\", hooks = \"run\" }
 done = { version = \"1\", hooks = \"run\" }
 held = \"1\"
+old = { version = \"1\", hooks = \"run\" }
 ",
         )
         .unwrap();
