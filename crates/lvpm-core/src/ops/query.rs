@@ -269,9 +269,11 @@ pub fn cache_add_source_hint(env: &OpEnv, path: &Path) -> Option<String> {
     } else {
         given.parent()?.to_path_buf()
     };
-    // A step that is not a plain name (`..`) is not inside, however it ends.
-    let steps: Option<Vec<&str>> = folder
-        .strip_prefix(root)
+    // The real path: it resolves `..`, takes the on-disk case, and a link or
+    // junction out of the project (refused as a path source) lands outside.
+    let (real_root, real_folder) = (root.canonicalize().ok()?, folder.canonicalize().ok()?);
+    let steps: Option<Vec<&str>> = real_folder
+        .strip_prefix(&real_root)
         .ok()?
         .components()
         .map(|step| match step {
@@ -281,14 +283,6 @@ pub fn cache_add_source_hint(env: &OpEnv, path: &Path) -> Option<String> {
         .collect();
     let folder = steps?.join("/");
     if folder.is_empty() {
-        return None;
-    }
-    // A link or junction out of the project would be refused as a path source.
-    let (real_root, real_folder) = (
-        root.canonicalize().ok()?,
-        root.join(&folder).canonicalize().ok()?,
-    );
-    if !real_folder.starts_with(real_root) {
         return None;
     }
     let text = std::fs::read_to_string(&manifest).ok()?;

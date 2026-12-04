@@ -218,8 +218,8 @@ pub fn cache_add(imports: &[Import], hint: Option<&str>) -> String {
     text.push_str(&format!("{} package(s) processed\n", imports.len()));
     if let Some(line) = hint {
         text.push_str(&format!(
-            "this folder is in the project; to read it on every clone, add to lvpm.toml:\n  \
-             [sources]\n  {line}\n"
+            "this folder is in the project; to read it on every clone, add this line under \
+             [sources] in lvpm.toml:\n  {line}\n"
         ));
     }
     text
@@ -697,7 +697,7 @@ mod tests {
         assert_eq!(
             cache_add(&[], Some("deps = { path = \"deps\" }")),
             "0 package(s) processed\nthis folder is in the project; to read it on every clone, \
-             add to lvpm.toml:\n  [sources]\n  deps = { path = \"deps\" }\n"
+             add this line under [sources] in lvpm.toml:\n  deps = { path = \"deps\" }\n"
         );
     }
 
