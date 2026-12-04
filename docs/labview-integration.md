@@ -45,7 +45,7 @@ without preparation, or that linkfix reproduces every LabVIEW save.
 
 A package whose VIs only LabVIEW can repair can be marked `relink = true` in
 the manifest; it is then relinked after linkfix
-([manifest](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/manifest.md#relinking-a-package-in-labview)).
+([manifest](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#relinking-a-package-in-labview)).
 
 With `--relink`, a small relink VI, shipped beside `lvpm.exe` as
 `relink-package.vi` and copied to lvpm's work folder (`%TEMP%` on Windows, the
@@ -86,7 +86,7 @@ hook; it no longer does.
 
 | Where the package goes | Its install hooks run when |
 | --- | --- |
-| A LabVIEW installation, from `lvpm sync`, `lvpm add` or a named `install` in a project | The package's line in the project's `lvpm.toml` has `hooks = "run"` ([manifest](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/manifest.md#allowing-install-hooks)) |
+| A LabVIEW installation, from `lvpm sync`, `lvpm add` or a named `install` in a project | The package's line in the project's `lvpm.toml` has `hooks = "run"` ([manifest](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#allowing-install-hooks)) |
 | A LabVIEW installation, outside a project, or with `--no-project` (`lvpm install <name> --no-project --global`) | The name is in the user config `hooks.run` (`lvpm config set hooks.run <name>...`; [configuration](usage.md#configuration)) |
 | Either of those, for one command | The command has `--hooks`, which allows every package |
 | A venv, from `lvpm sync`, `lvpm add` or a named `install` in a project | The package's line in the project's `lvpm.toml` has `hooks = "run"`, or the command has `--hooks`. Only PostInstall runs, in a LabVIEW lvpm starts on the venv. PreInstall and the uninstall hooks never run in a venv |

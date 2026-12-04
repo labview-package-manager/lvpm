@@ -55,7 +55,7 @@ of them.
   (see [AsciiDoc for LabVIEW](#wovalab_lib_asciidoc_for_labview)).
 - **.NET invoke nodes built against another assembly build.** Only a load
   and save in LabVIEW re-resolves them: set
-  [`relink = true`](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/manifest.md#relinking-a-package-in-labview).
+  [`relink = true`](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#relinking-a-package-in-labview).
 - **Call Library wildcards removed at build time.** VI Package Builder can
   replace `name*.*` with one bitness's DLL. Linkfix's
   [`clfn-wildcard`](linkfix.md#call-library-wildcards) restores them, so the
@@ -148,7 +148,7 @@ WebView2. Checked: 2.1.1.2.
 
 - **Needs `relink = true`.** Its .NET invoke nodes are built against another
   build of the assembly; only a load and save in LabVIEW fixes them (see
-  [Relinking a package in LabVIEW](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/manifest.md#relinking-a-package-in-labview)).
+  [Relinking a package in LabVIEW](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#relinking-a-package-in-labview)).
 
 ### `wovalab_lib_antidoc`
 

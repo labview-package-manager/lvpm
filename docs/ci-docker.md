@@ -77,7 +77,7 @@ first thing to try; it starts a headless LabVIEW for them. `--relink`
 likewise when the job's output _is_ relinked packages.
 
 NI's Linux image (`nationalinstruments/labview:2026q3-linux`) works the same
-way. [Linux](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/linux.md)
+way. [Linux](https://github.com/labview-package-manager/lvpm/blob/main/docs/linux.md)
 has the differences, and every pull request's CI runs lvpm in it.
 
 Two container facts worth knowing. LabVIEW allows one mode at a time per
