@@ -13,12 +13,12 @@ use crate::project::Constraint;
 use crate::target::LvTarget;
 use crate::venv::{self, Venv};
 use crate::vipm_interop::Converted;
-use crate::{index, manifest_edit, paths, project, vipc, vipm_interop};
+use crate::{manifest_edit, paths, project, vipc, vipm_interop};
 use anyhow::anyhow;
 use serde::Serialize;
 use std::cmp::Reverse;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Table};
 
 /// The version a new project starts at.
@@ -157,13 +157,27 @@ pub fn run(env: &OpEnv, from: Option<&Path>, runner: Runner) -> Result<Initializ
             })
         })
         .transpose()?;
-    let (seed, source_kind) = match from {
+    let (mut seed, source_kind) = match from {
         Some(from) => read_source(&env.cwd, from, false).map(|(seed, kind)| (seed, Some(kind)))?,
         None => (Seed::default(), None),
     };
+    let plan = match from {
+        Some(from) => plan_extraction(env, &root, from, None, std::mem::take(&mut seed.embedded))?,
+        None => None,
+    };
     let choice = choose_labview(&env.pickable()?, flag);
 
-    let text = manifest_text(&root, choice.year, &seed)?;
+    let mut text = manifest_text(&root, choice.year, &seed)?;
+    let source = match &plan {
+        Some(plan) => {
+            let (edited, key) = manifest_edit::set_path_source(&text, &plan.folder)?;
+            text = edited;
+            // The archives first, so the manifest never names a folder that is not there.
+            extract(plan)?;
+            Some(key)
+        }
+        None => None,
+    };
     write_new(&manifest, &text)?;
     env.sink.emit(Event::InitManifestWritten {
         path: manifest.clone(),
@@ -196,7 +210,7 @@ pub fn run(env: &OpEnv, from: Option<&Path>, runner: Runner) -> Result<Initializ
                 dev_dependencies: seed.dev_deps.len(),
             });
         }
-        import_embedded(env, &from, seed.embedded, seed.not_embedded);
+        report_extraction(env, &from, plan.as_ref().zip(source), seed.not_embedded);
     }
     write_gitignore(env, &root);
     env.sink.emit(Event::InitGit {
@@ -291,36 +305,112 @@ fn read_vipc(path: &Path, file: &str, all: bool) -> anyhow::Result<Seed> {
     Ok(seed)
 }
 
-/// Put the archives the source carried into the cache, and say which it did not
-/// carry. The manifest is written by now, so a failure is a warning, never the
-/// run's end.
-fn import_embedded(
+/// The archives a `.vipc` carries and the project folder they are extracted
+/// into (ADR 11, point 11).
+struct Extraction {
+    /// The folder as `[sources]` writes it: relative to `lvpm.toml`, `/` between steps.
+    folder: String,
+    /// Each archive with the file it is written to.
+    files: Vec<(PathBuf, Embedded)>,
+}
+
+impl Extraction {
+    /// `folder/name` of each archive.
+    fn names(&self) -> Vec<String> {
+        let name = |(file, _): &(PathBuf, Embedded)| {
+            file.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        };
+        self.files
+            .iter()
+            .map(|f| format!("{}/{}", self.folder, name(f)))
+            .collect()
+    }
+}
+
+/// Where the archives `embedded` go, with nothing written. The folder is
+/// `extract_to` (it must be inside the project), else the `.vipc`'s own folder
+/// when that is inside the project and not the project's own, else `packages`.
+/// A file already there with other bytes is refused.
+fn plan_extraction(
+    env: &OpEnv,
+    root: &Path,
+    from: &Path,
+    extract_to: Option<&Path>,
+    embedded: Vec<Embedded>,
+) -> Result<Option<Extraction>, InitError> {
+    if embedded.is_empty() {
+        return Ok(None);
+    }
+    // A step that is not a plain name (`..`) is not inside, however it ends.
+    let inside = |dir: &Path| -> Option<String> {
+        let steps: Option<Vec<&str>> = dir
+            .strip_prefix(root)
+            .ok()?
+            .components()
+            .map(|step| match step {
+                Component::Normal(name) => name.to_str(),
+                _ => None,
+            })
+            .collect();
+        Some(steps?.join("/")).filter(|folder| !folder.is_empty())
+    };
+    let folder = match extract_to {
+        Some(dir) => {
+            inside(&paths::resolve(&env.cwd, dir)).ok_or_else(|| InitError::ExtractOutside {
+                dir: dir.display().to_string(),
+            })?
+        }
+        None => paths::resolve(&env.cwd, from)
+            .parent()
+            .and_then(inside)
+            .unwrap_or_else(|| "packages".to_string()),
+    };
+    let mut files = Vec::new();
+    for archive in embedded {
+        // The label ends in the entry's name, after the last `/`.
+        let name = archive.label.rsplit('/').next().unwrap_or_default();
+        let file = root.join(&folder).join(name);
+        if std::fs::read(&file).is_ok_and(|have| have != archive.bytes) {
+            return Err(InitError::ExtractConflict {
+                file: format!("{folder}/{name}"),
+            });
+        }
+        files.push((file, archive));
+    }
+    Ok(Some(Extraction { folder, files }))
+}
+
+/// Write the archives that are not there yet.
+fn extract(plan: &Extraction) -> Result<(), InitError> {
+    for (file, archive) in &plan.files {
+        if !file.is_file() {
+            let dir = file.parent().unwrap_or(Path::new("."));
+            std::fs::create_dir_all(dir).map_err(anyhow::Error::from)?;
+            std::fs::write(file, &archive.bytes)
+                .map_err(|why| anyhow!("{}: cannot be written: {why}", file.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Say what was extracted and which archives the source did not carry. The
+/// manifest is written by now.
+fn report_extraction(
     env: &OpEnv,
     from: &str,
-    embedded: Vec<Embedded>,
+    extracted: Option<(&Extraction, String)>,
     not_embedded: Vec<(String, String)>,
 ) {
-    for Embedded {
-        name,
-        version,
-        label,
-        bytes,
-    } in embedded
-    {
-        env.sink.emit(
-            match index::cache_add_bytes(&env.config.cache, &label, &bytes) {
-                Ok(_) => Event::InitPackageImported {
-                    name,
-                    version,
-                    from: from.to_string(),
-                },
-                Err(why) => Event::InitPackageImportFailed {
-                    name,
-                    version,
-                    why: format!("{why:#}"),
-                },
-            },
-        );
+    if let Some((plan, source)) = extracted {
+        env.sink.emit(Event::InitArchivesExtracted {
+            from: from.to_string(),
+            source,
+            folder: plan.folder.clone(),
+            files: plan.names(),
+        });
     }
     for (name, version) in not_embedded {
         env.sink.emit(Event::InitPackageNotEmbedded {
@@ -381,8 +471,9 @@ pub struct Imported {
     pub nipm_added: usize,
     /// How many packages VIPM lists only as another's dependency, left out.
     pub skipped: usize,
-    /// How many package archives the file carries, for the cache.
-    pub embedded: usize,
+    /// The archives the file carries, as `folder/name`, extracted (or, on a dry
+    /// run, to be extracted).
+    pub extracted: Vec<String>,
 }
 
 /// One package as `import` left it in the manifest.
@@ -401,14 +492,16 @@ pub struct ImportedEntry {
 /// when there is none) once. A package goes to `group` when given, else to
 /// the table that already declares it, else `[dependencies]` (a vipm.toml's
 /// dev-dependencies to `[dev-dependencies]`). `all` also takes a `.vipc`'s
-/// packages VIPM lists only as another's dependency. The archives the file
-/// carries go into the cache once the manifest is written. Nothing is
-/// installed; with `dry_run` nothing is written.
+/// packages VIPM lists only as another's dependency. The archives a `.vipc`
+/// holds are extracted into a folder of the project (see [`plan_extraction`]),
+/// and `[sources]` gets a path entry for it. Nothing is installed; with
+/// `dry_run` nothing is written.
 pub fn import(
     env: &OpEnv,
     file: &Path,
     all: bool,
     group: Option<&str>,
+    extract_to: Option<&Path>,
     dry_run: bool,
 ) -> Result<Imported, InitError> {
     let typed = file.display().to_string();
@@ -433,7 +526,14 @@ pub fn import(
     }
     let manifest = root.join(project::FILE_NAME);
     let created = !manifest.is_file();
-    let (seed, _) = read_source(&env.cwd, file, all)?;
+    let (mut seed, _) = read_source(&env.cwd, file, all)?;
+    let plan = plan_extraction(
+        env,
+        &root,
+        file,
+        extract_to,
+        std::mem::take(&mut seed.embedded),
+    )?;
     let (before, existing) = match created {
         true => (None, None),
         false => {
@@ -490,15 +590,26 @@ pub fn import(
         }
         None => 0,
     };
-    if !dry_run && before.as_deref() != Some(text.as_str()) {
-        match created {
-            true => write_new(&manifest, &text)?,
-            false => std::fs::write(&manifest, &text).map_err(anyhow::Error::from)?,
+    let source = match &plan {
+        Some(plan) => {
+            let (edited, key) = manifest_edit::set_path_source(&text, &plan.folder)?;
+            text = edited;
+            Some(key)
         }
-    }
-    let embedded = seed.embedded.len();
+        None => None,
+    };
     if !dry_run {
-        import_embedded(env, &typed, seed.embedded, seed.not_embedded);
+        // The archives first, so the manifest never names a folder that is not there.
+        if let Some(plan) = &plan {
+            extract(plan)?;
+        }
+        if before.as_deref() != Some(text.as_str()) {
+            match created {
+                true => write_new(&manifest, &text)?,
+                false => std::fs::write(&manifest, &text).map_err(anyhow::Error::from)?,
+            }
+        }
+        report_extraction(env, &typed, plan.as_ref().zip(source), seed.not_embedded);
     }
     Ok(Imported {
         manifest,
@@ -507,7 +618,7 @@ pub fn import(
         saved,
         nipm_added,
         skipped: seed.skipped,
-        embedded,
+        extracted: plan.map(|plan| plan.names()).unwrap_or_default(),
     })
 }
 
@@ -1383,8 +1494,8 @@ mod tests {
     }
 
     #[test]
-    fn an_embedded_archive_is_imported_into_the_cache_after_the_manifest_and_before_git() {
-        let (scratch, root) = folder("init-embed-import", "App");
+    fn an_embedded_archive_is_extracted_after_the_manifest_and_before_git_and_not_cached() {
+        let (scratch, root) = folder("init-embed-extract", "App");
         let archive = demo_lib_archive(&scratch);
         vipc_holding(
             &root,
@@ -1396,38 +1507,136 @@ mod tests {
 
         let done = run(&env, Some(Path::new("p.vipc")), &git_ok).unwrap();
 
+        let text = std::fs::read_to_string(done.manifest).unwrap();
+        assert!(text.contains("demo_lib = \">=1.0.0\""), "{text}");
+        // The .vipc is in the project's own folder, so the archives go to packages/.
         assert!(
-            std::fs::read_to_string(done.manifest)
-                .unwrap()
-                .contains("demo_lib = \">=1.0.0\"")
+            text.contains("packages = { path = \"packages\" }"),
+            "{text}"
+        );
+        assert_eq!(
+            std::fs::read(root.join("packages/demo_lib-1.0.0.vip")).unwrap(),
+            archive
         );
         let events = sink.events();
         assert!(matches!(events[0], Event::InitManifestWritten { .. }));
         assert!(matches!(events[1], Event::InitDependenciesAdded { .. }));
         assert_eq!(
             events[2],
-            Event::InitPackageImported {
-                name: "demo_lib".into(),
-                version: "1.0.0".into(),
+            Event::InitArchivesExtracted {
                 from: "p.vipc".into(),
+                source: "packages".into(),
+                folder: "packages".into(),
+                files: vec!["packages/demo_lib-1.0.0.vip".into()],
             }
         );
         assert_eq!(events.len(), 5, "{events:?}");
         assert!(matches!(events[3], Event::InitGitignore { .. }));
         assert!(matches!(events[4], Event::InitGit { .. }));
-        let cache = crate::cache::Cache::open(&scratch.join("cache")).unwrap();
-        let imported = cache.imported_packages().unwrap();
-        assert_eq!(
-            imported
-                .iter()
-                .map(|p| (p.entry.name.as_str(), p.entry.version.as_str()))
-                .collect::<Vec<_>>(),
-            [("demo_lib", "1.0.0")]
-        );
-        drop(cache);
+        assert!(!scratch.join("cache").exists());
         let _ = std::fs::remove_dir_all(&scratch);
     }
 
+    #[test]
+    fn the_folder_is_the_vipcs_own_when_inside_the_project_else_packages_and_extract_to_wins() {
+        let cases = [
+            ("own", "deps/p.vipc", None, Some("deps")),
+            ("deeper", "a/b/p.vipc", None, Some("a/b")),
+            ("beside-the-manifest", "p.vipc", None, Some("packages")),
+            ("chosen", "deps/p.vipc", Some("vendor"), Some("vendor")),
+            ("outside", "../p.vipc", Some("../out"), None),
+        ];
+        for (tag, vipc, extract_to, expected) in cases {
+            let (scratch, root) = folder(&format!("init-extract-folder-{tag}"), "App");
+            let archive = demo_lib_archive(&scratch);
+            let vipc_path = root.join(vipc);
+            std::fs::create_dir_all(vipc_path.parent().unwrap()).unwrap();
+            vipc_holding(
+                vipc_path.parent().unwrap(),
+                &[("demo_lib-1.0.0", true)],
+                &[("demo_lib-1.0.0.vip", &archive)],
+            );
+            let sink = Recorded::default();
+            let env = env_caching(&sink, &scratch, &root);
+
+            let done = import(
+                &env,
+                Path::new(vipc),
+                false,
+                None,
+                extract_to.map(Path::new),
+                false,
+            );
+
+            match expected {
+                Some(folder) => {
+                    let done = done.unwrap();
+                    assert_eq!(
+                        done.extracted,
+                        [format!("{folder}/demo_lib-1.0.0.vip")],
+                        "{tag}"
+                    );
+                    assert!(
+                        root.join(folder).join("demo_lib-1.0.0.vip").is_file(),
+                        "{tag}"
+                    );
+                }
+                None => assert!(
+                    matches!(done, Err(InitError::ExtractOutside { .. })),
+                    "{tag}: {done:?}"
+                ),
+            }
+            let _ = std::fs::remove_dir_all(&scratch);
+        }
+    }
+
+    #[test]
+    fn a_file_of_the_same_name_with_other_bytes_stops_the_import_before_anything_is_written() {
+        let (scratch, root) = folder("init-extract-conflict", "App");
+        let archive = demo_lib_archive(&scratch);
+        vipc_holding(
+            &root,
+            &[("demo_lib-1.0.0", true)],
+            &[("demo_lib-1.0.0.vip", &archive)],
+        );
+        std::fs::create_dir(root.join("packages")).unwrap();
+        std::fs::write(root.join("packages/demo_lib-1.0.0.vip"), b"other").unwrap();
+        let sink = Recorded::default();
+        let env = env_caching(&sink, &scratch, &root);
+
+        let why = run(&env, Some(Path::new("p.vipc")), &no_git).unwrap_err();
+
+        assert!(
+            matches!(&why, InitError::ExtractConflict { file } if file == "packages/demo_lib-1.0.0.vip"),
+            "{why:?}"
+        );
+        assert_nothing_written(&root);
+        assert_eq!(
+            std::fs::read(root.join("packages/demo_lib-1.0.0.vip")).unwrap(),
+            b"other"
+        );
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_made_fails_the_run_before_the_manifest_is_written() {
+        let (scratch, root) = folder("init-extract-io-fails", "App");
+        let archive = demo_lib_archive(&scratch);
+        vipc_holding(
+            &root,
+            &[("demo_lib-1.0.0", true)],
+            &[("demo_lib-1.0.0.vip", &archive)],
+        );
+        std::fs::write(root.join("packages"), "a file where the folder goes").unwrap();
+        let sink = Recorded::default();
+        let env = env_caching(&sink, &scratch, &root);
+
+        let why = run(&env, Some(Path::new("p.vipc")), &no_git).unwrap_err();
+
+        assert!(matches!(why, InitError::Other(_)), "{why:?}");
+        assert_nothing_written(&root);
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
     #[test]
     fn an_included_package_with_no_archive_inside_is_a_warning_and_still_a_dependency() {
         let (scratch, root) = folder("init-embed-missing", "App");
@@ -1490,52 +1699,6 @@ mod tests {
             assert!(!scratch.join("cache").exists(), "{tag}");
             let _ = std::fs::remove_dir_all(&scratch);
         }
-    }
-
-    #[test]
-    fn an_import_that_fails_after_the_write_is_a_warning_and_the_run_still_succeeds() {
-        let (scratch, root) = folder("init-embed-io-fails", "App");
-        let archive = demo_lib_archive(&scratch);
-        vipc_holding(
-            &root,
-            &[("demo_lib-1.0.0", true)],
-            &[("demo_lib-1.0.0.vip", &archive)],
-        );
-        std::fs::write(scratch.join("cache"), "a file where the cache folder goes").unwrap();
-        let sink = Recorded::default();
-        let env = env_caching(&sink, &scratch, &root);
-
-        let done = run(&env, Some(Path::new("p.vipc")), &git_ok).unwrap();
-
-        assert!(
-            std::fs::read_to_string(done.manifest)
-                .unwrap()
-                .contains("demo_lib = \">=1.0.0\"")
-        );
-        let events = sink.events();
-        let failed: Vec<_> = events
-            .iter()
-            .filter_map(|event| match event {
-                Event::InitPackageImportFailed { name, version, why } => Some((name, version, why)),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(failed.len(), 1, "{events:?}");
-        assert_eq!(
-            (failed[0].0.as_str(), failed[0].1.as_str()),
-            ("demo_lib", "1.0.0")
-        );
-        assert!(!failed[0].2.is_empty());
-        assert!(
-            !events
-                .iter()
-                .any(|event| matches!(event, Event::InitPackageImported { .. }))
-        );
-        assert!(
-            matches!(events.last(), Some(Event::InitGit { .. })),
-            "git still runs: {events:?}"
-        );
-        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     /// A refusal leaves none of what `init` makes.
@@ -2018,7 +2181,7 @@ build = "x"
         let sink = Recorded::default();
         let env = env_on(&sink, &root);
 
-        let done = import(&env, Path::new("p.vipc"), false, None, false).unwrap();
+        let done = import(&env, Path::new("p.vipc"), false, None, None, false).unwrap();
 
         assert!(!done.created);
         assert_eq!(done.skipped, 1);
@@ -2053,7 +2216,7 @@ Alpha = \"1.0\"
         let sink = Recorded::default();
         let env = env_on(&sink, &root);
 
-        let done = import(&env, Path::new("p.vipc"), false, None, false).unwrap();
+        let done = import(&env, Path::new("p.vipc"), false, None, None, false).unwrap();
 
         let text = std::fs::read_to_string(&manifest).unwrap();
         assert!(text.contains("Alpha = \"2.0\""), "{text}");
@@ -2074,10 +2237,10 @@ Alpha = \"1.0\"
         let sink = Recorded::default();
         let env = env_on(&sink, &root);
 
-        let dry = import(&env, Path::new("p.vipc"), true, Some("tools"), true).unwrap();
+        let dry = import(&env, Path::new("p.vipc"), true, Some("tools"), None, true).unwrap();
         assert!(dry.created && !root.join("lvpm.toml").exists());
 
-        let done = import(&env, Path::new("p.vipc"), true, Some("tools"), false).unwrap();
+        let done = import(&env, Path::new("p.vipc"), true, Some("tools"), None, false).unwrap();
         let text = std::fs::read_to_string(&done.manifest).unwrap();
         assert!(text.starts_with("[project]\nname = \"App\""), "{text}");
         assert!(
@@ -2097,7 +2260,8 @@ Alpha = \"1.0\"
         let sink = Recorded::default();
         let env = env_on(&sink, &root);
 
-        let error = import(&env, Path::new("p.vipc"), false, Some("tools"), false).unwrap_err();
+        let error =
+            import(&env, Path::new("p.vipc"), false, Some("tools"), None, false).unwrap_err();
         assert_eq!(
             error.to_string(),
             "[dependencies.tools] is the lvpm 0.3 form of a group; \
@@ -2119,7 +2283,7 @@ Alpha = \"1.0\"
             let sink = Recorded::default();
             let env = env_on(&sink, &root);
 
-            let error = import(&env, Path::new("p.vipc"), false, None, false).unwrap_err();
+            let error = import(&env, Path::new("p.vipc"), false, None, None, false).unwrap_err();
             assert_eq!(
                 error.to_string(),
                 "[dependencies.tools] is the lvpm 0.3 form of a group; \
@@ -2140,7 +2304,7 @@ Alpha = \"1.0\"
         let sink = Recorded::default();
         let env = env_on(&sink, &root);
 
-        import(&env, Path::new("p.vipc"), false, None, false).unwrap();
+        import(&env, Path::new("p.vipc"), false, None, None, false).unwrap();
         let after = project::read(&manifest).unwrap();
         let names: Vec<_> = after.dependencies.iter().map(|(name, _)| name).collect();
         assert_eq!(names, ["alpha"]);
@@ -2163,7 +2327,7 @@ Alpha = \"1.0\"
         let env = env_on(&sink, &root);
         for (file, all, group) in [("vipm.toml", true, None), ("p.vipc", false, Some(" "))] {
             assert!(matches!(
-                import(&env, Path::new(file), all, group, false).unwrap_err(),
+                import(&env, Path::new(file), all, group, None, false).unwrap_err(),
                 InitError::BadSource { .. }
             ));
         }
@@ -2188,7 +2352,7 @@ Alpha = \"1.0\"
         let env = env_on(&sink, &root);
         let err = format!(
             "{:#}",
-            import(&env, Path::new("p.vipc"), false, None, false).unwrap_err()
+            import(&env, Path::new("p.vipc"), false, None, None, false).unwrap_err()
         );
         assert!(err.contains("lvpm 0.3 form of a group"), "{err}");
         assert_eq!(std::fs::read_to_string(&manifest).unwrap(), before);
@@ -2196,9 +2360,9 @@ Alpha = \"1.0\"
         // A manifest that does not exist yet is created by the write, not before.
         std::fs::remove_file(&manifest).unwrap();
         vipc_in(&root, "p.vipc", "23.0", &[("alpha-2.0", true, false)]);
-        let dry = import(&env, Path::new("p.vipc"), false, None, true).unwrap();
+        let dry = import(&env, Path::new("p.vipc"), false, None, None, true).unwrap();
         assert!(dry.created && !manifest.exists());
-        import(&env, Path::new("p.vipc"), false, None, false).unwrap();
+        import(&env, Path::new("p.vipc"), false, None, None, false).unwrap();
         let after = project::read(&manifest).unwrap();
         assert_eq!(after.name.as_deref(), Some("App"));
         assert_eq!(after.dependencies.len(), 1);
@@ -2225,7 +2389,7 @@ Alpha = \"1.0\"
         let env = env_on(&sink, &root);
 
         // Declared in `test`: updated there, not duplicated into the default table.
-        let done = import(&env, Path::new("p.vipc"), false, None, false).unwrap();
+        let done = import(&env, Path::new("p.vipc"), false, None, None, false).unwrap();
         let saved: Vec<_> = (done.saved.iter())
             .map(|e| (e.table.as_str(), e.name.as_str(), e.was.as_deref()))
             .collect();
@@ -2237,7 +2401,7 @@ Alpha = \"1.0\"
             ]
         );
         // An explicit group wins over both.
-        let done = import(&env, Path::new("p.vipc"), false, Some("ci"), false).unwrap();
+        let done = import(&env, Path::new("p.vipc"), false, Some("ci"), None, false).unwrap();
         assert!(
             (done.saved.iter()).all(|e| e.table == "dependency-groups.ci"),
             "{:?}",
@@ -2267,7 +2431,7 @@ Alpha = \"1.0\"
         let sink = Recorded::default();
         let env = env_on(&sink, &root);
 
-        let done = import(&env, Path::new("vipm.toml"), false, None, false).unwrap();
+        let done = import(&env, Path::new("vipm.toml"), false, None, None, false).unwrap();
         assert_eq!(done.nipm_added, 2);
         let after = std::fs::read_to_string(&manifest).unwrap();
         assert!(
@@ -2285,7 +2449,7 @@ Alpha = \"1.0\"
 
         // One already there is kept, whatever the file says for it.
         std::fs::write(&vipm, "[nipm.dependencies]\nni-visa = '25.0'\n").unwrap();
-        let done = import(&env, Path::new("vipm.toml"), false, None, false).unwrap();
+        let done = import(&env, Path::new("vipm.toml"), false, None, None, false).unwrap();
         assert_eq!(done.nipm_added, 0);
         assert_eq!(std::fs::read_to_string(&manifest).unwrap(), after);
         let _ = std::fs::remove_dir_all(&scratch);
@@ -2305,7 +2469,7 @@ Alpha = \"1.0\"
         .unwrap();
         let sink = Recorded::default();
         let env = env_on(&sink, &root);
-        let done = import(&env, Path::new("vipm.toml"), false, None, false).unwrap();
+        let done = import(&env, Path::new("vipm.toml"), false, None, None, false).unwrap();
         let after = std::fs::read_to_string(&manifest).unwrap();
         let _ = std::fs::remove_dir_all(&scratch);
         assert_eq!(done.nipm_added, 0);
@@ -2326,7 +2490,7 @@ Alpha = \"1.0\"
         let sink = Recorded::default();
         let env = env_on(&sink, &root);
 
-        let error = import(&env, Path::new("vipm.toml"), false, None, false).unwrap_err();
+        let error = import(&env, Path::new("vipm.toml"), false, None, None, false).unwrap_err();
         assert!(
             error.to_string().contains("lvpm 0.3 form of a group"),
             "{error}"

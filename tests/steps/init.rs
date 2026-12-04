@@ -457,7 +457,7 @@ fn zip_of(entries: &[(&str, String)]) -> Vec<u8> {
 
 /// A `.vipc` that lists `name-version` as included and holds each of `archives`
 /// as `(entry, bytes)`.
-fn vipc_with_archives(name: &str, version: &str, archives: &[(&str, &[u8])]) -> Vec<u8> {
+pub(crate) fn vipc_with_archives(name: &str, version: &str, archives: &[(&str, &[u8])]) -> Vec<u8> {
     let config = format!(
         "<VI_Package_Configuration><Target><Name>LabVIEW</Name><Version>13.0</Version>\
          <Package><Name>{name}-{version}</Name><Included>true</Included>\

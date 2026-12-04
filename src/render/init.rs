@@ -90,14 +90,28 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
                 );
             }
         }
-        Event::InitPackageImported {
-            name,
-            version,
+        Event::InitArchivesExtracted {
             from,
-        } => r.line(
-            Stream::Out,
-            &format!("  imported {name} {version} from {from}"),
-        ),
+            source,
+            folder,
+            files,
+        } => {
+            let noun = if files.len() == 1 {
+                "archive"
+            } else {
+                "archives"
+            };
+            let mut text = format!(
+                "extracted {} {noun} from {from} into {folder} ([sources] {source})\n",
+                files.len()
+            );
+            for file in files {
+                text.push_str(&format!("  {file}\n"));
+            }
+            text.push_str(&format!("{from} is no longer needed"));
+            // Names come from a file the user was handed.
+            r.line(Stream::Out, &super::printable(text));
+        }
         Event::InitPackageNotEmbedded {
             name,
             version,
@@ -105,13 +119,6 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
         } => r.line(
             Stream::Err,
             &format!("warning: {name} {version} is marked Included but is not inside {from}"),
-        ),
-        Event::InitPackageImportFailed { name, version, why } => r.line(
-            Stream::Err,
-            &format!(
-                "warning: could not import {name} {version} into the cache: {why}; \
-                 add it later with lvpm cache add <archive>"
-            ),
         ),
         Event::InitGitignore { path, failed: None } => r.line(
             Stream::Out,
@@ -225,11 +232,8 @@ pub fn imported(done: &Imported) -> String {
     }
     match done.dry_run {
         true => {
-            if done.embedded > 0 {
-                out.push_str(&format!(
-                    "  would add {} carried package archive(s) to the cache\n",
-                    done.embedded
-                ));
+            for file in &done.extracted {
+                out.push_str(&format!("  would extract {file}\n"));
             }
             out.push_str("dry run: nothing written\n");
         }
@@ -245,7 +249,9 @@ pub fn error(error: &InitError) -> String {
     match error {
         InitError::ProjectMissing { .. }
         | InitError::BadLabview { .. }
-        | InitError::BadSource { .. } => format!("{error}; nothing was written"),
+        | InitError::BadSource { .. }
+        | InitError::ExtractOutside { .. }
+        | InitError::ExtractConflict { .. } => format!("{error}; nothing was written"),
         InitError::DragonFile { .. } => error.to_string(),
         InitError::ManifestExists { .. } => format!(
             "{error}; lvpm init does not overwrite it\n  \
@@ -386,14 +392,17 @@ mod tests {
     }
 
     #[test]
-    fn an_imported_package_is_a_line_on_stdout_and_a_missing_one_a_warning_on_stderr() {
+    fn extracted_archives_are_listed_on_stdout_and_a_missing_one_is_a_warning_on_stderr() {
         let (mut renderer, out, err) = renderer();
-        renderer.render(&Event::InitPackageImported {
-            name: "demo_lib".into(),
-            version: "1.0.0".into(),
-            from: "p.vipc".into(),
+        renderer.render(&Event::InitArchivesExtracted {
+            from: "deps/p.vipc".into(),
+            source: "deps".into(),
+            folder: "deps".into(),
+            files: vec!["deps/demo_lib-1.0.0.vip".into()],
         });
-        assert_eq!(out.text(), "  imported demo_lib 1.0.0 from p.vipc\n");
+        let listed = "extracted 1 archive from deps/p.vipc into deps ([sources] deps)\n  \
+                      deps/demo_lib-1.0.0.vip\ndeps/p.vipc is no longer needed\n";
+        assert_eq!(out.text(), listed);
         assert_eq!(err.text(), "");
 
         renderer.render(&Event::InitPackageNotEmbedded {
@@ -401,7 +410,7 @@ mod tests {
             version: "1.0.0".into(),
             from: "p.vipc".into(),
         });
-        assert_eq!(out.text(), "  imported demo_lib 1.0.0 from p.vipc\n");
+        assert_eq!(out.text(), listed);
         assert_eq!(
             err.text(),
             "warning: demo_lib 1.0.0 is marked Included but is not inside p.vipc\n"
@@ -409,19 +418,12 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_import_is_a_warning_with_the_reason_and_how_to_add_it_later() {
-        let (mut renderer, out, err) = renderer();
-        renderer.render(&Event::InitPackageImportFailed {
-            name: "demo_lib".into(),
-            version: "1.0.0".into(),
-            why: "disk full".into(),
+    fn an_import_that_would_overwrite_a_file_says_nothing_was_written() {
+        let error = error(&InitError::ExtractConflict {
+            file: "deps/a-1.0.vip".into(),
         });
-        assert_eq!(out.text(), "");
-        assert_eq!(
-            err.text(),
-            "warning: could not import demo_lib 1.0.0 into the cache: disk full; \
-             add it later with lvpm cache add <archive>\n"
-        );
+        assert!(error.starts_with("deps/a-1.0.vip already exists with other bytes"));
+        assert!(error.ends_with("; nothing was written"));
     }
 
     #[test]

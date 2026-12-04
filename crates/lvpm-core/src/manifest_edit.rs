@@ -240,6 +240,34 @@ fn set_string(item: &mut Item, constraint: &str) -> bool {
     }
 }
 
+/// `text` with `[sources] <key> = { path = "<folder>" }`, and that key. The key
+/// is the folder's name; one taken by another source, or one of the two names
+/// `[sources]` reserves, gets `-2`, `-3`, ... after it. A source that already
+/// names `folder` is kept, and the text comes back as it was.
+pub fn set_path_source(text: &str, folder: &str) -> Result<(String, String)> {
+    let mut doc = parse(text)?;
+    let sources = doc
+        .entry("sources")
+        .or_insert(Item::Table(Table::new()))
+        .as_table_like_mut()
+        .context("[sources] is not a table")?;
+    let named = |item: &Item| item.get("path").and_then(Item::as_str) == Some(folder);
+    if let Some((key, _)) = sources.iter().find(|(_, item)| named(item)) {
+        return Ok((text.to_string(), key.to_string()));
+    }
+    let base = folder.rsplit('/').next().unwrap_or(folder);
+    let taken =
+        |key: &str| sources.contains_key(key) || ["defaults", "min-age-days"].contains(&key);
+    let key = std::iter::once(base.to_string())
+        .chain((2..).map(|n| format!("{base}-{n}")))
+        .find(|key| !taken(key))
+        .expect("an unused key");
+    let mut entry = InlineTable::new();
+    entry.insert("path", folder.into());
+    sources.insert(&key, Item::Value(entry.into()));
+    Ok((render(text, &doc), key))
+}
+
 /// `text` without the `name` entry of `table`: its own line, with any
 /// same-line comment, and nothing else. Comment lines and blank lines above it
 /// stay. The table header stays too, even when that was its last entry. Text
