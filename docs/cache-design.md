@@ -46,8 +46,8 @@ every imported archive. Imported entries are loaded into the existing
 in-memory search/resolver; their `cache:<sha256>` location is read through
 `Cache::load()` during installation, independently of the original path.
 Deleting originals leaves the inventory and blobs intact. Stale local-file
-rows stay until `lvpm cache prune` removes the unreferenced blobs, and the
-local-file rows linked to them.
+rows remain: `lvpm cache prune` and `lvpm cache remove` delete only the rows
+linked to an archive they delete.
 
 ## Goals
 

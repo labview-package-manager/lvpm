@@ -407,15 +407,18 @@ impl Cache {
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
         let mut blobs = Vec::new();
-        let Ok(shards) = std::fs::read_dir(self.root.join("content").join("sha256")) else {
-            return Ok(blobs);
+        let shards = match std::fs::read_dir(self.root.join("content").join("sha256")) {
+            Ok(shards) => shards,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(blobs),
+            Err(error) => return Err(error.into()),
         };
         for shard in shards {
+            let shard = shard?;
             // A stray file beside the shard folders (a `.DS_Store`) is no shard.
-            let Ok(shard) = std::fs::read_dir(shard?.path()) else {
+            if !shard.file_type()?.is_dir() {
                 continue;
-            };
-            for blob in shard {
+            }
+            for blob in std::fs::read_dir(shard.path())? {
                 let blob = blob?;
                 let sha = blob.file_name().to_string_lossy().into_owned();
                 if valid_sha256(&sha) && !referenced.contains(&sha) && is_zip(&blob.path()) {
