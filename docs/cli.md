@@ -51,7 +51,7 @@ lvpm [--labview-version YYYY] [--prefix DIR | --project DIR] [--global] [--refre
   launch [<lvproj>] [--ini KEY=VALUE]... [--no-check]
   venv create | status | remove [-y] | shortcut [<lvproj>] [--desktop | --out PATH]
   config get <key> | set <key> [<value>...]
-  cache add <path> | list [<name>] | remove <name>[@<version>]... | prune
+  cache add <path> | list [<name>] | remove <name>[@<version>]... | prune | refresh
   app-probe <id>...             } VI Server primitives,
   vi-probe <vi>... [--timeout]  } for diagnosis
   vi-save <vi>                  }
@@ -184,7 +184,8 @@ value now fails with a message pointing to `unset`.
 
 `venv remove` asks unless `-y`; `sync` asks in a terminal before it removes a
 package `lvpm.lock` does not list, unless `-y`; `cache remove` asks before it
-removes an import `lvpm.lock` needs and no source or download can replace;
+removes an import `lvpm.lock` lists when no downloaded copy of it would stay
+in the cache (sources are not consulted);
 `uninstall --all` removes
 everything without asking.
 

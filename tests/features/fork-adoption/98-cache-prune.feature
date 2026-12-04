@@ -18,6 +18,7 @@ Feature: lvpm cache prune removes the archives no entry refers to
     When I run "lvpm cache prune"
     Then the output counts "removed 0 archives,"
     And the cache holds "alpha" 1.0
+    And the cache holds an archive with the SHA-256 of "alpha" 1.0
     When I run "lvpm cache list"
     Then the last line counts 1 entry and 1 archive
 
@@ -38,7 +39,9 @@ Feature: lvpm cache prune removes the archives no entry refers to
   Scenario: a pruned archive the lock needs comes back with the next sync
     Given sync kept the archive of "gamma" 1.0 from a local folder
     When I run "lvpm cache prune"
-    And dest is emptied
+    Then the command succeeds
+    And the output counts "removed 1 archive,"
+    When dest is emptied
     And I run "lvpm sync --prefix dest"
     Then the command succeeds
     And dest's lvpm-installed packages are exactly "gamma" 1.0

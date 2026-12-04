@@ -411,7 +411,11 @@ impl Cache {
             return Ok(blobs);
         };
         for shard in shards {
-            for blob in std::fs::read_dir(shard?.path())? {
+            // A stray file beside the shard folders (a `.DS_Store`) is no shard.
+            let Ok(shard) = std::fs::read_dir(shard?.path()) else {
+                continue;
+            };
+            for blob in shard {
                 let blob = blob?;
                 let sha = blob.file_name().to_string_lossy().into_owned();
                 if valid_sha256(&sha) && !referenced.contains(&sha) && is_zip(&blob.path()) {
@@ -1048,6 +1052,7 @@ mod tests {
         let indexed = c.store(b"PK\x03\x04indexed").unwrap();
         let held = c.store(b"PK\x03\x04held").unwrap();
         let text = c.store(b"not a zip").unwrap();
+        std::fs::write(root.join("content").join("sha256").join(".DS_Store"), b"x").unwrap();
         c.record_import(Path::new("a.vip"), None, &entry, &kept, "m")
             .unwrap();
         c.db.execute(
@@ -1056,7 +1061,21 @@ mod tests {
         )
         .unwrap();
 
+        c.db.execute(
+            "INSERT INTO local_files (path, size, modified, entry, sha256) VALUES ('h.vip', '1', '1', '{}', ?1)",
+            params![held],
+        )
+        .unwrap();
+
         let deleted = c.prune().unwrap();
+        let rows: i64 =
+            c.db.query_row(
+                "SELECT COUNT(*) FROM local_files WHERE sha256=?1",
+                params![held],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(rows, 0, "the shortcut to a pruned archive goes with it");
         assert_eq!(
             deleted,
             Archives {

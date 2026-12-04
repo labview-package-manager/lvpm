@@ -544,6 +544,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_prune_says_how_many_archives_and_how_much_space() {
+        let text = cache_prune(Archives {
+            count: 2,
+            bytes: 2048,
+        });
+        assert_eq!(
+            text,
+            "removed 2 archives, 2.0 KB freed
+"
+        );
+    }
+
     fn package_info(description: lvpm_core::spec::Description) -> PackageInfo {
         let mut shown = entry("alpha", Some("Alpha"));
         shown.version = Version::parse("2.0");

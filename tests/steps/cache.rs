@@ -330,6 +330,7 @@ async fn project_noted(world: &mut CliWorld) {
 }
 
 #[given(regex = r#"^the cache holds an archive with the SHA-256 of "([^"]+)" (\S+)$"#)]
+#[then(regex = r#"^the cache holds an archive with the SHA-256 of "([^"]+)" (\S+)$"#)]
 async fn holds_archive(world: &mut CliWorld, name: String, version: String) {
     let sha = super::lock::sha256_hex(&fixture(&name, &version).build_vip());
     let blob = world.sandbox.cache_blob(&sha);

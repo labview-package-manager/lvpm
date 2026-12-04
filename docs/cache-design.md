@@ -46,7 +46,8 @@ every imported archive. Imported entries are loaded into the existing
 in-memory search/resolver; their `cache:<sha256>` location is read through
 `Cache::load()` during installation, independently of the original path.
 Deleting originals leaves the inventory and blobs intact. Stale local-file
-rows stay, and `lvpm cache prune` removes the unreferenced blobs.
+rows stay until `lvpm cache prune` removes the unreferenced blobs, and the
+local-file rows linked to them.
 
 ## Goals
 
@@ -79,8 +80,8 @@ rows stay, and `lvpm cache prune` removes the unreferenced blobs.
   blob in `content/` is expected to have a `packages` (or `remote_files`) row
   pointing at it, so "what can be deleted", "what's unreferenced", "what's
   older than N days" are SQL queries against that DB, not a directory walk.
-  `lvpm cache prune` / `lvpm cache clean` / `lvpm cache rm <name>` and similar
-  are future commands built on it, not designed here — siblings of `lvpm
+  `lvpm cache clean` and similar are future commands built on it, not
+  designed here — siblings of `lvpm
 cache add` under the same `cache` subcommand group.
 - Locking/concurrency between two `lvpm` processes writing the same cache
   entry at once (npm cacache handles this with a temp-file-then-rename

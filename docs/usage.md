@@ -25,7 +25,7 @@
 | `lvpm run-hooks <name>` / `--all`                    | Run a package's PostInstall hook now, for one that failed or was skipped during install ([Install hooks](#install-hooks))                    |
 | `lvpm cache refresh`                                 | Fetch the package indexes again and re-read the local folders, so the next command sees new versions ([Refreshing the index cache](#refreshing-the-index-cache)) |
 | `lvpm cache add <path>`                              | Import a `.vip`, `.ogp` or `.lvpkg`, or every one in a folder, into the cache ([Package sources](#package-sources)) |
-| `lvpm cache prune`                                   | Remove the archives no cache entry refers to, and say how much space that freed ([What the cache holds](#what-the-cache-holds)) |
+| `lvpm cache prune`                                   | Remove the archives no cache entry or index refers to, and say how much space that freed ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm cache remove <name>[@<version>]...`            | Take packages out of the cache, imported or downloaded, and the archives nothing else refers to ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm cache list [<name>]`                           | Show what the cache holds: each package version, imported or downloaded, and where from ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm refresh`                                       | Rebuild palettes and the File/Tools/Help menus from disk (`install` does this itself)                                                        |
@@ -1572,7 +1572,10 @@ origin) and `archives_deleted` (count and bytes).
 `lvpm cache prune` removes every archive no entry and no index refers to: the
 ones `cache list` counts as held for sync. It prints how many it removed and
 how much space that freed, and touches no entry, installed package,
-`lvpm.toml` or `lvpm.lock`. An archive `lvpm.lock` needs is fetched again by
+`lvpm.toml` or `lvpm.lock`. Do not run it while another `lvpm` command is
+downloading or syncing: an archive that command has stored but not yet used
+counts as unreferenced, and the command then fails with a missing-archive
+error. An archive `lvpm.lock` needs is fetched again by
 the next `lvpm sync`; an import has an entry, so it is never pruned. Only zip
 archives count: index bodies and listings are text and stay. `--json` gives
 `archives_deleted` (count and bytes).
