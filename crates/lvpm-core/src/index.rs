@@ -1099,7 +1099,7 @@ fn declared_first_source_wins(entries: Vec<Entry>, owners: &Owners) -> Vec<Entry
 
 /// The group [`first_source_wins`] ranks `source` in: [`PUBLIC`] for either
 /// public default, else the source itself.
-fn source_group(source: &str) -> &str {
+pub(crate) fn source_group(source: &str) -> &str {
     match SOURCES.iter().any(|(index, _)| *index == source) {
         true => PUBLIC,
         false => source,
