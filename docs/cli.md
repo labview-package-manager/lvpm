@@ -51,7 +51,7 @@ lvpm [--labview-version YYYY] [--prefix DIR | --project DIR] [--global] [--refre
   launch [<lvproj>] [--ini KEY=VALUE]... [--no-check]
   venv create | status | remove [-y] | shortcut [<lvproj>] [--desktop | --out PATH]
   config get <key> | set <key> [<value>...]
-  cache add <path>
+  cache add <path> | list [<name>] | remove <name>[@<version>]...
   app-probe <id>...             } VI Server primitives,
   vi-probe <vi>... [--timeout]  } for diagnosis
   vi-save <vi>                  }
@@ -236,7 +236,7 @@ Proposed:
 - `about` still says "proof of concept".
 - `search` stops at 40 hits with no way to see more: add `--limit N`
   (`0` for all).
-- `cache add` is a group with one member; see *Missing*.
+- The `cache` group still lacks `prune`; see *Missing*.
 - `lvpm` with no arguments prints help and exits 2. If the TUI ever becomes
   the no-argument default (roadmap), that is a breaking change to decide
   before 1.0, not after.

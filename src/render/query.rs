@@ -278,7 +278,8 @@ fn kind_label(kind: EntryKind) -> &'static str {
     }
 }
 
-/// Why a removal asks: lvpm.lock lists these only as imports.
+/// Why a removal asks: lvpm.lock lists these imports, and no downloaded copy
+/// of them would stay in the cache.
 pub fn cache_removal_needed(needed: &[(String, String)]) -> String {
     let list: Vec<String> = needed.iter().map(|(n, v)| format!("{n} {v}")).collect();
     // The names come from archives: no escape reaches the terminal.
