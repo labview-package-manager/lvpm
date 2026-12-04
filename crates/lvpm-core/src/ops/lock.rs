@@ -435,7 +435,7 @@ pub(super) fn resolved_version(
 ) -> Result<Option<Version>, LockError> {
     let gate = lv_gate(project.labview.as_deref().ok_or(LockError::NoLabview)?)?;
     let preferences = preferences(previous, &Moving::Nothing);
-    let resolution = resolve(
+    let resolution = resolve_naming_later(
         env,
         project,
         index,
@@ -464,7 +464,7 @@ fn relock_in(
     let labview = project.labview.as_deref().ok_or(LockError::NoLabview)?;
     let gate = lv_gate(labview)?;
     let preferences = preferences(previous, moving);
-    let resolution = resolve(env, project, index, &preferences, pins, moving, gate)?;
+    let resolution = resolve_naming_later(env, project, index, &preferences, pins, moving, gate)?;
     let pins = source_pins(project)?;
     let hashes = hash_archives(env, index, &resolution, previous, moving, &pins)?;
     let attested = attest_archives(env, &resolution, &hashes, previous, &project.policy)?;
@@ -592,6 +592,15 @@ pub(super) fn lv_gate(labview: &str) -> Result<f64, LockError> {
     Ok(f64::from(crate::project::labview_year(labview)? - 2000))
 }
 
+/// What the run asks of the solver: every dependency line of the manifest and
+/// the versions in `pins`.
+fn run_constraints(project: &Project, pins: &[(String, Constraint)]) -> Vec<(String, Constraint)> {
+    (project.tables().flat_map(|(_, entries)| entries))
+        .chain(pins)
+        .cloned()
+        .collect()
+}
+
 /// The solver's answer for every dependency table of the manifest and the
 /// versions in `pins`, keeping the versions in `preferences` where they still
 /// fit. The packages `moving` names are settled first: what they need moves a
@@ -607,12 +616,7 @@ fn resolve(
 ) -> Result<Resolution, LockError> {
     let source_pins = source_pins(project)?;
     check_listed(&source_pins, index)?;
-    let constraints: Vec<_> = project
-        .tables()
-        .flat_map(|(_, entries)| entries)
-        .chain(pins)
-        .cloned()
-        .collect();
+    let constraints = run_constraints(project, pins);
     let first: Vec<String> = moving
         .targets()
         .iter()
@@ -641,6 +645,113 @@ fn resolve(
             ))
         }
         SolveError::Cancelled => Cancelled.into(),
+    })
+}
+
+/// [`resolve`], and when no version of an unpinned package fits in its first
+/// source, the later source that lists one named on the failure (ADR 11).
+/// Every source is read for that, only once a failure needs it; a source that
+/// cannot be read leaves the failure as it was.
+fn resolve_naming_later(
+    env: &OpEnv,
+    project: &Project,
+    index: &Index,
+    preferences: &[(String, Version)],
+    pins: &[(String, Constraint)],
+    moving: &Moving,
+    gate: f64,
+) -> Result<Resolution, LockError> {
+    let conflict = match resolve(env, project, index, preferences, pins, moving, gate) {
+        Err(LockError::Conflict(conflict)) => conflict,
+        other => return other,
+    };
+    let unpinned = |fact: &Fact| matches!(fact, Fact::NoVersion { pinned: None, .. });
+    if !conflict.facts.iter().any(unpinned) {
+        return Err(LockError::Conflict(conflict));
+    }
+    let manifest = (PathBuf::new(), project.clone());
+    let wanted = super::env::wanted_names(Some(project), &[]);
+    let constraints = run_constraints(project, pins);
+    Err(LockError::Conflict(
+        match env.load_every_source(Some(&manifest), &wanted) {
+            Ok(every) => note_later_sources(conflict, project, &constraints, &every),
+            Err(why) if why.is::<Cancelled>() => return Err(Cancelled.into()),
+            Err(_) => conflict,
+        },
+    ))
+}
+
+/// `conflict` with, for each unpinned package no version fits in its first
+/// source, a `ListedLater` fact for the first other source of `every` that
+/// lists a version `constraints` admit. An import is not a source and is
+/// never named.
+fn note_later_sources(
+    mut conflict: Conflict,
+    project: &Project,
+    constraints: &[(String, Constraint)],
+    every: &Index,
+) -> Conflict {
+    let feeds = project.resolved_sources().unwrap_or_default();
+    let mut facts = Vec::new();
+    for fact in std::mem::take(&mut conflict.facts) {
+        let found = match &fact {
+            // shortcut: the solver's range, LabVIEW gate and min-age are not
+            // applied to the later source's version, upgrade if a named source
+            // turns out to fail the same way.
+            Fact::NoVersion {
+                package,
+                wanted,
+                from,
+                pinned: None,
+            } if !(project.github.keys()).any(|name| same_name(name, package))
+                && (project.tables().flat_map(|(_, entries)| entries))
+                    .any(|(name, _)| same_name(name, package)) =>
+            {
+                // One note per package, however many failures name it.
+                let noted = |fact: &Fact| matches!(fact, Fact::ListedLater { package: p, .. } if same_name(p, package));
+                match facts.iter().any(noted) {
+                    true => None,
+                    false => later_source(package, wanted, from, constraints, every, &feeds),
+                }
+            }
+            _ => None,
+        };
+        facts.push(fact);
+        facts.extend(found);
+    }
+    conflict.facts = facts;
+    conflict
+}
+
+/// The `ListedLater` fact for `package`, whose first source `from` lists no
+/// fitting version: the first other source of `every` that lists one.
+fn later_source(
+    package: &str,
+    wanted: &str,
+    from: &str,
+    constraints: &[(String, Constraint)],
+    every: &Index,
+    feeds: &[(String, Feed)],
+) -> Option<Fact> {
+    let admitted = |entry: &Entry| {
+        (constraints.iter())
+            .filter(|(name, _)| same_name(name, package))
+            .all(|(_, constraint)| constraint.admits(&entry.version))
+    };
+    // The two public indexes are one source (ADR 9), so neither is "later".
+    let lists_it = |entry: &&Entry| {
+        same_name(&entry.name, package)
+            && entry.imported_from.is_none()
+            && index::source_group(&entry.source) != index::source_group(from)
+            && admitted(entry)
+    };
+    let entry = every.entries.iter().find(lists_it)?;
+    let named = feeds.iter().find(|(_, feed)| feed.owner() == entry.source);
+    Some(Fact::ListedLater {
+        package: package.to_string(),
+        wanted: wanted.to_string(),
+        source: named.map(|(name, _)| name.clone()),
+        feed: entry.source.clone(),
     })
 }
 
@@ -3217,6 +3328,126 @@ caraya = \"*\"
         let no_version = |fact: &&Fact| matches!(fact, Fact::NoVersion { .. });
         let facts = conflict.facts.iter().filter(no_version);
         facts.map(Fact::to_string).collect()
+    }
+
+    #[test]
+    fn a_version_only_a_later_source_lists_is_named_with_its_pin_or_without_one() {
+        const PUBLIC: &str = "https://public.example/index.vipr";
+        let project = manifest(&with_sources("alpha = \">=2.0\""));
+        let constraints = [("alpha".to_string(), Constraint::parse(">=2.0").unwrap())];
+        let no_version = || Conflict {
+            facts: vec![Fact::NoVersion {
+                package: "alpha".into(),
+                wanted: ">= 2.0".into(),
+                from: FIRST_FEED.into(),
+                pinned: None,
+            }],
+        };
+        let listed = |version: &str, source: &str, imported: Option<&str>| Entry {
+            source: source.to_string(),
+            imported_from: imported.map(str::to_string),
+            ..entry("alpha", version, &[], "x.vip")
+        };
+        let later = |entries: Vec<Entry>| {
+            let conflict = no_version();
+            let noted = note_later_sources(conflict, &project, &constraints, &Index { entries });
+            noted.facts[1..]
+                .iter()
+                .map(Fact::to_string)
+                .collect::<Vec<_>>()
+        };
+
+        // A `[sources]` source is named, with the pin that takes it.
+        let named = later(vec![
+            listed("1.0", FIRST_FEED, None),
+            listed("2.0", SECOND_FEED, None),
+        ]);
+        assert_eq!(
+            named,
+            [format!(
+                "\"second\" lists alpha >= 2.0 ({SECOND_FEED}), but a later source is never asked; \
+                 to take it from there, pin the dependency with index = \"second\""
+            )]
+        );
+        // A source with no `[sources]` name, as a public index, is named and not pinned.
+        let public = later(vec![listed("2.0", PUBLIC, None)]);
+        assert_eq!(
+            public,
+            [format!(
+                "{PUBLIC} lists alpha >= 2.0, but a later source is never asked, and it has no \
+                 name in [sources] to pin the dependency to"
+            )]
+        );
+        // A version the constraint does not admit, the first source's own, and an import name nothing.
+        assert!(
+            later(vec![
+                listed("1.5", SECOND_FEED, None),
+                listed("2.0", FIRST_FEED, None),
+                listed("3.0", crate::index::CACHE_SOURCE, Some("a.vip")),
+            ])
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_later_source_is_named_only_for_a_package_a_pin_could_move() {
+        let (ni, jki) = (crate::index::SOURCES[0].0, crate::index::SOURCES[1].0);
+        let no_version = |package: &str, from: &str| Fact::NoVersion {
+            package: package.into(),
+            wanted: ">= 2.0".into(),
+            from: from.into(),
+            pinned: None,
+        };
+        let listed = |package: &str, source: &str| Entry {
+            source: source.to_string(),
+            ..entry(package, "2.0", &[], "x.vip")
+        };
+        let ge2 = |package: &str| (package.to_string(), Constraint::parse(">=2.0").unwrap());
+        let run = |lines: &str, facts: Vec<Fact>, entries: Vec<Entry>| {
+            let project = manifest(&with_sources(lines));
+            let constraints = [ge2("alpha"), ge2("beta"), ge2("gamma")];
+            let conflict = Conflict { facts };
+            note_later_sources(conflict, &project, &constraints, &Index { entries }).facts
+        };
+
+        // The fact follows the failure it explains, one per package.
+        let facts = run(
+            "alpha = \">=2.0\"\nbeta = \">=2.0\"",
+            vec![
+                no_version("alpha", FIRST_FEED),
+                no_version("beta", FIRST_FEED),
+            ],
+            vec![listed("alpha", SECOND_FEED), listed("beta", SECOND_FEED)],
+        );
+        let kinds: Vec<_> = facts
+            .iter()
+            .map(|fact| matches!(fact, Fact::ListedLater { .. }))
+            .collect();
+        assert_eq!(kinds, [false, true, false, true]);
+
+        // No manifest line, so no pin could take it: a transitive dependency.
+        let facts = run(
+            "alpha = \">=2.0\"",
+            vec![no_version("beta", FIRST_FEED)],
+            vec![listed("beta", SECOND_FEED)],
+        );
+        assert_eq!(facts.len(), 1, "no later source is named");
+
+        // A GitHub dependency has no source to pin to either.
+        let facts = run(
+            "gamma = { version = \">=2.0\", github = \"o/gamma\" }",
+            vec![no_version("gamma", FIRST_FEED)],
+            vec![listed("gamma", SECOND_FEED)],
+        );
+        assert_eq!(facts.len(), 1, "no later source is named");
+
+        // The two public indexes are one source: neither is a later one.
+        let facts = run(
+            "alpha = \">=2.0\"",
+            vec![no_version("alpha", ni)],
+            vec![listed("alpha", jki)],
+        );
+        assert_eq!(facts.len(), 1, "no later source is named");
     }
 
     #[test]
