@@ -266,7 +266,8 @@ pub fn cache_list(env: &OpEnv, name: Option<&str>) -> Result<crate::cache::Conte
 pub struct CacheRemoval {
     pub entries: Vec<crate::cache::CacheEntry>,
     /// Removed imports the current project's `lvpm.lock` lists at the same
-    /// SHA-256, with no downloaded entry holding it: name and version.
+    /// version and SHA-256, with no downloaded entry left holding it once the
+    /// removal is done: name and version.
     pub needed_by_lock: Vec<(String, String)>,
 }
 
@@ -323,13 +324,21 @@ pub fn cache_remove_plan(env: &OpEnv, targets: &[String]) -> Result<CacheRemoval
     let all = cache.contents(None)?.entries;
     let mut needed_by_lock = Vec::new();
     for entry in &entries {
-        let downloaded = all
-            .iter()
-            .any(|e| e.kind == crate::cache::EntryKind::Downloaded && e.sha256 == entry.sha256);
+        // A downloaded entry this command removes backs nothing afterwards.
+        let downloaded = all.iter().any(|e| {
+            e.kind == crate::cache::EntryKind::Downloaded
+                && e.sha256 == entry.sha256
+                && !entries
+                    .iter()
+                    .any(|r| (&r.name, &r.version, &r.origin) == (&e.name, &e.version, &e.origin))
+        });
         let in_lock = locked.as_ref().is_some_and(|lock| {
-            lock.packages
-                .iter()
-                .any(|p| same_name(&p.name, &entry.name) && p.sha256 == entry.sha256)
+            lock.packages.iter().any(|p| {
+                same_name(&p.name, &entry.name)
+                    && crate::version::Version::parse(&p.version)
+                        == crate::version::Version::parse(&entry.version)
+                    && p.sha256 == entry.sha256
+            })
         });
         let pair = (entry.name.clone(), entry.version.clone());
         if entry.kind == crate::cache::EntryKind::Imported

@@ -1549,8 +1549,9 @@ package indexes stay as they are. A downloaded version comes back by a fresh
 download the next time `lvpm sync` needs it. An import that no source lists
 cannot be fetched again: when the project's `lvpm.lock` lists that version at
 the import's SHA-256, and no downloaded copy of it is in the cache, `remove`
-asks first, and with no terminal it fails and names `--yes`. A name or version that matches nothing is an error and nothing
-is removed. `--json` gives `removed` (the entries, with SHA-256 and origin) and
+asks first, and with no terminal it fails and names `--yes`. A downloaded copy
+this same command removes does not count. A name or version that matches
+nothing is an error and nothing is removed. `--json` gives `removed` (the entries, with SHA-256 and origin) and
 `archives_deleted` (count and bytes).
 
 ## Refreshing the index cache

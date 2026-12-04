@@ -250,7 +250,7 @@ Proposed:
 | `info <pkg>` | versions, dependencies, source, license, description before installing | new; the TUI's Browse details need the same |
 | `tree [DIR\|VI]` | dependency graph | roadmap, dependency analysis (`check [DIR]` is done: [Checking a project](usage.md#checking-a-project)) |
 | `venv rebind` | wipe and bind to another LabVIEW | roadmap, venvs |
-| `cache list \| remove \| prune` | complete the cache group | README, known gaps |
+| `cache prune` | complete the cache group | README, known gaps |
 | `config list` / `unset` | see item 8 | new |
 | `completions <shell>` | shell completion scripts, from `clap_complete` | new |
 | `build` | run build specifications | roadmap, building |

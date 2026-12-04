@@ -11,7 +11,7 @@ are not stored in the content store automatically. `lvpm cache add` imports
 local `.vip`/`.ogp` files or directories into the content store and `packages`.
 `fetch.rs` checks remote package requests against `packages` before downloading
 and stores verified downloads. `feed_entries`, FTS search, local feed
-registration, and cache list/remove/prune remain design only.
+registration, and cache prune remain design only.
 
 ### Local directory metadata cache (implemented)
 

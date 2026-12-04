@@ -19,6 +19,7 @@ Feature: lvpm cache remove takes a package out of the cache
   Scenario: a downloaded package is removed and downloaded again when needed
     Given "first" lists "alpha" 2.0
     And "alpha" 2.0 was downloaded into the cache from "first"
+    And the cache holds an archive with the SHA-256 of "alpha" 2.0
     When I run "lvpm cache remove alpha"
     Then the output names "alpha 2.0" and the URL it was downloaded from
     And the cache holds no entry for "alpha"
@@ -53,6 +54,17 @@ Feature: lvpm cache remove takes a package out of the cache
     And the cache holds "alpha" 1.0
     And nothing changed
 
+  Scenario: a downloaded copy the same command removes does not back the lock
+    Given "first" lists "alpha" 2.0
+    And "alpha" 2.0 was downloaded into the cache from "first"
+    And "alpha" 2.0 was imported with "lvpm cache add"
+    And the project depends on "alpha" "*" and lvpm.lock is current
+    And lvpm.toml and lvpm.lock are noted
+    When I run "lvpm cache remove alpha" with no terminal
+    Then the command fails naming "lvpm.lock" and "next: lvpm cache remove alpha --yes"
+    And the cache holds "alpha" 2.0
+    And nothing changed
+
   Scenario: --yes removes it anyway
     Given "alpha" 1.0 was imported with "lvpm cache add" and no source lists it
     And the project depends on "alpha" "*" and lvpm.lock is current
@@ -77,13 +89,16 @@ Feature: lvpm cache remove takes a package out of the cache
     And the project depends on "alpha" "*" and lvpm.lock is current
     When I run "lvpm cache remove alpha" in a terminal and answer "y"
     Then the command succeeds
+    And it asked "alpha 1.0"
     And the cache holds no entry for "alpha"
 
   Scenario: an installed package stays installed
     Given "alpha" 1.0 was imported with "lvpm cache add"
     And dest has "alpha" 1.0 installed
     When I run "lvpm cache remove alpha"
-    Then dest's lvpm-installed packages are exactly "alpha" 1.0
+    Then the command succeeds
+    And the cache holds no entry for "alpha"
+    And dest's lvpm-installed packages are exactly "alpha" 1.0
 
   Scenario: nothing matching changes nothing
     Given "alpha" 1.0 was imported with "lvpm cache add"
