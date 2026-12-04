@@ -324,7 +324,8 @@ enum Cmd {
         #[arg(long, value_name = "GROUP")]
         group: Option<String>,
         /// Extract a .vipc's archives into this folder of the project. Default: the
-        /// .vipc's own folder when that is inside the project, else packages/.
+        /// .vipc's own folder when that is inside the project (not the project folder
+        /// itself), else packages/. Relative to the working directory.
         #[arg(long, value_name = "DIR")]
         extract_to: Option<PathBuf>,
         /// Say what would be written, and write nothing.
