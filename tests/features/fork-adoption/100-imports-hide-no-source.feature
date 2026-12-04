@@ -1,6 +1,8 @@
 Feature: an import hides no other source and is never a source (#100)
-  ADR 11, points 1 to 6. An archive imported with `lvpm cache add` adds a
-  version to its name and hides nothing: the versions a name can be locked at
+  ADR 11, points 1 to 4 and 6. Point 5's warning for one version imported
+  twice with different bytes is not built yet.
+
+  An archive imported with `lvpm cache add` adds a version to its name and hides nothing: the versions a name can be locked at
   are the first declared source's, plus the imported versions it does not
   list. A declared source wins for a version both list. The lock records no
   source (ADR 10), so what an import changes shows in which version and which
@@ -27,6 +29,7 @@ Feature: an import hides no other source and is never a source (#100)
     When I run "lvpm lock"
     Then the command succeeds
     And lvpm.lock takes "alpha" 2.0 from "first"
+    And the output does not name "pkgs/alpha-1.0.vip"
 
   Scenario: an imported version newer than every source is locked, with the warning
     Given "gamma" 1.5 was imported with "lvpm cache add" from "pkgs/gamma-1.5.vip"

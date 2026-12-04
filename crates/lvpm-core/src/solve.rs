@@ -788,7 +788,12 @@ impl Names<'_> {
         let Pkg::Named(key) = package else {
             return String::new();
         };
-        let first = self.catalog.versions(key).first();
+        // An import only adds versions (ADR 11): name the declared source that
+        // won the name, and "cache" only when imports are all there is.
+        let versions = self.catalog.versions(key);
+        let first = (versions.iter())
+            .find(|entry| entry.source != crate::index::CACHE_SOURCE)
+            .or(versions.first());
         first.map_or_else(String::new, |entry| match github_repo(entry) {
             Some(repo) => format!("github.com/{repo}"),
             None => entry.source.clone(),

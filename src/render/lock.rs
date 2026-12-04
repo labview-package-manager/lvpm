@@ -49,10 +49,11 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
             file,
         } => r.line(
             Stream::Err,
-            &format!(
+            // `file` can be an entry name chosen by whoever made a .vipc.
+            &super::printable(format!(
                 "warning: {name} {version} is locked from {file}, which no source lists: it can be \
                  synced only on this machine, or where that file is added with `lvpm cache add`"
-            ),
+            )),
         ),
         Event::HeldBack {
             name,
@@ -933,6 +934,18 @@ mod tests {
             "+ alpha 2.0\n~ beta 1.0 -> 1.1\n- gamma 1.5\n\
              wrote lvpm.lock (2 packages); commit it with lvpm.toml\n"
         );
+    }
+
+    #[test]
+    fn an_import_warning_shows_control_characters_in_the_file_name_as_question_marks() {
+        let (mut renderer, _out, err) = renderer();
+        renderer.render(&Event::ImportLocked {
+            name: "alpha".into(),
+            version: "1.0".into(),
+            file: "p.vipc!/x\u{1b}[2K.vip".into(),
+        });
+        assert!(err.text().contains("p.vipc!/x?[2K.vip"), "{}", err.text());
+        assert!(!err.text().contains('\u{1b}'));
     }
 
     #[test]

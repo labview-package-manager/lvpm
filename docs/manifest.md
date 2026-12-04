@@ -321,9 +321,9 @@ Here is what the index key does:
 - The package is pinned to one source and never falls back. If the source
   does not list it, lists no version that fits, or cannot be reached, the
   command fails and names the package and the source.
-- It beats every other source: a `sources.local` folder that lists the same
-  name is ignored, and so is a `lvpm cache add` import, and a source listed
-  earlier or one that has a higher version. The public indexes are ignored
+- It beats every other source. A `sources.local` folder or a `lvpm cache add`
+  import that lists the same name is ignored, and so is any other source,
+  whether listed earlier or with a higher version. The public indexes are ignored
   too; they have no name in `[sources]`, so a package cannot be pinned to one
   unless you list its URL there.
 - A name has one source pin. The same name pinned to two different sources in

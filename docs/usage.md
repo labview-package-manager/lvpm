@@ -376,7 +376,8 @@ from the cache by SHA-256, else from any source with the same name and version
 whose SHA-256 matches; one that does not match is never installed. If none
 does, sync fails naming the package, version and SHA-256, and tells you to
 `lvpm cache add <file>` the archive or point `sources.local` at a folder that
-has it. The destination is the project's venv, or the LabVIEW installation
+has it; it also says when the version may exist only as a file imported on
+the machine that locked it. The destination is the project's venv, or the LabVIEW installation
 with `--global`. Packages from `[dev-dependencies]` are synced too; `--no-dev`
 leaves them out and uninstalls them if they are there. `--group <name>` (repeat
 it for more) also syncs a `[dependency-groups.<name>]`, and a package that only
@@ -1461,9 +1462,9 @@ first one, in this order, that lists it, unless the name has a source pin
 Apart from the two public indexes, a later source never replaces a name and
 never adds versions to it, even a higher one. If the first source has no version that fits, or cannot be
 reached, the command fails and names that source. `lvpm search` and
-`lvpm info` show only the versions that source lists, or both public indexes
-list. To take a package from
-another source, list that source earlier.
+`lvpm info` show the versions that source lists (or both public indexes
+list), plus any imported version it does not list (see below). To take a
+package from another source, list that source earlier.
 
 **An import hides no source.** A package imported with `lvpm cache add` is one
 machine's copy of a file, not a source, and it takes no rank (ADR 11). It adds

@@ -722,9 +722,11 @@ fn read_each(
         index_fetch,
         index_parse,
     } = source_set;
-    // The rank of what a source lists: the local folders first (imports take no rank and are set apart by first_source_wins),
-    // then each `extra` by its line, then the public indexes, then OCI. The
-    // entries are sorted by it (stably) once every source is read.
+    // The rank of what a source lists: the local folders first, then each
+    // `extra` by its line, then the public indexes, then OCI. The entries are
+    // sorted by it (stably) once every source is read. Imports are read at
+    // LOCAL_RANK only so that sort keeps their newest-first order; they take
+    // no rank, and first_source_wins sets them apart (ADR 11).
     let (defaults_rank, oci_rank) = (extra.len() + 1, extra.len() + 2);
     let mut entries: Vec<(usize, Entry)> = Vec::new();
     let mut sources = Vec::new();
@@ -1045,10 +1047,12 @@ fn oci_entry(feed: &OciFeed, repository: &str, package: &Package) -> Option<Entr
 ///
 /// An import is no source and takes no rank (ADR 11): it never decides which
 /// source wins. It adds a version of an unpinned name that the winning source
-/// does not list, and a name only imports list is taken from them.
+/// does not list, and a name only imports list is taken from them. `entries`
+/// holds the imports newest first (`imported_packages`), so the first import
+/// of a version is the one kept.
 fn first_source_wins(entries: Vec<Entry>, owners: &Owners) -> Vec<Entry> {
     let (imports, entries): (Vec<_>, Vec<_>) =
-        (entries.into_iter()).partition(|entry| entry.source == CACHE_SOURCE);
+        (entries.into_iter()).partition(|entry| entry.imported_from.is_some());
     let mut kept = declared_first_source_wins(entries, owners);
     for import in imports {
         let key = crate::project::name_key(&import.name);
@@ -2406,6 +2410,7 @@ Package.URL=bar-3.0.vip
             name: "alpha".into(),
             version: Version::parse(version),
             source: source.to_string(),
+            imported_from: (source == CACHE_SOURCE).then(|| "a.vip".to_string()),
             ..Entry::default()
         };
         // The public default is the first source here, as it is for a project
@@ -2447,7 +2452,12 @@ Package.URL=bar-3.0.vip
             kept(vec![listed("1.0", CACHE_SOURCE)]),
             [pair("1.0", CACHE_SOURCE)]
         );
+        // A pinned name ignores imports (ADR 11 point 6).
+        let pinned = HashMap::from([("alpha".to_string(), Some("first".to_string()))]);
+        let from_import = first_source_wins(vec![listed("1.0", CACHE_SOURCE)], &pinned);
+        assert!(from_import.is_empty());
     }
+
     #[test]
     fn a_source_pin_naming_an_unknown_source_matches_no_entry_and_does_not_fall_back() {
         let owners = owners(
