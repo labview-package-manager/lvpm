@@ -370,9 +370,10 @@ fn plan_extraction(
     };
     let mut files = Vec::new();
     for archive in embedded {
-        // The label ends in the entry's name, after the last `/`.
-        let name = archive.label.rsplit('/').next().unwrap_or_default();
-        let file = root.join(&folder).join(name);
+        // Built from the listing, which the zip entry was matched against, never from
+        // the entry's own path: an entry like `..\x.vip` must not leave the folder.
+        let name = format!("{}-{}.vip", archive.name, archive.version);
+        let file = root.join(&folder).join(&name);
         if std::fs::read(&file).is_ok_and(|have| have != archive.bytes) {
             return Err(InitError::ExtractConflict {
                 file: format!("{folder}/{name}"),
@@ -1588,6 +1589,25 @@ mod tests {
             }
             let _ = std::fs::remove_dir_all(&scratch);
         }
+    }
+
+    #[test]
+    fn an_entry_path_with_backslashes_does_not_choose_where_the_archive_goes() {
+        let (scratch, root) = folder("init-extract-backslash", "App");
+        let archive = demo_lib_archive(&scratch);
+        vipc_holding(
+            &root,
+            &[("demo_lib-1.0.0", true)],
+            &[(r"a\..\..\demo_lib-1.0.0.vip", &archive)],
+        );
+        let sink = Recorded::default();
+        let env = env_caching(&sink, &scratch, &root);
+
+        let done = import(&env, Path::new("p.vipc"), false, None, None, false).unwrap();
+
+        assert_eq!(done.extracted, ["packages/demo_lib-1.0.0.vip"]);
+        assert!(root.join("packages/demo_lib-1.0.0.vip").is_file());
+        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     #[test]

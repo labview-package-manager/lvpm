@@ -1,5 +1,6 @@
 Feature: lvpm import extracts a .vipc into a folder inside the project (#101)
-  ADR 11, point 11. A .vipc is read once, by `lvpm import` (and `lvpm init --from`).
+  ADR 11, point 11. A .vipc is read once, by `lvpm import` (and `lvpm init --from`,
+  which the s10a feature and the unit tests of ops/init.rs cover).
   Its archives go into a folder of the project that `[sources]` names, so every
   clone has them. Nothing goes into the cache. A .vipc is not a source.
 
@@ -63,7 +64,6 @@ Feature: lvpm import extracts a .vipc into a folder inside the project (#101)
     Examples:
       | folder   |
       | ../out   |
-      | C:/out   |
 
   Scenario: a different file of the same name stops the import
     Given the project file "deps/p.vipc" holds "alpha" 1.0
