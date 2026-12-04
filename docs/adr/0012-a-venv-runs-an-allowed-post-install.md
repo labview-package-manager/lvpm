@@ -36,7 +36,8 @@ venv is where a project's packages live.
 5. **The install record keeps whether the PostInstall ran** (`post_install`:
    `pending`, `ran` or `failed`). `lvpm launch` refuses a venv holding a package
    the root `lvpm.toml` allows whose PostInstall is pending or failed, and
-   names `lvpm run-hooks <package>`. A package nothing allows does not block.
+   names `lvpm run-hooks <package>`. A package nothing allows does not block,
+   and `lvpm launch --no-check` starts anyway.
 
 ## Consequences
 

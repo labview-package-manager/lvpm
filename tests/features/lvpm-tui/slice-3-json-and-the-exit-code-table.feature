@@ -35,7 +35,8 @@ Feature: Machine-readable output
 
   # start and refresh have no row: they never use a venv, and the harness
   # refuses to run them on the user's LabVIEW installation. run-hooks has none
-  # either: in a venv it starts a LabVIEW, which CI's headless container cannot serve. They end
+  # either: in a venv it starts a LabVIEW on the venv and runs the hook there, which
+  # the stand-in LabVIEW cannot do. They end
   # in the same result line as the rows below.
   @labview
   Scenario Outline: the commands that need a LabVIEW
