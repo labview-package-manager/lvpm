@@ -371,8 +371,11 @@ prints each change and why before it acts. Before it removes a package that
 `lvpm.lock` does not list, it asks `remove 1 package (extra 1.0)? [y/N] `, and
 only when stdin is a terminal; "n" cancels the whole sync and changes nothing,
 not even the lock. Without a terminal, or with `--json`, it goes ahead, except
-that a `--global` sync then needs `--yes`. `--yes` or `LVPM_YES` answers the
-question. Removals that `--no-dev` or `--group` select do not ask. `--dry-run`
+that a `--global` sync then needs `--yes`, and so does a sync that would remove
+every installed package and install none, as after an emptied
+`[dependencies]`: it fails and changes nothing. `--yes` or `LVPM_YES` answers
+the question. Removals that `--no-dev` or `--group` select do not ask, and are
+not refused either when they alone remove everything: you typed the flag. `--dry-run`
 prints that plan and changes nothing, not even the lock. Each archive is taken
 from the cache by SHA-256, else from any source with the same name and version
 whose SHA-256 matches; one that does not match is never installed. If none
