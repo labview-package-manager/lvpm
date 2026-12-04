@@ -550,6 +550,30 @@ impl<'a> OpEnv<'a> {
         wanted: &[String],
         on_fail: impl FnMut(&str, anyhow::Error) -> Result<()>,
     ) -> Result<index::Loaded> {
+        self.read_sources(manifest, wanted, false, on_fail)
+    }
+
+    /// [`Self::load_index`] with every source's entries, so that a
+    /// failure can name a version only a later source lists. It says nothing
+    /// while it reads.
+    pub(super) fn load_every_source(
+        &self,
+        manifest: Option<&(PathBuf, Project)>,
+        wanted: &[String],
+    ) -> Result<Index> {
+        let loaded = self.read_sources(manifest, wanted, true, |_, error| Err(error))?;
+        Ok(loaded.index)
+    }
+
+    /// The index of `manifest`'s sources: the first source wins a name, or,
+    /// with `every`, every source's entries are kept (see [`index::load`]).
+    fn read_sources(
+        &self,
+        manifest: Option<&(PathBuf, Project)>,
+        wanted: &[String],
+        every: bool,
+        on_fail: impl FnMut(&str, anyhow::Error) -> Result<()>,
+    ) -> Result<index::Loaded> {
         let mut remotes = Vec::new();
         let mut registries = Vec::new();
         let mut defaults = true;
@@ -561,7 +585,9 @@ impl<'a> OpEnv<'a> {
             owners = index::owners(&feeds, &proj.source_pins);
             (remotes, registries) = index::split_sources(feeds, &proj.source_pins);
             defaults = proj.default_sources;
-            self.warn_unpinned(&registries);
+            if !every {
+                self.warn_unpinned(&registries);
+            }
         }
         // Opened for a project that has a community index, and for no other.
         let has_index = remotes
@@ -584,6 +610,20 @@ impl<'a> OpEnv<'a> {
             index_fetch: &fetch,
             index_parse: crate::community::read_entries,
         };
+        if every {
+            let index = index::load(
+                &self.config.cache,
+                self.refresh,
+                &sources,
+                &self.oci,
+                &crate::events::NullSink,
+                &self.cancel,
+            )?;
+            return Ok(index::Loaded {
+                index,
+                sources: Vec::new(),
+            });
+        }
         index::load_each(
             &self.config.cache,
             self.refresh,
