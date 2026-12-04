@@ -25,6 +25,7 @@
 | `lvpm run-hooks <name>` / `--all`                    | Run a package's PostInstall hook now, for one that failed or was skipped during install ([Install hooks](#install-hooks))                    |
 | `lvpm cache refresh`                                 | Fetch the package indexes again and re-read the local folders, so the next command sees new versions ([Refreshing the index cache](#refreshing-the-index-cache)) |
 | `lvpm cache add <path>`                              | Import a `.vip`, `.ogp` or `.lvpkg`, or every one in a folder, into the cache ([Package sources](#package-sources)) |
+| `lvpm cache remove <name>[@<version>]...`            | Take packages out of the cache, imported or downloaded, and the archives nothing else refers to ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm cache list [<name>]`                           | Show what the cache holds: each package version, imported or downloaded, and where from ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm refresh`                                       | Rebuild palettes and the File/Tools/Help menus from disk (`install` does this itself)                                                        |
 | `lvpm start`                                         | Start the selected LabVIEW and wait until its VI Server answers                                                                              |
@@ -47,7 +48,7 @@ Flags that apply to every command:
 | `--global`                 | Write into the LabVIEW installation itself, even from inside a project that has a venv. Alone, it picks the project's LabVIEW, the venv's, or the only installation; not with `--prefix` ([Writing into LabVIEW itself](#writing-into-labview-itself)) |
 | `--prefix <DIR>`           | Install into a scratch directory instead of LabVIEW (files and linkfix only; nothing to relink or run hooks with) |
 | `--refresh`                | Ask each index whether it changed (a conditional request) instead of trusting the cache in `%LOCALAPPDATA%\lvpm\cache` |
-| `--yes` / `-y`             | Answer yes to every question (`venv remove`, `uninstall` about dependencies, and `sync` before it removes packages). `LVPM_YES` does the same; `0`, `false`, `no`, `off` or empty leaves it off |
+| `--yes` / `-y`             | Answer yes to every question (`venv remove`, `uninstall` about dependencies, `cache remove` of an import the lock needs, and `sync` before it removes packages). `LVPM_YES` does the same; `0`, `false`, `no`, `off` or empty leaves it off |
 | `--labview-bitness <32\|64>` | Use only 32- or 64-bit LabVIEW installations, to pick one when both of a version are installed; a venv bound to the other bitness is an error (`--global` skips the venv) |
 | `--json`                   | Write JSON Lines to stdout for a script or front end ([JSON output and exit codes](https://github.com/labview-package-manager/lvpm#json-output-and-exit-codes)). Not taken by `app-probe`, `vi-probe`, `vi-save` or `vi-run` (exit 2) |
 | `-v`, `--verbose`          | Also print the detail lvpm leaves out by default: each file `linkfix` changed or skipped, and a skipped LabVIEW relink. Every run's [log](#logs) has it either way. Warnings print in yellow and errors in red on a terminal; `NO_COLOR` turns the colour off |
@@ -1531,7 +1532,7 @@ imports skip unchanged files when their cached blob still exists; `--refresh`
 reads and hashes them again. Imported packages are available to search and
 installation even after the originals are deleted. Cache reads verify the
 SHA-256 and installation also checks MD5. Local index files and cache
-list/remove/prune commands are not implemented yet.
+prune command are not implemented yet.
 
 Remote package installs check the cache by name, version, and the feed's MD5
 before downloading. A single distinct SHA-256 match is verified and reused,
@@ -1552,6 +1553,20 @@ package. The last line counts the entries, the distinct archives they refer to
 (one archive in two entries counts once) and their size, and, when there are
 any, the archives held for sync: copies `sync` kept that no entry describes.
 `--json` gives the entries with their SHA-256 and that count.
+
+`lvpm cache remove <name>[@<version>]...` removes every entry of a name, or of
+one version, whether it was imported or downloaded, and then each archive no
+other entry or index refers to. It says what each entry was (imported from a
+file, downloaded from a URL). Installed packages, `lvpm.toml`, `lvpm.lock` and
+the package indexes stay as they are. A downloaded version comes back by a
+fresh download the next time `lvpm sync` needs it, when a source still lists
+it. An import can be fetched again only from a source that lists it: when the
+project's `lvpm.lock` lists that version at the import's SHA-256, and no
+downloaded copy of it would stay in the cache, `remove` asks first, and with no
+terminal it fails and names `--yes`. A downloaded copy this same command
+removes does not count. A name or version that matches nothing is an error and
+nothing is removed. `--json` gives `removed` (the entries, with SHA-256 and
+origin) and `archives_deleted` (count and bytes).
 
 ## Refreshing the index cache
 

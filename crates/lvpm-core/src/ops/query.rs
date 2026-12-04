@@ -261,6 +261,108 @@ pub fn cache_list(env: &OpEnv, name: Option<&str>) -> Result<crate::cache::Conte
     Cache::open(&env.config.cache)?.contents(name)
 }
 
+/// What `cache remove` would take out of the cache.
+#[derive(Debug)]
+pub struct CacheRemoval {
+    pub entries: Vec<crate::cache::CacheEntry>,
+    /// Removed imports the current project's `lvpm.lock` lists at the same
+    /// version and SHA-256, with no downloaded entry left holding it once the
+    /// removal is done: name and version.
+    pub needed_by_lock: Vec<(String, String)>,
+}
+
+/// The entries `targets` (`name` or `name@version`) name. A target that
+/// matches nothing is an error naming it; nothing is removed here.
+pub fn cache_remove_plan(env: &OpEnv, targets: &[String]) -> Result<CacheRemoval> {
+    let cache = Cache::open(&env.config.cache)?;
+    let mut entries: Vec<crate::cache::CacheEntry> = Vec::new();
+    for target in targets {
+        let (name, version) = match target.split_once('@') {
+            Some((name, version)) => (name, Some(version)),
+            None => (target.as_str(), None),
+        };
+        if name.is_empty() || version.is_some_and(str::is_empty) {
+            bail!("{target:?} is not a package: write name or name@version");
+        }
+        let found = cache.find(name, version)?;
+        if found.is_empty() {
+            match version {
+                Some(version) => bail!("the cache holds no {name} {version}"),
+                None => bail!("the cache holds no package {name}"),
+            }
+        }
+        for entry in found {
+            if !entries.iter().any(|e| e.key() == entry.key()) {
+                entries.push(entry);
+            }
+        }
+    }
+    // The same manifest `lock` and `sync` use: `--project` and a venv's count.
+    let lock_path = env
+        .manifest_for(None, None)?
+        .map(|(manifest, _)| manifest.with_file_name(crate::lockfile::FILE_NAME));
+    let lockfile = match lock_path {
+        Some(path) => match crate::lockfile::Lockfile::read(&path) {
+            Ok(lock) => Some(lock),
+            Err(why)
+                if why
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                None
+            }
+            Err(why) => bail!(
+                "{} cannot be read, so a removal cannot be checked against it: {why:#}",
+                path.display()
+            ),
+        },
+        None => None,
+    };
+    let cached = cache.contents(None)?.entries;
+    let mut needed_by_lock = Vec::new();
+    for entry in &entries {
+        // A downloaded copy of this version that stays once the command is
+        // done: one this command removes backs nothing afterwards.
+        let download_left = || {
+            cached.iter().any(|e| {
+                e.kind == crate::cache::EntryKind::Downloaded
+                    && e.sha256 == entry.sha256
+                    && same_name(&e.name, &entry.name)
+                    && e.version == entry.version
+                    && !entries.iter().any(|r| r.key() == e.key())
+            })
+        };
+        let in_lock = lockfile.as_ref().is_some_and(|lock| {
+            lock.packages.iter().any(|p| {
+                same_name(&p.name, &entry.name)
+                    && crate::version::Version::parse(&p.version)
+                        == crate::version::Version::parse(&entry.version)
+                    && p.sha256 == entry.sha256
+            })
+        });
+        let pair = (entry.name.clone(), entry.version.clone());
+        if entry.kind == crate::cache::EntryKind::Imported
+            && in_lock
+            && !download_left()
+            && !needed_by_lock.contains(&pair)
+        {
+            needed_by_lock.push(pair);
+        }
+    }
+    Ok(CacheRemoval {
+        entries,
+        needed_by_lock,
+    })
+}
+
+/// Remove `entries`; the archives deleted come back.
+pub fn cache_remove(
+    env: &OpEnv,
+    entries: &[crate::cache::CacheEntry],
+) -> Result<crate::cache::Archives> {
+    Cache::open(&env.config.cache)?.remove_entries(entries)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -51,7 +51,7 @@ lvpm [--labview-version YYYY] [--prefix DIR | --project DIR] [--global] [--refre
   launch [<lvproj>] [--ini KEY=VALUE]... [--no-check]
   venv create | status | remove [-y] | shortcut [<lvproj>] [--desktop | --out PATH]
   config get <key> | set <key> [<value>...]
-  cache add <path>
+  cache add <path> | list [<name>] | remove <name>[@<version>]...
   app-probe <id>...             } VI Server primitives,
   vi-probe <vi>... [--timeout]  } for diagnosis
   vi-save <vi>                  }
@@ -236,7 +236,7 @@ Proposed:
 - `about` still says "proof of concept".
 - `search` stops at 40 hits with no way to see more: add `--limit N`
   (`0` for all).
-- `cache add` is a group with one member; see *Missing*.
+- The `cache` group still lacks `prune`; see *Missing*.
 - `lvpm` with no arguments prints help and exits 2. If the TUI ever becomes
   the no-argument default (roadmap), that is a breaking change to decide
   before 1.0, not after.
@@ -251,7 +251,7 @@ Proposed:
 | `info <pkg>` | versions, dependencies, source, license, description before installing | new; the TUI's Browse details need the same |
 | `tree [DIR\|VI]` | dependency graph | roadmap, dependency analysis (`check [DIR]` is done: [Checking a project](usage.md#checking-a-project)) |
 | `venv rebind` | wipe and bind to another LabVIEW | roadmap, venvs |
-| `cache list \| remove \| prune` | complete the cache group | README, known gaps |
+| `cache prune` | complete the cache group | README, known gaps |
 | `config list` / `unset` | see item 8 | new |
 | `completions <shell>` | shell completion scripts, from `clap_complete` | new |
 | `build` | run build specifications | roadmap, building |
