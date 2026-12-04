@@ -79,6 +79,7 @@ fn entry(name: &str, version: &str) -> Entry {
         source: String::new(),
         released: None,
         index_pin: None,
+        imported_from: None,
     }
 }
 

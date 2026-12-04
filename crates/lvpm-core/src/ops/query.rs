@@ -332,6 +332,7 @@ mod tests {
             source: String::new(),
             released: None,
             index_pin: None,
+            imported_from: None,
         };
         assert_eq!(
             needs_newer_labview(&needing(Some(99.0)), &labview_2025),

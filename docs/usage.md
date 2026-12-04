@@ -380,7 +380,8 @@ from the cache by SHA-256, else from any source with the same name and version
 whose SHA-256 matches; one that does not match is never installed. If none
 does, sync fails naming the package, version and SHA-256, and tells you to
 `lvpm cache add <file>` the archive or point `sources.local` at a folder that
-has it. The destination is the project's venv, or the LabVIEW installation
+has it; it also says when the version may exist only as a file imported on
+the machine that locked it. The destination is the project's venv, or the LabVIEW installation
 with `--global`. Packages from `[dev-dependencies]` are synced too; `--no-dev`
 leaves them out and uninstalls them if they are there. `--group <name>` (repeat
 it for more) also syncs a `[dependency-groups.<name>]`, and a package that only
@@ -1456,19 +1457,27 @@ match; installation still reads their original archives unless imported.
 first one, in this order, that lists it, unless the name has a source pin
 ([below](#package-sources)).
 
-1. Packages imported with `lvpm cache add`.
-2. Each `sources.local` folder, in config order.
-3. Each `[sources]` entry, in file order.
-4. The public NI and JKI indexes, unless `defaults = false`. These two count
+1. Each `sources.local` folder, in config order.
+2. Each `[sources]` entry, in file order.
+3. The public NI and JKI indexes, unless `defaults = false`. These two count
    as one source: a name both list has the versions of both (ADR 9). NI's
    index stopped taking some packages JKI's still carries, such as DQMH 7.
 
 Apart from the two public indexes, a later source never replaces a name and
 never adds versions to it, even a higher one. If the first source has no version that fits, or cannot be
 reached, the command fails and names that source. `lvpm search` and
-`lvpm info` show only the versions that source lists, or both public indexes
-list. To take a package from
-another source, list that source earlier.
+`lvpm info` show the versions that source lists (or both public indexes
+list), plus any imported version it does not list (see below). To take a
+package from another source, list that source earlier.
+
+**An import hides no source.** A package imported with `lvpm cache add` is one
+machine's copy of a file, not a source, and it takes no rank (ADR 11). It adds
+its version to the name: the versions you can take are the first source's, plus
+the imported versions that source does not list. For a version both list, the
+source wins: `lvpm.lock` holds the version and its SHA-256, and `sync` uses the
+imported bytes when the SHA-256 matches. A version only an import has is locked
+with a warning naming the file, because another machine can sync it only after
+`lvpm cache add <file>`. A pinned name ignores imports.
 
 **Pinning a package to one source.** Listing a source first protects a package
 only while every manifest keeps that order. To make the source part of the
