@@ -44,7 +44,7 @@ flowchart LR
   S["Package sources<br/>VIPM / NI indexes · GitHub releases · your indexes · local folders"] --> L["lvpm<br/>resolve · download · verify · unpack"]
   P["lvpm.toml + lvpm.lock<br/>(optional, per project)"] -.-> L
   L --> T["LabVIEW installation<br/>or project .lv-venv"]
-  L -- "VI Server" --> LV["LabVIEW<br/>resave a venv's packages · relink with --relink or relink = true · run allowed hooks outside a venv"]
+  L -- "VI Server" --> LV["LabVIEW<br/>resave a venv's packages · relink with --relink or relink = true · run allowed hooks"]
 ```
 
 1. lvpm resolves the package and its dependencies, downloads them and checks
@@ -54,7 +54,7 @@ flowchart LR
 3. Linkfix repairs the installed VIs' links without LabVIEW. Over VI Server,
    LabVIEW relinks them only with `--relink` or for a package marked
    `relink = true`, resaves a venv's packages, and runs the install hooks of the
-   packages you allowed, outside a venv.
+   packages you allowed (a venv runs PostInstall only).
 
 In a project, `lvpm.toml` says what you depend on. `lvpm.lock` records the
 exact versions, so every machine and CI job gets the same packages, byte for

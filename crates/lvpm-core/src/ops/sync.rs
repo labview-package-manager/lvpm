@@ -272,7 +272,7 @@ pub fn sync_asking(
         if let crate::ops::Destination::Venv(v) = &dest
             && !opts.install.dry_run
         {
-            super::install::merge_palettes(env, v)?;
+            super::refresh::merge_palettes(env, v)?;
         }
         env.sink.emit(Event::SyncNothingToDo);
         return Ok(());

@@ -1,11 +1,11 @@
 //! The last step of an install or uninstall: telling a running LabVIEW to
-//! rebuild its palettes and menus.
+//! rebuild its palettes and menus, or, for a venv, merging its palette addon.
 
 use super::env::OpEnv;
 use crate::events::Event;
 use crate::refresh;
 use crate::target::LvTarget;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use std::time::Duration;
 
 /// `lvpm refresh`: rebuild the palettes and menus of the LabVIEW the
@@ -15,6 +15,21 @@ pub fn refresh(env: &OpEnv, timeout_secs: u64) -> Result<()> {
         bail!("refresh needs a real LabVIEW target, not --prefix");
     };
     refresh_palettes_and_menus(env, &target, timeout_secs);
+    Ok(())
+}
+
+/// Rebuild a venv's merged palette addon, and say so when it changed.
+pub(crate) fn merge_palettes(env: &OpEnv, v: &crate::venv::Venv) -> Result<()> {
+    let merged = crate::palette::reconcile(&v.store()).context("merging the venv's palettes")?;
+    if let Some(m) = merged {
+        env.sink.emit(Event::PalettesMerged {
+            files: m.files,
+            packages: m.packages,
+            moved: m.moved,
+            dir_mnu: m.dir_mnu,
+            restart: crate::launch::is_running(v),
+        });
+    }
     Ok(())
 }
 

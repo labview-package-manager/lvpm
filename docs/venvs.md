@@ -19,7 +19,7 @@ This page explains the mechanism. The commands (`lvpm init`,
   packages/venv-palettes/1/   the merged menus/ and vi.lib/addons/ palette files
   palettes/contributions/<pkg>/  each package's palette files, outside the mount
   installed/                  the install records
-  hooks/                      the packages' hook VIs, kept but never run in a venv
+  hooks/                      the packages' hook VIs, kept; a venv runs only an allowed PostInstall
   venv.json                   the LabVIEW binding
   labview.ini                 the venv LabVIEW's own settings
   objcache/ data/ temp/       the venv LabVIEW's compiled-object cache, LabVIEW Data and temp

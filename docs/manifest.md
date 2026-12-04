@@ -360,7 +360,7 @@ pilot_a = { version = "*", hooks = "run" }
   `lvpm.toml` allows nothing. To allow a package that only another package
   needs, list it yourself with `version = "*"`.
 - `hooks = "skip"`, which the lvpm 0.3.x docs describe, is read as no key:
-  hooks are off. An install into a LabVIEW installation that skips that
+  hooks are off. An install into a LabVIEW installation or a venv that skips that
   package's hooks warns that the key does nothing, and says to delete it. A
   package without hooks gets no warning. `--hooks` still runs that package's
   hooks.
@@ -369,9 +369,11 @@ pilot_a = { version = "*", hooks = "run" }
   `"Run"` is refused too.
 - `hooks` is not part of the lock: changing it leaves `lvpm.lock` current.
   `lvpm install pilot_a@<newer>` keeps it.
-- It applies to installs into a LabVIEW installation, from `lvpm sync` and
-  a named `lvpm install`. A venv runs no hooks, and a headless LabVIEW runs them only
-  with `--hooks`.
+- It applies to `lvpm sync`, `lvpm add` and a named `lvpm install` in a project,
+  into a LabVIEW installation or a venv (where only PostInstall runs). With
+  `--no-project`, or outside a project, the user config `hooks.run` applies
+  instead. A headless
+  LabVIEW runs them only with `--hooks`.
 
 What a hook is, and all the rules, are in
 [labview-integration.md](labview-integration.md#hooks).

@@ -405,7 +405,8 @@ enum Cmd {
         /// Package whose PostInstall hook to run. Omit when using --all.
         package: Option<String>,
         /// Run the PostInstall hook of every installed package that has one,
-        /// allowed or not. Each that succeeds also turns on its uninstall hooks.
+        /// allowed or not. In an installation, each that succeeds also turns on
+        /// its uninstall hooks; a venv never runs those.
         #[arg(long, conflicts_with = "package")]
         all: bool,
         /// Seconds to wait for one hook to finish.
