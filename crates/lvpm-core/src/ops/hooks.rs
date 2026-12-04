@@ -168,7 +168,7 @@ pub fn run_hooks(env: &OpEnv, package: Option<&str>, all: bool, timeout_secs: u6
 /// A hook run by hand that succeeded counts as run: the record stops listing
 /// hooks as skipped, which lets uninstall run its hooks again. A venv never
 /// runs the others, so there only PostInstall stops being listed. A failed run
-/// leaves the record as it was. Returns `ran` unchanged, except that a record
+/// leaves the hooks listed and marks the PostInstall failed. Returns `ran` unchanged, except that a record
 /// that cannot be written turns the success into a failure.
 pub(crate) fn settle_rerun(
     roots: &Roots,
@@ -176,7 +176,14 @@ pub(crate) fn settle_rerun(
     ran: Result<Duration>,
     in_venv: bool,
 ) -> Result<Duration> {
-    let took = ran?;
+    let took = match ran {
+        Ok(took) => took,
+        Err(why) => {
+            // The hook's own failure is the news; a record that cannot say so is not.
+            let _ = install::mark_post_install_failed(roots, &ran_for.name, Some(ran_for));
+            return Err(why);
+        }
+    };
     match in_venv {
         true => install::mark_hook_ran_for(roots, ran_for, HookKind::PostInstall),
         false => install::clear_skipped_hooks(roots, ran_for),
@@ -412,6 +419,7 @@ mod tests {
             "name": name, "version": "1.0", "display_name": null, "installed_at": 0,
             "target": "fake", "files": [],
             "skipped_hooks": ["PreInstall=a.vi", "PostInstall=b.vi", "PreUninstall=c.vi"],
+            "post_install": "pending",
             "post_install_vi": vi.to_string_lossy().replace('\\', "/"),
         });
         let file = store.join(format!("{name}.json"));
@@ -420,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hook_that_ran_clears_the_record_and_one_that_failed_leaves_it_as_it_was() {
+    fn a_failed_hook_marks_post_install_failed_and_one_that_ran_clears_the_record() {
         let dir = testing::scratch_dir("hooks-settle");
         let fake = testing::FakeInstallation::new(&dir);
         let vi = fake
@@ -431,11 +439,13 @@ mod tests {
         let file = skipped_record(&fake, "hooked", &vi);
         let roots = fake.roots();
         let record = install::read_manifest(&roots, "hooked").unwrap();
-        let before = std::fs::read(&file).unwrap();
+        assert!(file.is_file());
 
         let failed = settle_rerun(&roots, &record, Err(anyhow::anyhow!("boom")), false);
         assert_eq!(failed.unwrap_err().to_string(), "boom");
-        assert_eq!(std::fs::read(&file).unwrap(), before);
+        let after = install::read_manifest(&roots, "hooked").unwrap();
+        assert_eq!(after.skipped_hooks, record.skipped_hooks);
+        assert_eq!(after.post_install, Some(install::PostInstallState::Failed));
 
         let took = Duration::from_secs(2);
         assert_eq!(
@@ -444,6 +454,7 @@ mod tests {
         );
         let cleared = install::read_manifest(&roots, "hooked").unwrap();
         assert_eq!(cleared.skipped_hooks, Vec::<String>::new());
+        assert_eq!(cleared.post_install, Some(install::PostInstallState::Ran));
         assert_eq!(cleared.post_install_vi, record.post_install_vi);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -455,11 +466,13 @@ mod tests {
         let roots = fake.roots();
         let file = skipped_record(&fake, "hooked", Path::new("PostInstall.vi"));
         let record = install::read_manifest(&roots, "hooked").unwrap();
-        let before = std::fs::read(&file).unwrap();
+        assert!(file.is_file());
 
         let failed = settle_rerun(&roots, &record, Err(anyhow::anyhow!("boom")), true);
         assert_eq!(failed.unwrap_err().to_string(), "boom");
-        assert_eq!(std::fs::read(&file).unwrap(), before);
+        let held = install::read_manifest(&roots, "hooked").unwrap();
+        assert_eq!(held.skipped_hooks, record.skipped_hooks);
+        assert_eq!(held.post_install, Some(install::PostInstallState::Failed));
 
         let took = Duration::from_secs(2);
         assert_eq!(settle_rerun(&roots, &record, Ok(took), true).unwrap(), took);
@@ -468,15 +481,18 @@ mod tests {
             after.skipped_hooks,
             ["PreInstall=a.vi", "PreUninstall=c.vi"]
         );
+        assert_eq!(after.post_install, Some(install::PostInstallState::Ran));
 
         let mut newer = install::read_manifest(&roots, "hooked").unwrap();
         newer.installed_at += 1;
         newer.skipped_hooks = vec!["PostInstall=b.vi".into()];
+        newer.post_install = Some(install::PostInstallState::Pending);
         install::write_manifest(&roots, &newer).unwrap();
         let why = settle_rerun(&roots, &record, Ok(took), true).unwrap_err();
         assert!(format!("{why:#}").ends_with("hooked was reinstalled while its hook ran"));
         let kept = install::read_manifest(&roots, "hooked").unwrap();
         assert_eq!(kept.skipped_hooks, ["PostInstall=b.vi"]);
+        assert_eq!(kept.post_install, Some(install::PostInstallState::Pending));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

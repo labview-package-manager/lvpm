@@ -3,7 +3,7 @@ dest/.lvpm/
 dest/.lvpm/hooks/
 dest/.lvpm/hooks/hooked-PostInstall.vi ab2f4c440330faf3d4e28ea83538cfa88fc03ab5cadbe26e6f2a11539b0857fb
 dest/.lvpm/installed/
-dest/.lvpm/installed/hooked.json 3fc557ee2988bff0e80b9ad6681013b4c81bb927d8c0e871a58844b56da60972
+dest/.lvpm/installed/hooked.json e280a6cf5fd6e7b1b40ac85699fe8526a8ed35cc31bef8c4bfb5fcb34431c730
 dest/LabVIEW/
 dest/LabVIEW/vi.lib/
 dest/LabVIEW/vi.lib/lvpm_fixture/
