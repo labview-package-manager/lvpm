@@ -790,9 +790,14 @@ $ lvpm launch MyProject.lvproj    # a LabVIEW that sees the venv
   First it checks the venv against `lvpm.lock`: a `[dependencies]` package
   missing or at another version, a recorded file gone, or a `relink = true`
   package not yet relinked refuses the launch with one line per problem and
-  a pointer to `lvpm sync`. `--no-check` starts anyway. The check does not
+  a pointer to `lvpm sync`. A package the project allows to run hooks
+  (`hooks = "run"` in `lvpm.toml`) whose PostInstall is pending or failed
+  refuses it too, with a line that names `lvpm run-hooks <pkg>` instead. A
+  package nothing allows does not block the launch. `--no-check` starts
+  anyway. The check does not
   hash files, so an edited file passes; dev and group packages are not
-  checked. A project whose `lvpm.toml` lists dependencies but has no
+  checked against the lock (the PostInstall check covers every package). A
+  project whose `lvpm.toml` lists dependencies but has no
   `lvpm.lock`, such as one from lvpm 0.3.1, is refused even with every
   package installed. Run `lvpm sync` once: it writes the lock (commit it), and
   launch then passes the check. That sync also removes installed packages
