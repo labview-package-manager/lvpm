@@ -401,7 +401,7 @@ mod tests {
             files: vec!["deps/demo_lib-1.0.0.vip".into()],
         });
         let listed = "extracted 1 archive from deps/p.vipc into deps ([sources] deps)\n  \
-                      deps/demo_lib-1.0.0.vip\ndeps/p.vipc is no longer needed\n";
+                      deps/demo_lib-1.0.0.vip\ndeps/p.vipc is no longer needed for these archives\n";
         assert_eq!(out.text(), listed);
         assert_eq!(err.text(), "");
 
