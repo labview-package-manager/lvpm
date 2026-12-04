@@ -829,14 +829,13 @@ mod tests {
         write_manifest(&roots, &m).unwrap();
 
         mark_hook_ran(&roots, "p", HookKind::PreUninstall).unwrap();
-        assert_eq!(
-            read_manifest(&roots, "p").unwrap().post_install,
-            Some(PostInstall::Pending)
-        );
+        let other = read_manifest(&roots, "p").unwrap();
+        assert_eq!(other.skipped_hooks, ["PostInstall=a.vi"]);
+        assert_eq!(other.post_install, Some(PostInstall::Pending));
         mark_hook_ran(&roots, "p", HookKind::PostInstall).unwrap();
 
         let m = read_manifest(&roots, "p").unwrap();
-        assert_eq!(m.skipped_hooks, ["PreUninstall=b.vi"]);
+        assert!(m.skipped_hooks.is_empty(), "{:?}", m.skipped_hooks);
         assert_eq!(m.post_install, Some(PostInstall::Ran));
 
         // A package with no PostInstall has no state to fail.
