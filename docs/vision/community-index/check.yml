@@ -136,7 +136,7 @@ jobs:
             echo "error: LVPM_GIT_REV must be a full commit id (40 lower-case hex digits)" >&2
             exit 1
           fi
-          cargo install --locked --git https://github.com/ThatsTheEnd/lvpm --rev "$REV" --root "$RUNNER_TEMP/lvpm" lvpm
+          cargo install --locked --git https://github.com/labview-package-manager/lvpm --rev "$REV" --root "$RUNNER_TEMP/lvpm" lvpm
           echo "$RUNNER_TEMP/lvpm/bin" >> "$GITHUB_PATH"
       - name: Check
         id: check
