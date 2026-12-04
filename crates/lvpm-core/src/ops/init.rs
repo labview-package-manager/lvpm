@@ -59,7 +59,7 @@ pub struct Seed {
     /// The fields of the source that `lvpm.toml` has no use for, when its reader
     /// reports them.
     pub unused: Option<Vec<String>>,
-    /// Packages the source file carries, to be imported into the cache.
+    /// Packages the source file carries, to be extracted into the project.
     pub embedded: Vec<Embedded>,
     /// Packages the source file says it carries and does not: `(name, version)`.
     pub not_embedded: Vec<(String, String)>,
@@ -132,8 +132,9 @@ fn installation_label(target: &LvTarget) -> String {
 /// `from` (`--from`, relative to the working directory) adds the packages that file
 /// chose as dependencies (a `vipm.toml` also gives its `[dev-dependencies]` and
 /// `[nipm.dependencies]`); its own LabVIEW is reported and never used. Once the
-/// manifest is written, the package archives `from` holds are imported into the
-/// cache, `git` makes the repository (the op does not know how git is run) and a
+/// manifest is written (the archives `from` holds are extracted into a project folder
+/// first, and `[sources]` names it),
+/// `git` makes the repository (the op does not know how git is run) and a
 /// venv is bound to the chosen LabVIEW when it can be.
 pub fn run(env: &OpEnv, from: Option<&Path>, runner: Runner) -> Result<Initialized, InitError> {
     let root = match &env.flags.project {
@@ -389,9 +390,17 @@ fn extract(plan: &Extraction) -> Result<(), InitError> {
     for (file, archive) in &plan.files {
         if !file.is_file() {
             let dir = file.parent().unwrap_or(Path::new("."));
-            std::fs::create_dir_all(dir).map_err(anyhow::Error::from)?;
-            std::fs::write(file, &archive.bytes)
-                .map_err(|why| anyhow!("{}: cannot be written: {why}", file.display()))?;
+            std::fs::create_dir_all(dir)
+                .map_err(|why| anyhow!("{}: cannot be made: {why}", dir.display()))?;
+            // Staged and renamed, so a failed write never leaves a truncated archive
+            // that the next run would call a conflict.
+            let staged = paths::staging_path(file);
+            std::fs::write(&staged, &archive.bytes)
+                .and_then(|()| std::fs::rename(&staged, file))
+                .map_err(|why| {
+                    let _ = std::fs::remove_file(&staged);
+                    anyhow!("{}: cannot be written: {why}", file.display())
+                })?;
         }
     }
     Ok(())

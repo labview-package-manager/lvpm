@@ -108,7 +108,7 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
             for file in files {
                 text.push_str(&format!("  {file}\n"));
             }
-            text.push_str(&format!("{from} is no longer needed"));
+            text.push_str(&format!("{from} is no longer needed for these archives"));
             // Names come from a file the user was handed.
             r.line(Stream::Out, &super::printable(text));
         }

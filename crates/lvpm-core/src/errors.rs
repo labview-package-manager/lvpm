@@ -500,7 +500,7 @@ pub enum InitError {
     /// `file` is `folder/name`.
     #[error(
         "{file} already exists with other bytes than the .vipc holds; \
-         move it away or choose another folder with --extract-to"
+         move it away (lvpm import can choose another folder with --extract-to)"
     )]
     ExtractConflict { file: String },
     /// Anything else that went wrong: its own text.
