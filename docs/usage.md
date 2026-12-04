@@ -5,7 +5,7 @@
 | Command                                              | What it does                                                                                                                                 |
 | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `lvpm init`                                          | Start a project here: write an `lvpm.toml` and a `.gitignore`, make a git repository and a venv ([Starting a project](#starting-a-project)); an existing `lvpm.toml` is never replaced |
-| `lvpm init --from <file.vipc>`                       | The same, with the packages VIPM chose in a `.vipc` as dependencies ([From a .vipc](#from-a-vipc))                                           |
+| `lvpm init --from <file.vipc>`                       | The same, with the packages VIPM chose in a `.vipc` as dependencies, and extracts its archives into a project folder ([From a .vipc](#from-a-vipc))                                         |
 | `lvpm init --from vipm.toml`                         | The same, with the project and packages of a VIPM 2026 `vipm.toml` ([From a vipm.toml](#from-a-vipmtoml))                                    |
 | `lvpm import <file>`                                 | Write the packages of a `.vipc` or `vipm.toml` into an existing (or new) `lvpm.toml`; installs nothing ([Importing into a project](#importing-into-a-project)) |
 | `lvpm install <name>[@<version>]`                    | In a project: add the package to `lvpm.toml`, lock and sync ([Adding and removing dependencies](#adding-and-removing-dependencies)). Outside a project, or with `--no-project`: resolve the package and its dependencies, download, verify MD5, unpack, run linkfix, run the hooks of packages you allowed ([Install hooks](#install-hooks)), and leave `lvpm.toml` and `lvpm.lock` as they are. Into a LabVIEW installation itself, only with `--global` |
@@ -1563,9 +1563,9 @@ writing package files into the target.
 ### What the cache holds
 
 `lvpm cache list` prints one line per cache entry, sorted by name and version:
-the package, its version, whether it was `imported` (`lvpm cache add`, or a
-`.vipc`'s archive) or `downloaded` (from an index or feed), and its origin: the
-file or `.vipc!/...` label, or the URL. `lvpm cache list <name>` shows one
+the package, its version, whether it was `imported` (`lvpm cache add`) or
+`downloaded` (from an index or feed), and its origin: the file it was imported
+from, or the URL. `lvpm cache list <name>` shows one
 package. The last line counts the entries, the distinct archives they refer to
 (one archive in two entries counts once) and their size, and, when there are
 any, the archives held for sync: copies `sync` kept that no entry describes.

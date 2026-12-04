@@ -70,7 +70,7 @@ pub struct Seed {
 pub struct Embedded {
     pub name: String,
     pub version: String,
-    /// Where the cache says it came from: the `.vipc`'s resolved path, `!/` and
+    /// Where the archive came from: the `.vipc`'s resolved path, `!/` and
     /// the entry, for example `C:\work\p.vipc!/Packages/x-1.0.vip`.
     pub label: String,
     pub bytes: Vec<u8>,
