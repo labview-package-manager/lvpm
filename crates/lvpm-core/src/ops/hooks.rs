@@ -57,8 +57,9 @@ pub struct PostInstallHook {
 /// refreshed afterwards, as an install does; a venv merges its palette addon
 /// instead.
 pub fn run_hooks(env: &OpEnv, package: Option<&str>, all: bool, timeout_secs: u64) -> Result<()> {
-    // With no destination flag, a venv at or above here is where the hook
-    // runs, in a LabVIEW started on it; otherwise the installation.
+    // Unless --global or --prefix is given, a venv at or above here is where
+    // the hook runs, in a LabVIEW started on it, as for an install; otherwise
+    // the installation.
     let venv = match env.flags.global || env.flags.prefix.is_some() {
         true => None,
         false => env.find_venv()?,
@@ -320,15 +321,19 @@ pub(crate) fn run_hook_vi(
         let r = c.open_vi_reference(vi)?;
         // Best-effort: the standard hook template has this control, but a hook
         // is free not to — running it matters more than parameterising it.
-        let _ = c.ctrl_val_set(r, "Variant", action_info.clone());
+        if let Err(why) = c.ctrl_val_set(r, "Variant", action_info.clone())
+            && why.downcast_ref::<viserver::ViError>().is_none()
+        {
+            return Err(why);
+        }
         let run = c.run_vi(r);
         let _ = c.release(r);
         run.map(|()| t0.elapsed())
     })();
-    // A call LabVIEW never answered (a timeout, a broken socket) may leave the
-    // hook running there: the next one gets a fresh LabVIEW, which ends this
-    // one. An error LabVIEW replied with leaves it healthy. (lvpm cannot end
-    // an installation's LabVIEW.)
+    // Anything but an error code LabVIEW replied with (a timeout, a broken or
+    // out-of-step stream) may leave the hook running there: the next one gets a
+    // fresh LabVIEW, which ends this one. An error code leaves it healthy.
+    // (lvpm cannot end an installation's LabVIEW.)
     if let Err(why) = &took
         && why.downcast_ref::<viserver::ViError>().is_none()
         && matches!(conn, Some(HookLink::Venv(_)))

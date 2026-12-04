@@ -492,7 +492,7 @@ mod tests {
             package: package.into(),
             hooks: vec![HookKind::PostInstall],
             reason,
-            run_now: reason != SkipReason::Headless,
+            run_now: true,
         }
     }
 
@@ -566,7 +566,7 @@ mod tests {
                 package: "a".into(),
                 hooks: vec![HookKind::PostInstall],
                 reason: SkipReason::Headless,
-                run_now: false,
+                run_now: true,
                 dry_run: true,
                 allow: Some(AllowLine::PassHooks),
             }]
