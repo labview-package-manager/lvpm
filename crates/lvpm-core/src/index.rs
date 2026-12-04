@@ -597,7 +597,14 @@ pub struct PathSource {
 /// The path sources of `feeds`, in order, each checked: a folder that exists,
 /// and inside `root` once links and junctions are followed.
 pub fn path_sources(feeds: &[(String, Feed)], root: &Path) -> Result<Vec<PathSource>> {
-    let inside = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    // An empty root (`lvpm.toml` in the current folder) is the current folder.
+    let root = match root.as_os_str().is_empty() {
+        true => Path::new("."),
+        false => root,
+    };
+    let inside = root
+        .canonicalize()
+        .with_context(|| format!("reading the project folder {}", root.display()))?;
     let mut found = Vec::new();
     for (name, feed) in feeds {
         let Feed::Path(folder) = feed else { continue };
