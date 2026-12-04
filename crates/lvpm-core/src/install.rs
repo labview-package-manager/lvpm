@@ -99,6 +99,12 @@ impl Manifest {
         !self.skipped_hooks.is_empty()
     }
 
+    /// Stop listing `hook` as not run; the others stay listed.
+    pub fn forget_skipped(&mut self, hook: crate::events::HookKind) {
+        let prefix = format!("{}=", hook.name());
+        self.skipped_hooks.retain(|h| !h.starts_with(&prefix));
+    }
+
     /// Forget every skipped hook, install ones and uninstall ones alike: the
     /// user ran the package's install hook by hand, so none is held back.
     pub fn clear_skipped_hooks(&mut self) {
@@ -632,8 +638,7 @@ pub fn mark_hook_skipped(roots: &Roots, name: &str, hook: &str) -> Result<()> {
 /// Record that `hook` has run: the record stops listing it as not run.
 pub fn mark_hook_ran(roots: &Roots, name: &str, hook: crate::events::HookKind) -> Result<()> {
     let mut m = read_manifest(roots, name)?;
-    let prefix = format!("{}=", hook.name());
-    m.skipped_hooks.retain(|h| !h.starts_with(&prefix));
+    m.forget_skipped(hook);
     write_manifest(roots, &m)
 }
 
@@ -656,8 +661,7 @@ pub fn mark_hook_ran_for(
     hook: crate::events::HookKind,
 ) -> Result<()> {
     let mut m = read_current_record(roots, ran_for)?;
-    let prefix = format!("{}=", hook.name());
-    m.skipped_hooks.retain(|h| !h.starts_with(&prefix));
+    m.forget_skipped(hook);
     write_manifest(roots, &m)
 }
 

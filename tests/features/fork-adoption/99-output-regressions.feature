@@ -44,7 +44,7 @@ Feature: a venv install's output is as short as 0.3.1's (#99)
     And a local package "lvpm_hook_two" that declares a PostInstall hook and requires ""
     When I run "lvpm install lvpm_hook_one --no-project"
     Then the exit code is 0
-    And the output has a line matching "^hint: hooks are off by default in a venv; .*--hooks to run all of them once$"
+    And the output has a line matching "^hint: hooks are off by default; .*--hooks to run all of them once$"
     And the output has a line matching "^2 post-install hook\(s\) not run; `lvpm list` shows which$"
     And the output has no line matching "hooks not run"
     And the venv's log names "lvpm_hook_one" and "lvpm_hook_two" in its venv_hooks_not_run event

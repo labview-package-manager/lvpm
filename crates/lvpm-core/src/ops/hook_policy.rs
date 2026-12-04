@@ -1154,7 +1154,24 @@ pre = {RUN}
                 ..SyncOptions::default()
             };
             sync(&env, &opts).unwrap();
-            assert_eq!(started(&sink.events()), started_hooks, "forced: {forced}");
+            let events = sink.events();
+            assert_eq!(started(&events), started_hooks, "forced: {forced}");
+            if !forced {
+                // A headless hold names run-hooks, and only `--hooks` lifts it,
+                // so it is not counted as nothing allowing it.
+                assert!(
+                    events.iter().any(|e| matches!(e, Event::HooksSkipped {
+                        package, reason: SkipReason::Headless, run_now: true, ..
+                    } if package == "hooked")),
+                    "{events:?}"
+                );
+                assert!(
+                    !events
+                        .iter()
+                        .any(|e| matches!(e, Event::VenvHooksNotRun { .. })),
+                    "{events:?}"
+                );
+            }
         }
     }
 

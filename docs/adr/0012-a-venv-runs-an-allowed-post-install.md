@@ -6,7 +6,7 @@ Date: 2026-12-03
 
 Proposed 2026-12-03. Amends [ADR 3](0003-install-hooks-off-by-default.md)
 decisions 1 and 4 ("Venvs never run them"; uninstall hooks follow the install
-hook, which a venv breaks on purpose). Settles #115.
+hook, which a venv breaks on purpose). Settles labview-package-manager/lvpm#115.
 
 ## Context
 
@@ -30,11 +30,16 @@ venv is where a project's packages live.
    the hook sees the package's files. `lvpm run-hooks <package>` does the
    same for a hook that was skipped or failed.
 4. **A skipped hook always warns,** naming `lvpm run-hooks <package>`. A venv
-   install also ends with one hint and a count.
+   install also ends with one hint and a count of the PostInstall hooks
+   nothing allowed (a headless hold and a dry run are not counted).
 
 ## Consequences
 
 - A global install no longer runs hooks by default. This is a change from
   0.3.1 and goes in the 0.4.0 notes.
+- `lvpm run-hooks` in a venv needs the venv's LabVIEW closed: the hook runs in
+  one lvpm starts after the files landed.
+- A venv's `installed/` and `hooks/` are trusted local state: `run-hooks`
+  checks that a hook VI sits in the venv's hooks folder, not where it came from.
 - Uninstall hooks still never run in a venv, so a venv package whose
   PostInstall ran still has its uninstall hooks held back.

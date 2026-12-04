@@ -624,7 +624,11 @@ pub(crate) fn connect_venv_within(
     // can refuse the next (error 63) for a moment.
     let mut last = None;
     for _ in 0..10 {
-        match Connection::connect("127.0.0.1", instance.port, call_timeout) {
+        // The handshake keeps the short timeout, so ten tries stay bounded; the
+        // long one is for the call that follows.
+        match Connection::connect("127.0.0.1", instance.port, CALL_TIMEOUT)
+            .and_then(|c| c.set_timeout(call_timeout).map(|()| c))
+        {
             Ok(connection) => {
                 return Ok(VenvLabview {
                     connection: Some(connection),

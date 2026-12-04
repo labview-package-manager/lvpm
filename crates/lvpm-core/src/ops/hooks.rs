@@ -1,7 +1,7 @@
 //! Running a package's hook VIs in a LabVIEW over VI Server.
 
 use super::env::OpEnv;
-use super::refresh::refresh_palettes_and_menus;
+use super::refresh::{merge_palettes, refresh_palettes_and_menus};
 use crate::events::{Event, HookKind};
 use crate::install::{self, Manifest};
 use crate::launch::{self, VenvLabview};
@@ -58,10 +58,12 @@ pub struct PostInstallHook {
 pub fn run_hooks(env: &OpEnv, package: Option<&str>, all: bool, timeout_secs: u64) -> Result<()> {
     // With no destination flag, a venv at or above here is where the hook
     // runs, in a LabVIEW started on it; otherwise the installation.
-    let venv = match env.flags.global || env.flags.prefix.is_some() {
-        true => None,
-        false => env.find_venv()?,
-    };
+    let venv =
+        match env.flags.global || env.flags.prefix.is_some() || env.flags.labview_version.is_some()
+        {
+            true => None,
+            false => env.find_venv()?,
+        };
     let roots = match &venv {
         Some(v) => v.store(),
         None => env.write_roots()?,
@@ -145,14 +147,18 @@ pub fn run_hooks(env: &OpEnv, package: Option<&str>, all: bool, timeout_secs: u6
     }
     // A hook that writes palette files needs the same refresh an install
     // gives it, otherwise re-running one by hand fixes nothing visible.
-    match &venv {
-        Some(v) => super::install::merge_palettes(env, v)?,
-        None => refresh_palettes_and_menus(env, &target, timeout_secs),
-    }
+    let merged = match &venv {
+        Some(v) => merge_palettes(env, v),
+        None => {
+            refresh_palettes_and_menus(env, &target, timeout_secs);
+            Ok(())
+        }
+    };
+    // The hooks that failed are the news; a palette error comes after them.
     if failed > 0 {
         bail!("{failed} hook(s) failed");
     }
-    Ok(())
+    merged
 }
 
 /// A hook run by hand that succeeded counts as run: the record stops listing
@@ -315,7 +321,13 @@ pub(crate) fn run_hook_vi(
     let _ = c.ctrl_val_set(r, "Variant", action_info.clone());
     let run = c.run_vi(r);
     let _ = c.release(r);
-    run.map(|()| t0.elapsed())
+    let took = run.map(|()| t0.elapsed());
+    // A timed-out hook may still be running there: the next one gets a fresh
+    // LabVIEW, which ends this one. (lvpm cannot end an installation's.)
+    if took.is_err() && matches!(conn, Some(HookLink::Venv(_))) {
+        *conn = None;
+    }
+    took
 }
 
 #[cfg(test)]

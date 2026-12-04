@@ -1,4 +1,4 @@
-Feature: hooks are off by default everywhere and a package opts in in the root manifest (#115)
+Feature: hooks are off by default everywhere and a package opts in in the root manifest (labview-package-manager/lvpm#115)
 
   A venv, a global installation and a headless one follow one policy: no hook
   runs unless the root lvpm.toml says hooks = "run" for the package (or, with

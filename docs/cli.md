@@ -85,8 +85,7 @@ proposals until the pull request that makes them.
 ### 1. Every command resolves its destination the same way
 
 Today `install`, `uninstall`, `list`, `relink`, `launch` and `vi-*` use the
-venv when there is one (`destination()`), but `start`, `refresh`,
-`run-hooks` (which also takes a venv) and `app-probe` only look at
+venv when there is one (`destination()`), but `start`, `refresh` and `app-probe` only look at
 `--labview-version` / `--prefix` (`roots_for()`). So inside a project, `lvpm start` starts the global
 LabVIEW while `lvpm launch` starts the venv's, and `lvpm refresh` without a
 flag fails.

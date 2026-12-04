@@ -11,7 +11,7 @@ use super::env::{Destination, OpEnv};
 use super::hook_policy::{HookAllow, HookContext, HookSkip, Verdict, venv_runs};
 use super::hooks::{HOOK_TIMEOUT_SECS, HookCall, PostInstallHook, hook_action_info};
 use super::linkfix;
-use super::refresh::refresh_palettes_and_menus;
+use super::refresh::{merge_palettes, refresh_palettes_and_menus};
 use super::relink::{RelinkOptions, relink_in_destination};
 use super::resave;
 use super::session::InstallSession;
@@ -710,7 +710,8 @@ fn hook_verdict(
 }
 
 /// The install hooks `pkg` declares, which a skipped package is warned about.
-/// None when it declares none: an uninstall hook is told at its uninstall.
+/// None when it declares none: an uninstall hook is told at its uninstall. In a
+/// venv only a PostInstall counts: it runs no other install hook.
 fn hook_skip_for(
     pkg: &Unpacking,
     in_venv: bool,
@@ -726,8 +727,9 @@ fn hook_skip_for(
         .collect();
     (!hooks.is_empty()).then(|| HookSkip {
         package: pkg.entry.name.clone(),
+        // `lvpm run-hooks` runs a PostInstall now, headless or not.
         run_now: !opts.dry_run
-            && reason == SkipReason::NotAllowed
+            && matches!(reason, SkipReason::NotAllowed | SkipReason::Headless)
             && hooks.contains(&HookKind::PostInstall),
         hooks,
         reason,
@@ -1191,21 +1193,6 @@ fn post_install_hooks(env: &OpEnv, session: &mut InstallSession, opts: &InstallO
         }
     }
     session.close_hook_connection();
-}
-
-/// Rebuild a venv's merged palette addon, and say so when it changed.
-pub(crate) fn merge_palettes(env: &OpEnv, v: &crate::venv::Venv) -> Result<()> {
-    let merged = crate::palette::reconcile(&v.store()).context("merging the venv's palettes")?;
-    if let Some(m) = merged {
-        env.sink.emit(Event::PalettesMerged {
-            files: m.files,
-            packages: m.packages,
-            moved: m.moved,
-            dir_mnu: m.dir_mnu,
-            restart: crate::launch::is_running(v),
-        });
-    }
-    Ok(())
 }
 
 /// Palettes and menus last, after the hooks: a hook is free to write more

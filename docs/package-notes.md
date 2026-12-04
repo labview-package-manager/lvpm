@@ -107,8 +107,8 @@ DQMH Framework: Palette. Checked: 7.1.2.1547.
   installation as it was.
 - **The DQMH install marker.** Each Delacor package's PreInstall creates
   `DQMH Install In Progress.txt` and its PostInstall deletes it. A venv never
-  runs the PreInstall, so the marker is never created, and an allowed PostInstall
-  finds nothing to delete.
+  runs the PreInstall, so the marker is never created. How the PostInstall
+  behaves without it has not been checked with a real run.
 
 ### `ni_lib_advanced_http_client_api`
 
