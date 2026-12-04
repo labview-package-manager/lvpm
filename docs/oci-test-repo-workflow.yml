@@ -27,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       lvpm_ref:
-        description: The branch or tag of ThatsTheEnd/lvpm to build (one that has lvpm publish --to oci://)
+        description: The branch or tag of labview-package-manager/lvpm to build (one that has lvpm publish --to oci://)
         default: main
 
 jobs:
@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: ThatsTheEnd/lvpm
+          repository: labview-package-manager/lvpm
           ref: ${{ inputs.lvpm_ref }}
           path: lvpm-src
           persist-credentials: false
