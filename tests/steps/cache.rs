@@ -4,7 +4,8 @@
 
 use super::sources::{dir, fixture, import_fixture, list_text};
 use crate::CliWorld;
-use cucumber::{given, then};
+use cucumber::{given, then, when};
+use lvpm_core::cache::EntryKind;
 use lvpm_core::manifest_edit::DependencyTable;
 use regex::Regex;
 use serde_json::Value;
@@ -223,6 +224,7 @@ async fn json_lists(world: &mut CliWorld, name: String, version: String, kind: S
     let result = json_result(world);
     let entry = result["entries"]
         .as_array()
+        .or_else(|| result["removed"].as_array())
         .expect("entries")
         .iter()
         .find(|entry| entry["name"] == name && entry["version"] == version)
@@ -237,4 +239,145 @@ async fn json_lists(world: &mut CliWorld, name: String, version: String, kind: S
 #[then(regex = r#"^the JSON result counts (\d+) archives held for sync$"#)]
 async fn json_counts_held(world: &mut CliWorld, count: u64) {
     assert_eq!(json_result(world)["held_for_sync"]["count"], count);
+}
+
+// ---- cache remove ----
+
+#[given(regex = r#"^"([^"]+)" (\S+) and "([^"]+)" (\S+) were imported with "lvpm cache add"$"#)]
+async fn two_were_imported(
+    world: &mut CliWorld,
+    a: String,
+    a_version: String,
+    b: String,
+    b_version: String,
+) {
+    import_fixture(world, &a, &a_version);
+    import_fixture(world, &b, &b_version);
+}
+
+/// No source lists it: the Background's sources list nothing until a step says so.
+#[given(regex = r#"^"([^"]+)" (\S+) was imported with "lvpm cache add" and no source lists it$"#)]
+async fn was_imported_unlisted(world: &mut CliWorld, name: String, version: String) {
+    import_fixture(world, &name, &version);
+}
+
+#[when("dest is emptied")]
+async fn dest_is_emptied(world: &mut CliWorld) {
+    std::fs::remove_dir_all(
+        world
+            .sandbox
+            .work_dir()
+            .join(crate::support::sandbox::DEST_DIR),
+    )
+    .expect("remove dest");
+    world.sandbox.make_empty_dest();
+}
+
+fn contents(world: &CliWorld) -> lvpm_core::cache::Contents {
+    lvpm_core::cache::Cache::open(&world.sandbox.cache_dir())
+        .expect("open the cache")
+        .contents(None)
+        .expect("read the cache")
+}
+
+fn holds(world: &CliWorld, name: &str, version: &str) -> bool {
+    contents(world)
+        .entries
+        .iter()
+        .any(|e| e.name == name && e.version == version)
+}
+
+#[then(regex = r#"^the cache holds "([^"]+)" (\S+) and not "([^"]+)" (\S+)$"#)]
+async fn holds_and_not(
+    world: &mut CliWorld,
+    a: String,
+    a_version: String,
+    b: String,
+    b_version: String,
+) {
+    assert!(holds(world, &a, &a_version), "{a} {a_version} is gone");
+    assert!(
+        !holds(world, &b, &b_version),
+        "{b} {b_version} is still there"
+    );
+}
+
+#[then(regex = r#"^the cache holds "([^"]+)" (\S+)$"#)]
+async fn holds_entry(world: &mut CliWorld, name: String, version: String) {
+    assert!(holds(world, &name, &version), "{name} {version} is gone");
+}
+
+#[then(regex = r#"^the cache holds no entry for "([^"]+)"$"#)]
+async fn holds_no_entry(world: &mut CliWorld, name: String) {
+    let left: Vec<_> = contents(world)
+        .entries
+        .into_iter()
+        .filter(|e| e.name == name)
+        .collect();
+    assert!(left.is_empty(), "still there: {left:?}");
+}
+
+#[given("lvpm.toml and lvpm.lock are noted")]
+async fn project_noted(world: &mut CliWorld) {
+    world.note_state();
+}
+
+#[given(regex = r#"^the cache holds an archive with the SHA-256 of "([^"]+)" (\S+)$"#)]
+async fn holds_archive(world: &mut CliWorld, name: String, version: String) {
+    let sha = super::lock::sha256_hex(&fixture(&name, &version).build_vip());
+    let blob = world.sandbox.cache_blob(&sha);
+    assert!(blob.exists(), "{} is not there", blob.display());
+}
+
+#[then(regex = r#"^the cache holds no archive with the SHA-256 of "([^"]+)" (\S+)$"#)]
+async fn holds_no_archive(world: &mut CliWorld, name: String, version: String) {
+    let sha = super::lock::sha256_hex(&fixture(&name, &version).build_vip());
+    let blob = world.sandbox.cache_blob(&sha);
+    assert!(!blob.exists(), "{} is still there", blob.display());
+}
+
+#[then(regex = r#"^the cache holds "([^"]+)" (\S+) downloaded from "(first|second)"$"#)]
+async fn holds_download(world: &mut CliWorld, name: String, version: String, source: String) {
+    let url = format!(
+        "{}/packages/{}",
+        world.sandbox.feed().source_url(dir(&source)),
+        fixture(&name, &version).file_name()
+    );
+    let found = contents(world).entries.iter().any(|e| {
+        e.name == name && e.version == version && e.kind == EntryKind::Downloaded && e.origin == url
+    });
+    assert!(found, "no download of {name} {version} from {url}");
+}
+
+#[then(regex = r#"^the output counts "([^"]+)"$"#)]
+async fn output_counts(world: &mut CliWorld, count: String) {
+    let text = raw(world);
+    assert!(text.contains(&count), "no {count:?} in:\n{text}");
+}
+
+#[then(regex = r#"^the output names "([^"]+) ([^"]+)" and the file it was imported from$"#)]
+async fn names_import(world: &mut CliWorld, name: String, version: String) {
+    let text = raw(world);
+    let file = imported_file(world, &name, &version);
+    let file = file.to_string_lossy();
+    assert!(
+        text.lines()
+            .any(|l| l.contains(&format!("{name} {version}")) && l.contains(file.as_ref())),
+        "in:\n{text}"
+    );
+}
+
+#[then(regex = r#"^the output names "([^"]+) ([^"]+)" and the URL it was downloaded from$"#)]
+async fn names_download(world: &mut CliWorld, name: String, version: String) {
+    let text = raw(world);
+    let url = format!(
+        "{}/packages/{}",
+        world.sandbox.feed().source_url(dir("first")),
+        fixture(&name, &version).file_name()
+    );
+    assert!(
+        text.lines()
+            .any(|l| l.contains(&format!("{name} {version}")) && l.contains(&url)),
+        "in:\n{text}"
+    );
 }
