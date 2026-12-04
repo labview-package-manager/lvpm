@@ -266,7 +266,12 @@ impl Cache {
     /// import shortcuts that pointed at it. Returns the archives deleted.
     /// Installed packages, indexes and the manifest are not touched.
     pub fn remove_entries(&self, entries: &[CacheEntry]) -> Result<Archives> {
-        let transaction = self.db.unchecked_transaction()?;
+        // The write lock is held from here to the commit, so no writer records
+        // a reference to an archive between the check below and its removal.
+        let transaction = rusqlite::Transaction::new_unchecked(
+            &self.db,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
         for entry in entries {
             let deleted = transaction.execute(
                 // The sha256 pins the row the plan listed: a concurrent import
@@ -297,23 +302,52 @@ impl Cache {
                 gone.push(sha);
             }
         }
-        transaction.commit()?;
-        let mut deleted = Archives::default();
+        // Move each archive aside before the commit: a failure puts them back
+        // and keeps the rows, so no entry is left without its archive.
+        let mut staged: Vec<(PathBuf, PathBuf, u64)> = Vec::new();
         for sha in gone.into_iter().filter(|sha| valid_sha256(sha)) {
             let blob = self.blob_path(sha);
-            let bytes = std::fs::metadata(&blob).map_or(0, |meta| meta.len());
-            match std::fs::remove_file(&blob) {
-                Ok(()) => {
-                    deleted.count += 1;
-                    deleted.bytes += bytes;
+            let Ok(bytes) = std::fs::metadata(&blob).map(|meta| meta.len()) else {
+                continue;
+            };
+            let aside = self.staging_path()?;
+            if let Err(error) = std::fs::rename(&blob, &aside) {
+                for (blob, aside, _) in &staged {
+                    std::fs::rename(aside, blob).ok();
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => {
-                    return Err(error).with_context(|| format!("removing {}", blob.display()));
-                }
+                return Err(error).with_context(|| format!("removing {}", blob.display()));
             }
+            staged.push((blob, aside, bytes));
+        }
+        if let Err(error) = transaction.commit() {
+            for (blob, aside, _) in &staged {
+                std::fs::rename(aside, blob).ok();
+            }
+            return Err(error.into());
+        }
+        let mut deleted = Archives::default();
+        for (_, aside, bytes) in staged {
+            std::fs::remove_file(aside).ok();
+            deleted.count += 1;
+            deleted.bytes += bytes;
         }
         Ok(deleted)
+    }
+
+    /// A write transaction that holds the write lock from its start and
+    /// refuses to record `sha256` when its archive is gone: `store` found it
+    /// there, and `remove_entries` may have deleted it since.
+    fn begin_record(&self, sha256: &str) -> Result<rusqlite::Transaction<'_>> {
+        let transaction = rusqlite::Transaction::new_unchecked(
+            &self.db,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        if !self.blob_path(sha256).is_file() {
+            anyhow::bail!(
+                "the archive {sha256} was removed from the cache while it was being recorded: run the command again"
+            );
+        }
+        Ok(transaction)
     }
 
     /// Every stored package archive no `packages` row and no index (`sources`
@@ -428,7 +462,7 @@ impl Cache {
         sha256: &str,
         md5: &str,
     ) -> Result<()> {
-        let transaction = self.db.unchecked_transaction()?;
+        let transaction = self.begin_record(sha256)?;
         transaction.execute(
             "INSERT INTO packages (name, version, sha256, md5, source_kind, source_ref, display_name, entry, added_at)
              VALUES (?1, ?2, ?3, ?4, 'local-add-cache', ?5, ?6, ?7, ?8)
@@ -509,7 +543,8 @@ impl Cache {
         sha256: &str,
         md5: &str,
     ) -> Result<()> {
-        self.db.execute(
+        let transaction = self.begin_record(sha256)?;
+        transaction.execute(
             "INSERT INTO packages (name, version, sha256, md5, source_kind, source_ref, display_name, entry, added_at)
              VALUES (?1, ?2, ?3, ?4, 'remote', ?5, ?6, ?7, ?8)
              ON CONFLICT(name, version, source_ref) DO UPDATE SET
@@ -517,6 +552,7 @@ impl Cache {
              display_name=excluded.display_name, added_at=excluded.added_at",
             params![entry.name, entry.version, sha256, md5, url, entry.display_name, serde_json::to_string(entry)?, now()],
         )?;
+        transaction.commit()?;
         Ok(())
     }
 
@@ -837,6 +873,37 @@ mod tests {
         );
         assert!(!c.blob_path(&shared).exists() && !c.blob_path(&own).exists());
         assert!(c.contents(None).unwrap().entries.is_empty());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn recording_refuses_an_archive_a_removal_deleted_after_it_was_stored() {
+        let root = temp_root("remove-race");
+        let writer = Cache::open(&root).unwrap();
+        let remover = Cache::open(&root).unwrap();
+        let entry = LocalEntry {
+            name: "a".into(),
+            version: "1.0".into(),
+            display_name: None,
+            requires: Vec::new(),
+            lv_min: None,
+        };
+        let sha = writer.store(b"PKbytes").unwrap();
+        remover
+            .record_import(Path::new("a.vip"), None, &entry, &sha, "m")
+            .unwrap();
+        // The writer stored the same bytes (found them there) before this removal.
+        let removed = remover.find("a", None).unwrap();
+        assert_eq!(remover.remove_entries(&removed).unwrap().count, 1);
+
+        let error = writer
+            .record_download(&entry, "http://feed/a", &sha, "m")
+            .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("was removed from the cache"),
+            "{error:#}"
+        );
+        assert!(writer.contents(None).unwrap().entries.is_empty());
         std::fs::remove_dir_all(&root).ok();
     }
 
