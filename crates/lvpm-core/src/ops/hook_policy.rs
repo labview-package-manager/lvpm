@@ -1412,7 +1412,7 @@ pre = {RUN}
                 "hooked",
                 &[HookKind::PostInstall],
                 SkipReason::Headless,
-                false,
+                true,
                 Some(AllowLine::PassHooks),
             )]
         );
