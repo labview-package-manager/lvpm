@@ -1346,7 +1346,12 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
         }
         Cmd::Cache(CacheCmd::Add { path }) => {
             let imports = ops::query::cache_add(&env, path)?;
-            let hint = ops::query::cache_add_source_hint(&env, path);
+            // No hint for a folder that held nothing to import.
+            let hint = if imports.is_empty() {
+                None
+            } else {
+                ops::query::cache_add_source_hint(&env, path)
+            };
             Report::new(
                 render::query::cache_add(&imports, hint.as_deref()),
                 &imports,
