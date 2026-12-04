@@ -299,14 +299,16 @@ enum Cmd {
     /// repository (left alone inside one) and bind a venv to that LabVIEW when it can. An
     /// existing lvpm.toml is never replaced, and nothing is written unless every check passes.
     Init {
-        /// Add the packages a VIPM .vipc or vipm.toml chose as dependencies, and import the
-        /// package archives a .vipc holds into the cache. Its own LabVIEW is only reported.
+        /// Add the packages a VIPM .vipc or vipm.toml chose as dependencies, and extract the
+        /// package archives a .vipc holds into a project folder that [sources] names. Its own
+        /// LabVIEW is only reported.
         /// Relative to the working directory. A .dragon file is refused.
         #[arg(long, value_name = "FILE")]
         from: Option<PathBuf>,
     },
     /// Write the packages a VIPM .vipc or vipm.toml chose into this project's lvpm.toml,
-    /// once, and put the package archives a .vipc holds into the cache. Installs nothing.
+    /// once, and extract the package archives a .vipc holds into a folder of the project
+    /// that [sources] names. Installs nothing.
     ///
     /// Reads the file as `init --from` does. Makes lvpm.toml when there is none; an
     /// existing one keeps everything else.
@@ -321,6 +323,11 @@ enum Cmd {
         /// already, else [dependencies].
         #[arg(long, value_name = "GROUP")]
         group: Option<String>,
+        /// Extract a .vipc's archives into this folder of the project. Default: the
+        /// .vipc's own folder when that is inside the project (not the project folder
+        /// itself), else packages/. Relative to the working directory.
+        #[arg(long, value_name = "DIR")]
+        extract_to: Option<PathBuf>,
         /// Say what would be written, and write nothing.
         #[arg(long)]
         dry_run: bool,
@@ -1137,10 +1144,18 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
             file,
             all,
             group,
+            extract_to,
             dry_run,
         } => {
-            let done = ops::init::import(&env, file, *all, group.as_deref(), *dry_run)
-                .map_err(|why| anyhow!(render::init::error(&why)))?;
+            let done = ops::init::import(
+                &env,
+                file,
+                *all,
+                group.as_deref(),
+                extract_to.as_deref(),
+                *dry_run,
+            )
+            .map_err(|why| anyhow!(render::init::error(&why)))?;
             Report::new(render::init::imported(&done), &done)
         }
         Cmd::Install {

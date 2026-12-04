@@ -204,13 +204,15 @@ mod tests {
     fn the_package_events_init_sends_keep_their_field_names() {
         let (name, version, from) = ("demo_lib".to_string(), "1.0.0".to_string(), "p.vipc");
         assert_eq!(
-            serde_json::json!(Event::InitPackageImported {
-                name: name.clone(),
-                version: version.clone(),
+            serde_json::json!(Event::InitArchivesExtracted {
                 from: from.into(),
+                source: "deps".into(),
+                folder: "deps".into(),
+                files: vec!["deps/demo_lib-1.0.0.vip".into()],
             }),
-            serde_json::json!({"event": "init_package_imported", "data":
-                {"name": "demo_lib", "version": "1.0.0", "from": "p.vipc"}})
+            serde_json::json!({"event": "init_archives_extracted", "data":
+                {"from": "p.vipc", "source": "deps", "folder": "deps",
+                 "files": ["deps/demo_lib-1.0.0.vip"]}})
         );
         assert_eq!(
             serde_json::json!(Event::InitPackageNotEmbedded {
@@ -220,15 +222,6 @@ mod tests {
             }),
             serde_json::json!({"event": "init_package_not_embedded", "data":
                 {"name": "demo_lib", "version": "1.0.0", "from": "p.vipc"}})
-        );
-        assert_eq!(
-            serde_json::json!(Event::InitPackageImportFailed {
-                name,
-                version,
-                why: "disk full".into(),
-            }),
-            serde_json::json!({"event": "init_package_import_failed", "data":
-                {"name": "demo_lib", "version": "1.0.0", "why": "disk full"}})
         );
     }
 

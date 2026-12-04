@@ -180,14 +180,13 @@ Feature: lvpm init starts a project (S10a)
   # No real .vipc with an included package could be made (it needs the VIPM
   # GUI), so these three put the archive where the design guesses it is:
   # <name>-<version>.vip at any depth.
-  # `lvpm cache list` does not exist yet, so the cache is read through
-  # `lvpm search --all`, which lists what `lvpm cache add` imported.
-  Scenario: an embedded package is imported into the cache (synthetic layout)
+  Scenario: an embedded package is extracted into the project (synthetic layout)
     Given a VIPM configuration "p.vipc" that embeds labview_open_source_project_lib_labview_open_source_palette 1.0.2.7 as "Packages/labview_open_source_project_lib_labview_open_source_palette-1.0.2.7.vip"
     And no folder feed
     When I run "lvpm init --from p.vipc --labview-version 2023" in its folder
-    Then the output has the line "  imported labview_open_source_project_lib_labview_open_source_palette 1.0.2.7 from p.vipc"
-    And "lvpm search --all" lists labview_open_source_project_lib_labview_open_source_palette 1.0.2.7
+    Then the output says "extracted 1 archive from p.vipc into packages ([sources] packages)"
+    And the output says "packages/labview_open_source_project_lib_labview_open_source_palette-1.0.2.7.vip"
+    And the cache holds nothing
     And "lvpm lock" succeeds in the folder
 
   Scenario: an Included package missing from the zip is a warning (synthetic layout)
