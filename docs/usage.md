@@ -50,7 +50,7 @@ Flags that apply to every command:
 | `--refresh`                | Ask each index whether it changed (a conditional request) instead of trusting the cache in `%LOCALAPPDATA%\lvpm\cache` |
 | `--yes` / `-y`             | Answer yes to every question (`venv remove`, `uninstall` about dependencies, `cache remove` of an import the lock needs, and `sync` before it removes packages). `LVPM_YES` does the same; `0`, `false`, `no`, `off` or empty leaves it off |
 | `--labview-bitness <32\|64>` | Use only 32- or 64-bit LabVIEW installations, to pick one when both of a version are installed; a venv bound to the other bitness is an error (`--global` skips the venv) |
-| `--json`                   | Write JSON Lines to stdout for a script or front end ([JSON output and exit codes](https://github.com/ThatsTheEnd/lvpm#json-output-and-exit-codes)). Not taken by `app-probe`, `vi-probe`, `vi-save` or `vi-run` (exit 2) |
+| `--json`                   | Write JSON Lines to stdout for a script or front end ([JSON output and exit codes](https://github.com/labview-package-manager/lvpm#json-output-and-exit-codes)). Not taken by `app-probe`, `vi-probe`, `vi-save` or `vi-run` (exit 2) |
 | `-v`, `--verbose`          | Also print the detail lvpm leaves out by default: each file `linkfix` changed or skipped, and a skipped LabVIEW relink. Every run's [log](#logs) has it either way. Warnings print in yellow and errors in red on a terminal; `NO_COLOR` turns the colour off |
 
 `install` flags: `--dry-run` shows every file, relink folder and hook and
@@ -113,7 +113,7 @@ that package. The table of rules is in
 [Hooks](labview-integration.md#hooks). To allow one:
 
 - In a project, put `hooks = "run"` on the package's line in `lvpm.toml`:
-  `pilot_a = { version = "*", hooks = "run" }` ([manifest](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/manifest.md#allowing-install-hooks)).
+  `pilot_a = { version = "*", hooks = "run" }` ([manifest](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#allowing-install-hooks)).
 - Outside a project, name it in the user config:
   `lvpm config set hooks.run pilot_a` ([Configuration](#configuration)).
 - For one command, add `--hooks`. It allows every package.
@@ -232,7 +232,7 @@ initialized a git repository
   `[nipm.dependencies]` is copied as written; `lvpm sync` reports those packages
   and does not install them.
 - What lvpm has no use for is listed on the `not used:` line, as for
-  `venv create --manifest` ([the table](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/manifest.md#compatibility-with-vipmtoml)).
+  `venv create --manifest` ([the table](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#compatibility-with-vipmtoml)).
   A `vipm.toml` that cannot be converted (a floor such as `">=1.0"` where VIPM
   takes only exact versions, or text that is not TOML) fails and writes nothing.
 
@@ -270,7 +270,7 @@ Local package folders are configured globally instead. Any
 `search` and to a single-package `install` as much as to a full one.
 `min-age-days` is the exception: a single-package `install` that does not add to a project
 (`--no-project`, or outside a project) never applies it (see
-[A minimum release age](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/manifest.md#a-minimum-release-age)).
+[A minimum release age](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#a-minimum-release-age)).
 
 ```toml
 [project]
@@ -391,7 +391,7 @@ unselected groups need is uninstalled; a name the manifest does not define fails
 and lists the defined ones. `--group dev` with `--no-dev` is refused. `--with`, `--without` and `--only`
 select groups by the same rules, and a group brings its `include-groups`. A bare
 `lvpm install` takes the same flags. Groups are described in
-[manifest.md](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/manifest.md#named-dependency-groups).
+[manifest.md](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#named-dependency-groups).
 
 ```console
 $ lvpm sync                         # [dependencies] and dev
@@ -529,7 +529,7 @@ labview_open_source_lib_serializer = { github = "LabVIEW-Open-Source/Serializer"
 
 That package comes from that repo and never from `[sources]`. Which release
 file lvpm picks, how its version is read and what the manifest refuses are in
-[manifest.md](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/manifest.md#a-dependency-from-github). Edit the line by hand;
+[manifest.md](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#a-dependency-from-github). Edit the line by hand;
 `lvpm install <name>` does not write `github`, and on a table line it changes only
 `version`.
 
@@ -564,7 +564,7 @@ retries. A repo's list of releases is cached like a feed index; `--refresh`
 and an upgrade of that package list it again.
 
 **Publishing from a tag.** Copy
-[`.github/workflow-templates/lvpm-release.yml`](https://github.com/ThatsTheEnd/lvpm/blob/main/.github/workflow-templates/lvpm-release.yml)
+[`.github/workflow-templates/lvpm-release.yml`](https://github.com/labview-package-manager/lvpm/blob/main/.github/workflow-templates/lvpm-release.yml)
 from lvpm's repository into `.github/workflows/` of the repository that holds
 your package. The repository needs an `lvpm.toml` with `[project]` and
 `[distribution]` ([Building a package](#building-a-package)). Pushing a tag
@@ -595,7 +595,7 @@ with no further step:
    `[distribution]` must set `vendor` and `display-name`. The `[project]`
    `name` is the package's name in the index.
 2. Copy
-   [`lvpm-release.yml`](https://github.com/ThatsTheEnd/lvpm/blob/main/.github/workflow-templates/lvpm-release.yml)
+   [`lvpm-release.yml`](https://github.com/labview-package-manager/lvpm/blob/main/.github/workflow-templates/lvpm-release.yml)
    into `.github/workflows/` of the repository ([GitHub dependencies](#github-dependencies)).
 3. Save a GitHub token as the repository's Actions secret `LVPM_INDEX_TOKEN`.
    Use a **classic** personal access token with the `public_repo` and
@@ -740,7 +740,7 @@ a signer later, fix the cause and set `require-signature = true`: the next
 `lvpm lock` checks every GitHub package that has none, or delete `lvpm.lock`.
 
 **Publishing.** A release carries an attestation when it is built with the
-[release template](https://github.com/ThatsTheEnd/lvpm/blob/main/.github/workflow-templates/lvpm-release.yml)
+[release template](https://github.com/labview-package-manager/lvpm/blob/main/.github/workflow-templates/lvpm-release.yml)
 (see [GitHub dependencies](#github-dependencies)), which attests
 `dist/*.lvpkg` before it uploads it. A release made any other way has none and
 fails a policy that requires one.
@@ -1065,7 +1065,7 @@ nothing written; fix them or pass --no-check`. With `--json` the result is
   which walks a folder, skips such names.
 
 **The SBOM.** The package carries `bom.cdx.json`, a CycloneDX 1.5 SBOM of
-the `[dependencies]` in `lvpm.lock` ([the spec](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/specs/lvpm-app-build-s9.md)):
+the `[dependencies]` in `lvpm.lock` ([the spec](https://github.com/labview-package-manager/lvpm/blob/main/docs/specs/lvpm-app-build-s9.md)):
 each locked package with its version and its SHA-256, and what it requires.
 It lists no URL: the lock records none, and one taken from the sources at
 build time would differ between machines. A package that only `[dev-dependencies]` or a
@@ -1150,7 +1150,7 @@ that VIPM accepted may now be refused.
 specification of your `.lvproj` in the venv's own LabVIEW, so the build sees
 the packages `lvpm sync` put in the venv. It then writes `bom.cdx.json`, an
 SBOM of those packages, next to the build. Name the project and the build
-specification in `[application]` ([manifest](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/manifest.md#application)):
+specification in `[application]` ([manifest](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#application)):
 
 ```toml
 [application]
@@ -1208,7 +1208,7 @@ Each message names the command that fixes it:
 
 A package in the venv that only `[dev-dependencies]` or a group needs does not
 make the venv differ. A package the lock does not list does. The errors for
-`[application]` itself are in the [manifest reference](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/manifest.md#application).
+`[application]` itself are in the [manifest reference](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#application).
 
 ### What happens during the build
 
@@ -1306,7 +1306,7 @@ an SBOM. A failed build prints `{"error": "<message>"}` as its last line and exi
   0xC0000409; the same build copied to a short path runs. This is the
   application, not lvpm.
 
-[The pilot application](https://github.com/ThatsTheEnd/lvpm/tree/main/tests/fixtures/pilot-app)
+[The pilot application](https://github.com/labview-package-manager/lvpm/tree/main/tests/fixtures/pilot-app)
 is a working example: NI's Continuous Measurement and Logging template, changed
 to call two pilot libraries.
 
@@ -1643,7 +1643,7 @@ A team that already runs a container registry (ghcr.io, GitLab, Azure
 Container Registry) can keep its packages there. One version of a package is
 one OCI manifest tagged with the version; the `.lvpkg` is its layer, byte for
 byte. Another project lists the registry as an `oci://` source and pins the
-packages it takes from it ([manifest.md](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/manifest.md#an-oci-registry-as-a-source)):
+packages it takes from it ([manifest.md](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#an-oci-registry-as-a-source)):
 
 ```toml
 [sources]
@@ -1782,7 +1782,7 @@ failed: <cause>; the package was not locked`.
 
 The signature is a Sigstore bundle that the publisher's CI attaches with
 `push-to-registry`. The
-[release template](https://github.com/ThatsTheEnd/lvpm/blob/main/.github/workflow-templates/lvpm-release.yml)
+[release template](https://github.com/labview-package-manager/lvpm/blob/main/.github/workflow-templates/lvpm-release.yml)
 has an optional `publish-oci` job that does it: `lvpm publish --to oci://…`,
 then `actions/attest-build-provenance` with `subject-name`, `subject-digest`
 (the OCI manifest digest that `lvpm publish` printed) and
