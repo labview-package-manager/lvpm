@@ -361,10 +361,10 @@ fn general_conflict_text(facts: &[&Fact], rerun: &str) -> String {
         (true, Some((package, Some(source)))) => text.push_str(&format!(
             "pin {package} with index = \"{source}\" in lvpm.toml, then run {rerun} again"
         )),
-        // A public index has no `[sources]` name to pin to: it must be listed first.
+        // No `[sources]` name to pin to (a public index or a `sources.local` folder): reorder, or relax.
         (true, Some((package, None))) => text.push_str(&format!(
-            "list the source that has {package} before the one that has not under [sources] \
-             in lvpm.toml, then run {rerun} again"
+            "put the source that has {package} ahead of the one that has not, or relax the \
+             constraint in lvpm.toml, then run {rerun} again"
         )),
         (true, None) => text.push_str(&format!(
             "change one of these in lvpm.toml, then run {rerun} again"
@@ -748,8 +748,8 @@ mod tests {
         );
         assert_eq!(
             next(later(None)),
-            "next: list the source that has alpha before the one that has not under [sources] \
-             in lvpm.toml, then run `lvpm lock` again"
+            "next: put the source that has alpha ahead of the one that has not, or relax the \
+             constraint in lvpm.toml, then run `lvpm lock` again"
         );
     }
 
