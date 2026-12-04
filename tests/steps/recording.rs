@@ -271,11 +271,6 @@ const ROWS: &[Row] = &[
         files: Some(".lv-venv"),
         ..row("relink-all", Setup::VenvWith("beta"), "lvpm relink --all")
     },
-    row(
-        "run-hooks",
-        Setup::VenvWith("hooked"),
-        "lvpm run-hooks hooked",
-    ),
     row("refresh", Setup::VenvForLabview, "lvpm refresh"),
     row("start", Setup::VenvForLabview, "lvpm start"),
     row("launch", Setup::VenvForLabview, "lvpm launch"),

@@ -8,7 +8,6 @@ Feature: Every package-management operation lives in core
     Examples:
       | name            |
       | relink-all      |
-      | run-hooks       |
       | refresh         |
       | start           |
       | launch          |

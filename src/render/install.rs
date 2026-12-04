@@ -286,7 +286,9 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
         Event::VenvHooksNotRun { packages } => r.line(
             Stream::Out,
             &format!(
-                "\n{} post-install hook(s) not run (a venv runs no hooks); `lvpm list` shows which",
+                "\nhint: hooks are off by default; allow a package as the warnings above \
+                 say, or add --hooks to run all of them once\n\
+                 {} post-install hook(s) not run; `lvpm list` shows which",
                 packages.len()
             ),
         ),
@@ -779,13 +781,15 @@ mod tests {
     }
 
     #[test]
-    fn a_venv_counts_its_unrun_hooks_once_and_names_no_package() {
+    fn a_venv_hints_once_and_counts_its_unrun_hooks() {
         let (out, _) = text_of(&[Event::VenvHooksNotRun {
             packages: vec!["alpha".into(), "beta".into()],
         }]);
         assert_eq!(
             out,
-            "\n2 post-install hook(s) not run (a venv runs no hooks); `lvpm list` shows which\n"
+            "\nhint: hooks are off by default; allow a package as the warnings above \
+             say, or add --hooks to run all of them once\n\
+             2 post-install hook(s) not run; `lvpm list` shows which\n"
         );
     }
 
@@ -1189,11 +1193,12 @@ resave (1/1) alpha ... 1 saved (9s)
                     "pilot_a",
                     &[PostInstall],
                     Headless,
-                    false,
+                    true,
                     false,
                     Some(AllowLine::PassHooks),
                 )],
                 "warning: pilot_a: skipped install hook PostInstall (LabVIEW runs headless; hooks = \"run\" and hooks.run do not apply)\n\
+                 \x20 run it now:     lvpm run-hooks pilot_a\n\
                  \x20 always run it:  add --hooks to this command\n"
                     .to_string(),
             ),

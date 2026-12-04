@@ -6,9 +6,9 @@ Feature: a venv install's output is as short as 0.3.1's (#99)
   These scenarios hold the output to it. None needs LabVIEW: the venv is on an
   empty stand-in installation.
 
-  Where #99's scenario text is stale, these follow the code: a venv runs no
-  hooks at all (hook_policy), so the count line carries no `hooks = "run"`
-  hint, and `lvpm list` is where the held-back hooks are named.
+  Hooks are off by default everywhere, so a held-back venv hook ends the
+  install with one hint on how to enable it, then the count, and `lvpm list`
+  is where the held-back hooks are named.
 
   Scenario: linkfix after an install prints totals, not every file
     Given a venv on a stand-in LabVIEW, for a project that reads only the local packages
@@ -38,17 +38,15 @@ Feature: a venv install's output is as short as 0.3.1's (#99)
     And the output has a line matching "^warning: LabVIEW 2099 has its own copy of 1 package in this venv"
     And the output has a line matching "^next: `lvpm launch` starts LabVIEW"
 
-  # Current behaviour; the hook-policy slice (hooks = "run" honoured in a venv)
-  # will change this scenario.
   Scenario: held-back post-install hooks end with one count that points at lvpm list
     Given a venv on a stand-in LabVIEW, for a project that reads only the local packages
     And a local package "lvpm_hook_one" that declares a PostInstall hook and requires "lvpm_hook_two"
     And a local package "lvpm_hook_two" that declares a PostInstall hook and requires ""
     When I run "lvpm install lvpm_hook_one --no-project"
     Then the exit code is 0
-    And the output has a line matching "^2 post-install hook\(s\) not run \(a venv runs no hooks\); `lvpm list` shows which$"
+    And the output has a line matching "^hint: hooks are off by default; .*--hooks to run all of them once$"
+    And the output has a line matching "^2 post-install hook\(s\) not run; `lvpm list` shows which$"
     And the output has no line matching "hooks not run"
-    And the output has no line matching "hooks = \"run\""
     And the venv's log names "lvpm_hook_one" and "lvpm_hook_two" in its venv_hooks_not_run event
 
   Scenario: the install says how long it took
