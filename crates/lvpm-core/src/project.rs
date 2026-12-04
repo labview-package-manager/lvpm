@@ -189,6 +189,9 @@ impl fmt::Display for Constraint {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Project {
+    /// The folder of `lvpm.toml`, which a path source is relative to. Set by
+    /// [`read`]; empty for a manifest parsed from text.
+    pub dir: PathBuf,
     /// `project.name`, when stated.
     pub name: Option<String>,
     /// `project.version`, when stated. Not acted on.
@@ -255,6 +258,7 @@ pub struct Project {
 impl Default for Project {
     fn default() -> Self {
         Project {
+            dir: PathBuf::new(),
             name: None,
             version: None,
             labview: None,
@@ -291,6 +295,9 @@ pub enum Feed {
     /// A community index repo (`github:owner/repo`), asked for the packages
     /// the project wants.
     Index { owner: String, repo: String },
+    /// A folder inside the project (`{ path = "deps" }`), as written, relative
+    /// to `lvpm.toml`. Read live: [`crate::index::path_sources`] resolves it.
+    Path(String),
 }
 
 impl Feed {
@@ -302,6 +309,7 @@ impl Feed {
             Feed::Hosted(folder) => feed_url(folder),
             Feed::Oci(url) => url.to_string(),
             Feed::Index { owner, repo } => format!("{INDEX_SCHEME}{owner}/{repo}"),
+            Feed::Path(folder) => format!("{PATH_SCHEME}{folder}"),
         }
     }
 }
@@ -321,8 +329,41 @@ pub(crate) fn feed_url(folder: &str) -> String {
     format!("{}index.vipr", folder_base(folder))
 }
 
+/// How a path source is written in [`Project::sources`] and recorded in the
+/// lock's inputs: `path:<folder>`. A string value never starts with it.
+pub(crate) const PATH_SCHEME: &str = "path:";
+
+/// Why a path source is refused, naming where such packages do go.
+pub(crate) const PATH_ELSEWHERE: &str = "a folder elsewhere goes in `lvpm config set sources.local <dir>` for every project on this machine, or `lvpm cache add <dir>` for one machine";
+
+/// The folder of the path source `name`, once it is a relative path that does
+/// not leave the project (any `..` segment is refused). Whether it is a folder, and still inside the project
+/// once links are followed, is read where the project's folder is known.
+fn path_folder(name: &str, written: &str) -> Result<String> {
+    let path = Path::new(written);
+    let drive = written.as_bytes().get(1) == Some(&b':');
+    let leaves = path
+        .components()
+        .any(|part| matches!(part, std::path::Component::ParentDir));
+    if written.trim().is_empty()
+        || drive
+        || path.has_root()
+        || path.is_absolute()
+        || written.starts_with(['/', '\\'])
+        || leaves
+    {
+        bail!(
+            "[sources] {name}: path {written:?} is not a folder inside the project; {PATH_ELSEWHERE}"
+        );
+    }
+    Ok(written.trim_end_matches(['/', '\\']).to_string())
+}
+
 /// The feed `url` names, for the `[sources]` entry `name`.
 fn feed_of(name: &str, url: &str) -> Result<Feed> {
+    if let Some(folder) = url.strip_prefix(PATH_SCHEME) {
+        return Ok(Feed::Path(folder.to_string()));
+    }
     if url.starts_with(oci::SCHEME) {
         return oci_feed(name, url).map(Feed::Oci);
     }
@@ -481,7 +522,10 @@ pub fn find_manifest(start: &Path) -> Option<PathBuf> {
 pub fn read(path: &Path) -> Result<Project> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading manifest {}", path.display()))?;
-    parse(&text).with_context(|| format!("parsing manifest {}", path.display()))
+    let mut project =
+        parse(&text).with_context(|| format!("parsing manifest {}", path.display()))?;
+    project.dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    Ok(project)
 }
 
 const DEFAULTS: &str = "defaults";
@@ -519,6 +563,18 @@ pub(crate) fn parse(text: &str) -> Result<Project> {
                          (got {value}), for example min-age-days = 14"
                 ),
             },
+            (_, toml::Value::Table(table)) => {
+                let folder = match (table.get("path"), table.len()) {
+                    (Some(toml::Value::String(folder)), 1) => path_folder(&key, folder)?,
+                    _ => bail!(
+                        "[sources] {key}: a table source is {{ path = \"<folder>\" }}, a folder inside the project"
+                    ),
+                };
+                p.sources.push((key, format!("{PATH_SCHEME}{folder}")))
+            }
+            (k, toml::Value::String(s)) if s.starts_with(PATH_SCHEME) => bail!(
+                "[sources] {k}: {s:?} is not an index URL; a folder in the project is {{ path = \"<folder>\" }}"
+            ),
             (_, toml::Value::String(s)) => {
                 // Refused as the manifest is read, so that no command carries a
                 // secret from lvpm.toml into the lock or its own output.
@@ -532,7 +588,7 @@ pub(crate) fn parse(text: &str) -> Result<Project> {
             }
             (k, other) => {
                 bail!(
-                    "[sources] {k}: expected an index URL string, got {}",
+                    "[sources] {k}: expected an index URL string or {{ path = \"<folder>\" }}, got {}",
                     other.type_str()
                 )
             }
@@ -1401,6 +1457,59 @@ ni-daqmx-labview-support = "26.0.0.49434-0+f282"
             .unwrap_err()
             .to_string();
         assert!(why.contains("min-age-days"), "{why}");
+    }
+
+    #[test]
+    fn a_path_source_is_a_relative_folder_that_stays_in_the_project() {
+        let p = parse(
+            "[sources]
+v = { path = \"deps/\" }
+",
+        )
+        .unwrap();
+        assert_eq!(p.sources, vec![("v".into(), "path:deps".into())]);
+        assert_eq!(
+            p.resolved_sources().unwrap()[0].1,
+            Feed::Path("deps".into())
+        );
+        for refused in [
+            "C:/pkgs",
+            "/pkgs",
+            "a/../b",
+            "\\\\srv\\x",
+            "../x",
+            "a/../../x",
+            "",
+        ] {
+            let why = parse(&format!(
+                "[sources]
+v = {{ path = {refused:?} }}
+"
+            ))
+            .unwrap_err()
+            .to_string();
+            assert!(
+                why.contains("sources.local") && why.contains("lvpm cache add"),
+                "{refused}: {why}"
+            );
+        }
+        assert!(
+            parse(
+                "[sources]
+v = { path = \"d\", x = 1 }
+"
+            )
+            .is_err()
+        );
+        assert!(
+            parse(
+                "[sources]
+v = \"path:deps\"
+"
+            )
+            .is_err(),
+            "a string is no path source"
+        );
     }
 
     #[test]
