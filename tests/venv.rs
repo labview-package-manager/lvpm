@@ -995,7 +995,7 @@ fn hooks_and_machine_locations_stay_out_of_a_venv() {
 // Upstream's test, on the fork's rules: a group here is
 // `[dependency-groups.<name>]`, so a group named like a package is no failure,
 // and a name with no version refuses the file instead of being set aside.
-fn a_vipc_carries_its_packages_into_the_cache_and_a_failed_import_writes_nothing() {
+fn a_vipc_carries_its_packages_into_a_project_folder_and_a_failed_import_writes_nothing() {
     let lab = Lab::new("vipc");
     lab.write_manifest("[dependencies]\n");
     lab.ok(&["venv", "create"]);
@@ -1052,9 +1052,10 @@ fn a_vipc_carries_its_packages_into_the_cache_and_a_failed_import_writes_nothing
 
     let good_vipc = write_vipc("deps.vipc", &package_xml("carried-3.0.0.1", true));
     let imported = lab.ok(&["import", &good_vipc]);
-    has(&imported, "imported carried 3.0.0.1");
+    has(&imported, "extracted 1 archive");
+    has(&lab.manifest(), "packages = { path = \"packages\" }");
     has(&imported, "saved carried = \">=3.0.0.1\"");
-    // Installed from the cache: no index has it.
+    // Installed from the project folder: no index has it.
     has(&lab.ok(&["install", "carried"]), "+ carried 3.0.0.1");
     has(
         &std::fs::read_to_string(lab.file("carried", "carried.txt")).unwrap(),

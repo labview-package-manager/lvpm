@@ -251,7 +251,12 @@ pub fn set_path_source(text: &str, folder: &str) -> Result<(String, String)> {
         .or_insert(Item::Table(Table::new()))
         .as_table_like_mut()
         .context("[sources] is not a table")?;
-    let named = |item: &Item| item.get("path").and_then(Item::as_str) == Some(folder);
+    // The manifest reader accepts `deps/`, `./deps` and `deps\`; they name the same folder.
+    let same = |written: &str| {
+        let flat = written.replace('\\', "/");
+        flat.trim_end_matches('/').trim_start_matches("./") == folder
+    };
+    let named = |item: &Item| item.get("path").and_then(Item::as_str).is_some_and(same);
     if let Some((key, _)) = sources.iter().find(|(_, item)| named(item)) {
         return Ok((text.to_string(), key.to_string()));
     }
@@ -440,6 +445,22 @@ fn line_ending(text: &str) -> &'static str {
 mod tests {
     use super::*;
     use DependencyTable::{Dependencies, DevDependencies};
+
+    #[test]
+    fn a_path_source_is_added_once_whatever_the_spelling_and_never_takes_a_reserved_key() {
+        let base = "[project]\nname = \"a\"\n\n[sources]\ndefaults = false\n";
+        let (text, key) = set_path_source(base, "deps").unwrap();
+        assert_eq!(key, "deps");
+        assert!(text.contains("deps = { path = \"deps\" }"), "{text}");
+        for written in ["deps/", "./deps", "deps\\\\"] {
+            let spelled = format!("{base}vendor = {{ path = \"{written}\" }}\n");
+            let (again, key) = set_path_source(&spelled, "deps").unwrap();
+            assert_eq!((again.as_str(), key.as_str()), (spelled.as_str(), "vendor"));
+        }
+        let taken = format!("{base}deps = \"https://example.test/idx\"\n");
+        assert_eq!(set_path_source(&taken, "deps").unwrap().1, "deps-2");
+        assert_eq!(set_path_source(base, "defaults").unwrap().1, "defaults-2");
+    }
 
     const MANIFEST: &str = "\
 # a header comment

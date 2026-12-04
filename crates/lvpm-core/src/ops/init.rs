@@ -369,6 +369,16 @@ fn plan_extraction(
             .and_then(inside)
             .unwrap_or_else(|| "packages".to_string()),
     };
+    // The text is inside; a link or junction on the way may still lead out.
+    let mut ancestor = root.join(&folder);
+    while !ancestor.exists() && ancestor.pop() {}
+    let stays_inside = std::fs::canonicalize(&ancestor)
+        .ok()
+        .zip(std::fs::canonicalize(root).ok())
+        .is_some_and(|(found, root)| found.starts_with(root));
+    if !stays_inside {
+        return Err(InitError::ExtractOutside { dir: folder });
+    }
     let mut files = Vec::new();
     for archive in embedded {
         // Built from the listing, which the zip entry was matched against, never from
@@ -1616,6 +1626,30 @@ mod tests {
 
         assert_eq!(done.extracted, ["packages/demo_lib-1.0.0.vip"]);
         assert!(root.join("packages/demo_lib-1.0.0.vip").is_file());
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_is_a_link_out_of_the_project_is_refused_before_anything_is_written() {
+        let (scratch, root) = folder("init-extract-link", "App");
+        let archive = demo_lib_archive(&scratch);
+        vipc_holding(
+            &root,
+            &[("demo_lib-1.0.0", true)],
+            &[("demo_lib-1.0.0.vip", &archive)],
+        );
+        let outside = scratch.join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("packages")).unwrap();
+        let sink = Recorded::default();
+        let env = env_caching(&sink, &scratch, &root);
+
+        let why = run(&env, Some(Path::new("p.vipc")), &no_git).unwrap_err();
+
+        assert!(matches!(why, InitError::ExtractOutside { .. }), "{why:?}");
+        assert_nothing_written(&root);
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(&scratch);
     }
 
