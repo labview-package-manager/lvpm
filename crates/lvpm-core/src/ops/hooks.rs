@@ -57,13 +57,15 @@ pub struct PostInstallHook {
 /// refreshed afterwards, as an install does; a venv merges its palette addon
 /// instead.
 pub fn run_hooks(env: &OpEnv, package: Option<&str>, all: bool, timeout_secs: u64) -> Result<()> {
-    // Unless --global or --prefix is given, a venv at or above here is where
-    // the hook runs, in a LabVIEW started on it, as for an install; otherwise
-    // the installation.
-    let venv = match env.flags.global || env.flags.prefix.is_some() {
-        true => None,
-        false => env.find_venv()?,
-    };
+    // Unless --global, --prefix or --labview-version names an installation
+    // (as `run-hooks` always has), a venv at or above here is where the hook
+    // runs, in a LabVIEW started on it; otherwise the installation.
+    let venv =
+        match env.flags.global || env.flags.prefix.is_some() || env.flags.labview_version.is_some()
+        {
+            true => None,
+            false => env.find_venv()?,
+        };
     let roots = match &venv {
         Some(v) => v.store(),
         None => env.write_roots()?,

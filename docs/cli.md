@@ -93,8 +93,8 @@ flag fails.
 Proposed: every command that touches a target goes through one
 `Context` (`context.rs`). Where a command cannot act on a venv, it says so
 and names the alternative instead of failing on a missing flag. `run-hooks`
-already uses the venv when there is one, unless `--global` or `--prefix` is
-given: it runs the PostInstall in a LabVIEW started on the venv. Breaking: no; commands that
+already uses the venv when there is one, unless `--global`, `--prefix` or
+`--labview-version` names an installation: it runs the PostInstall in a LabVIEW started on the venv. Breaking: no; commands that
 failed now work.
 
 ### 2. `--refresh` and `refresh` mean different things
