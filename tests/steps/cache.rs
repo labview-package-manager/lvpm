@@ -241,6 +241,13 @@ async fn json_counts_held(world: &mut CliWorld, count: u64) {
     assert_eq!(json_result(world)["held_for_sync"]["count"], count);
 }
 
+// ---- cache prune ----
+
+#[then(regex = r#"^the JSON result counts (\d+) archives deleted$"#)]
+async fn json_counts_deleted(world: &mut CliWorld, count: u64) {
+    assert_eq!(json_result(world)["archives_deleted"]["count"], count);
+}
+
 // ---- cache remove ----
 
 #[given(regex = r#"^"([^"]+)" (\S+) and "([^"]+)" (\S+) were imported with "lvpm cache add"$"#)]
@@ -323,6 +330,7 @@ async fn project_noted(world: &mut CliWorld) {
 }
 
 #[given(regex = r#"^the cache holds an archive with the SHA-256 of "([^"]+)" (\S+)$"#)]
+#[then(regex = r#"^the cache holds an archive with the SHA-256 of "([^"]+)" (\S+)$"#)]
 async fn holds_archive(world: &mut CliWorld, name: String, version: String) {
     let sha = super::lock::sha256_hex(&fixture(&name, &version).build_vip());
     let blob = world.sandbox.cache_blob(&sha);
