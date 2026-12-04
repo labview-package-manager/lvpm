@@ -308,6 +308,16 @@ pub fn cache_remove(entries: &[CacheEntry], deleted: Archives) -> String {
     printable(text)
 }
 
+/// What `lvpm cache prune` removed.
+pub fn cache_prune(deleted: Archives) -> String {
+    format!(
+        "removed {}, {} freed
+",
+        count(deleted.count, "archive", "archives"),
+        size(deleted.bytes)
+    )
+}
+
 /// What `lvpm cache refresh` read: each source, then the total.
 pub fn cache_refresh(catalog: &Catalog) -> String {
     let mut text = String::new();

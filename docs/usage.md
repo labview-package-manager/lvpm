@@ -25,6 +25,7 @@
 | `lvpm run-hooks <name>` / `--all`                    | Run a package's PostInstall hook now, for one that failed or was skipped during install ([Install hooks](#install-hooks))                    |
 | `lvpm cache refresh`                                 | Fetch the package indexes again and re-read the local folders, so the next command sees new versions ([Refreshing the index cache](#refreshing-the-index-cache)) |
 | `lvpm cache add <path>`                              | Import a `.vip`, `.ogp` or `.lvpkg`, or every one in a folder, into the cache ([Package sources](#package-sources)) |
+| `lvpm cache prune`                                   | Remove the archives no cache entry refers to, and say how much space that freed ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm cache remove <name>[@<version>]...`            | Take packages out of the cache, imported or downloaded, and the archives nothing else refers to ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm cache list [<name>]`                           | Show what the cache holds: each package version, imported or downloaded, and where from ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm refresh`                                       | Rebuild palettes and the File/Tools/Help menus from disk (`install` does this itself)                                                        |
@@ -1531,8 +1532,8 @@ Imports record SHA-256, MD5, package metadata, and the original path. Repeated
 imports skip unchanged files when their cached blob still exists; `--refresh`
 reads and hashes them again. Imported packages are available to search and
 installation even after the originals are deleted. Cache reads verify the
-SHA-256 and installation also checks MD5. Local index files and cache
-prune command are not implemented yet.
+SHA-256 and installation also checks MD5. Local index files are not
+implemented yet.
 
 Remote package installs check the cache by name, version, and the feed's MD5
 before downloading. A single distinct SHA-256 match is verified and reused,
@@ -1567,6 +1568,14 @@ terminal it fails and names `--yes`. A downloaded copy this same command
 removes does not count. A name or version that matches nothing is an error and
 nothing is removed. `--json` gives `removed` (the entries, with SHA-256 and
 origin) and `archives_deleted` (count and bytes).
+
+`lvpm cache prune` removes every archive no entry and no index refers to: the
+ones `cache list` counts as held for sync. It prints how many it removed and
+how much space that freed, and touches no entry, installed package,
+`lvpm.toml` or `lvpm.lock`. An archive `lvpm.lock` needs is fetched again by
+the next `lvpm sync`; an import has an entry, so it is never pruned. Only zip
+archives count: index bodies and listings are text and stay. `--json` gives
+`archives_deleted` (count and bytes).
 
 ## Refreshing the index cache
 

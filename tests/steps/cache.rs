@@ -241,6 +241,13 @@ async fn json_counts_held(world: &mut CliWorld, count: u64) {
     assert_eq!(json_result(world)["held_for_sync"]["count"], count);
 }
 
+// ---- cache prune ----
+
+#[then(regex = r#"^the JSON result counts (\d+) archives deleted$"#)]
+async fn json_counts_deleted(world: &mut CliWorld, count: u64) {
+    assert_eq!(json_result(world)["archives_deleted"]["count"], count);
+}
+
 // ---- cache remove ----
 
 #[given(regex = r#"^"([^"]+)" (\S+) and "([^"]+)" (\S+) were imported with "lvpm cache add"$"#)]
