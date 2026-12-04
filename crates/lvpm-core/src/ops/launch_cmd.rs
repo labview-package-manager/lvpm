@@ -7,7 +7,7 @@ use super::env::{Destination, OpEnv};
 use super::hook_policy::{HookAllow, HookContext, Verdict};
 use super::sync::{Selection, plan_sync};
 use crate::events::{Event, SyncStep};
-use crate::install::{self, Manifest, PostInstall};
+use crate::install::{self, Manifest, PostInstallState};
 use crate::launch;
 use crate::lockfile::{self, Lockfile};
 use crate::paths;
@@ -39,7 +39,8 @@ fn ini_override(kv: &str) -> Result<(String, String)> {
 
 /// Start the venv's LabVIEW, optionally opening `lvproj` in it, with `ini`
 /// (`KEY=VALUE`) written into the venv's ini first. With `check`, refuse first
-/// when the venv does not hold what `lvpm.lock` lists ([`problems`]).
+/// when the venv does not hold what `lvpm.lock` lists ([`problems`]) or holds a
+/// package the root manifest allows to run hooks whose PostInstall is owed.
 pub fn launch(env: &OpEnv, lvproj: Option<&Path>, ini: &[String], check: bool) -> Result<Launched> {
     let ini_overrides = ini
         .iter()
@@ -135,7 +136,8 @@ fn start_watcher(env: &OpEnv, v: &Venv, pid: u32) {
 }
 
 /// Refuse to start on a venv that does not hold what the bound manifest's
-/// `lvpm.lock` lists. A venv bound to no manifest is not checked, nor is one
+/// `lvpm.lock` lists, or whose allowed packages still owe a PostInstall.
+/// Headless is not special-cased: launch starts a LabVIEW either way. A venv bound to no manifest is not checked, nor is one
 /// whose manifest has no dependency and no lock yet.
 fn check_against_lock(env: &OpEnv, venv: &Venv) -> Result<()> {
     let manifest = venv.manifest_path();
@@ -192,9 +194,9 @@ fn hook_problems(allow: &HookAllow, installed: &[Manifest]) -> Vec<String> {
         .filter(|m| allow.verdict(cx, &m.name) == Verdict::Run)
         .filter_map(|m| {
             let state = match m.post_install? {
-                PostInstall::Pending => "has not run",
-                PostInstall::Failed => "failed",
-                PostInstall::Ran => return None,
+                PostInstallState::Pending => "has not run",
+                PostInstallState::Failed => "failed",
+                PostInstallState::Ran => return None,
             };
             Some(format!(
                 "{}: its PostInstall hook {state} (run `lvpm run-hooks {}`)",
@@ -345,10 +347,10 @@ old = { version = \"1\", hooks = \"run\" }
             ..record(name, "1.0", &[], false)
         };
         let installed = [
-            with("late", Some(PostInstall::Pending)),
-            with("bad", Some(PostInstall::Failed)),
-            with("done", Some(PostInstall::Ran)),
-            with("held", Some(PostInstall::Pending)),
+            with("late", Some(PostInstallState::Pending)),
+            with("bad", Some(PostInstallState::Failed)),
+            with("done", Some(PostInstallState::Ran)),
+            with("held", Some(PostInstallState::Pending)),
             with("old", None),
         ];
         assert_eq!(

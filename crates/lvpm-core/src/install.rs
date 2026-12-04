@@ -36,7 +36,8 @@ pub struct Manifest {
     /// Hooks the package declares that were not run: every one in a venv but
     /// a PostInstall that ran (a venv runs no other), every
     /// one of a package the install skipped (nothing allowed its hooks, or
-    /// LabVIEW ran headless), and otherwise only a PostInstall that failed.
+    /// LabVIEW ran headless), and otherwise only a PostInstall that failed
+    /// or is still pending (see `post_install`).
     /// Uninstall hooks of a package that ran its install hooks are not
     /// skipped, they are pending — `lvpm uninstall` runs them from the
     /// extracted copies below. Manifests older than that extraction list them
@@ -62,7 +63,7 @@ pub struct Manifest {
     /// How the PostInstall of a package that ships one stands. Absent for a
     /// package with none, and in records written before lvpm kept it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub post_install: Option<PostInstall>,
+    pub post_install: Option<PostInstallState>,
     /// Where `PreInstall.vi` was extracted to, when the package ships one. It
     /// has already run by the time this manifest exists — kept for the record
     /// and so uninstall can clean it up.
@@ -91,7 +92,7 @@ pub struct Manifest {
 /// `lvpm run-hooks` sets either right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum PostInstall {
+pub enum PostInstallState {
     Pending,
     Ran,
     Failed,
@@ -124,7 +125,7 @@ impl Manifest {
     /// A PostInstall that ran is `Ran`; no other hook is tracked.
     fn ran(&mut self, hook: crate::events::HookKind) {
         if hook == crate::events::HookKind::PostInstall {
-            self.post_install = self.post_install.map(|_| PostInstall::Ran);
+            self.post_install = self.post_install.map(|_| PostInstallState::Ran);
         }
     }
 
@@ -132,7 +133,7 @@ impl Manifest {
     /// user ran the package's install hook by hand, so none is held back.
     pub fn clear_skipped_hooks(&mut self) {
         self.skipped_hooks.clear();
-        self.post_install = self.post_install.map(|_| PostInstall::Ran);
+        self.post_install = self.post_install.map(|_| PostInstallState::Ran);
     }
 }
 
@@ -572,7 +573,9 @@ pub(crate) fn unpack_to(
             None => Vec::new(),
         },
         relinked: false,
-        post_install: post_install_vi.is_some().then_some(PostInstall::Pending),
+        post_install: post_install_vi
+            .is_some()
+            .then_some(PostInstallState::Pending),
         post_install_vi: post_install_vi.map(|p| p.to_string_lossy().replace('\\', "/")),
         pre_install_vi: pre_install_vi.map(|p| p.to_string_lossy().replace('\\', "/")),
         pre_uninstall_vi: pre_uninstall_vi.map(|p| p.to_string_lossy().replace('\\', "/")),
@@ -682,7 +685,7 @@ pub fn mark_post_install_failed(
     if m.post_install.is_none() {
         return Ok(());
     }
-    m.post_install = Some(PostInstall::Failed);
+    m.post_install = Some(PostInstallState::Failed);
     write_manifest(roots, &m)
 }
 
@@ -831,12 +834,12 @@ mod tests {
         mark_hook_ran(&roots, "p", HookKind::PreUninstall).unwrap();
         let other = read_manifest(&roots, "p").unwrap();
         assert_eq!(other.skipped_hooks, ["PostInstall=a.vi"]);
-        assert_eq!(other.post_install, Some(PostInstall::Pending));
+        assert_eq!(other.post_install, Some(PostInstallState::Pending));
         mark_hook_ran(&roots, "p", HookKind::PostInstall).unwrap();
 
         let m = read_manifest(&roots, "p").unwrap();
         assert!(m.skipped_hooks.is_empty(), "{:?}", m.skipped_hooks);
-        assert_eq!(m.post_install, Some(PostInstall::Ran));
+        assert_eq!(m.post_install, Some(PostInstallState::Ran));
 
         // A package with no PostInstall has no state to fail.
         let mut none = read_manifest(&roots, "p").unwrap();

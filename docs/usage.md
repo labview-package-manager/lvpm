@@ -794,7 +794,8 @@ $ lvpm launch MyProject.lvproj    # a LabVIEW that sees the venv
   package nothing allows does not block the launch. `--no-check` starts
   anyway. The check does not
   hash files, so an edited file passes; dev and group packages are not
-  checked. A project whose `lvpm.toml` lists dependencies but has no
+  checked against the lock (the PostInstall check covers every package). A
+  project whose `lvpm.toml` lists dependencies but has no
   `lvpm.lock`, such as one from lvpm 0.3.1, is refused even with every
   package installed. Run `lvpm sync` once: it writes the lock (commit it), and
   launch then passes the check. That sync also removes installed packages

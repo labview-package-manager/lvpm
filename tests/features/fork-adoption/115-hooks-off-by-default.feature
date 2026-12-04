@@ -20,6 +20,9 @@ Feature: hooks are off by default everywhere and a package opts in in the root m
     hooks_run_in_a_dependencys_own_manifest_allows_nothing
   - the user config opts in outside a project:
     with_no_project_the_config_allows_its_names_and_no_other
+  - post_install reaches ran, after a hook ran or run-hooks reran it:
+    a_hook_that_ran_is_no_longer_listed_and_the_others_stay (install.rs),
+    a_failed_hook_marks_post_install_failed_and_one_that_ran_clears_the_record (ops/hooks.rs)
   - held-back hooks end with the hint and a count: the held-back-count scenario in
     99-output-regressions.feature
 
