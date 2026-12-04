@@ -15,6 +15,7 @@ Feature: lvpm cache remove takes a package out of the cache
     Given "alpha" 1.0 was imported with "lvpm cache add"
     When I run "lvpm cache remove alpha alpha@1.0"
     Then the command succeeds
+    And the output counts "1 entry removed"
     And the cache holds no entry for "alpha"
 
   Scenario: a bare name removes every version
@@ -75,7 +76,7 @@ Feature: lvpm cache remove takes a package out of the cache
     Given "alpha" 1.0 was imported with "lvpm cache add" and no source lists it
     And the project depends on "alpha" "*" and lvpm.lock is current
     And lvpm.toml and lvpm.lock are noted
-    When I run "lvpm cache remove alpha --json"
+    When I run "lvpm cache remove alpha --json" in a terminal and answer "y"
     Then the command fails naming "--json gives no terminal to ask in" and "--yes"
     And the cache holds "alpha" 1.0
     And nothing changed

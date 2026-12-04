@@ -349,6 +349,12 @@ async fn holds_download(world: &mut CliWorld, name: String, version: String, sou
     assert!(found, "no download of {name} {version} from {url}");
 }
 
+#[then(regex = r#"^the output counts "([^"]+)"$"#)]
+async fn output_counts(world: &mut CliWorld, count: String) {
+    let text = raw(world);
+    assert!(text.contains(&count), "no {count:?} in:\n{text}");
+}
+
 #[then(regex = r#"^the output names "([^"]+) ([^"]+)" and the file it was imported from$"#)]
 async fn names_import(world: &mut CliWorld, name: String, version: String) {
     let text = raw(world);
