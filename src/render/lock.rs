@@ -353,15 +353,18 @@ fn general_conflict_text(facts: &[&Fact], rerun: &str) -> String {
     text.push_str("\nnext: ");
     let later = facts.iter().find_map(|fact| match fact {
         Fact::ListedLater {
-            package,
-            source: Some(source),
-            ..
+            package, source, ..
         } => Some((package, source)),
         _ => None,
     });
     match (unlisted.is_empty(), later) {
-        (true, Some((package, source))) => text.push_str(&format!(
+        (true, Some((package, Some(source)))) => text.push_str(&format!(
             "pin {package} with index = \"{source}\" in lvpm.toml, then run {rerun} again"
+        )),
+        // A public index has no `[sources]` name to pin to: it must be listed first.
+        (true, Some((package, None))) => text.push_str(&format!(
+            "list the source that has {package} before the one that has not under [sources] \
+             in lvpm.toml, then run {rerun} again"
         )),
         (true, None) => text.push_str(&format!(
             "change one of these in lvpm.toml, then run {rerun} again"
@@ -726,6 +729,29 @@ mod tests {
     use lvpm_core::oci::FeedUrl;
     use lvpm_core::released::SECS_PER_DAY;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_later_source_is_followed_by_a_pin_or_a_reorder_never_by_a_changed_version() {
+        let later = |source: Option<&str>| Fact::ListedLater {
+            package: "alpha".into(),
+            wanted: ">= 2.0".into(),
+            source: source.map(str::to_string),
+            feed: "http://feed/second".into(),
+        };
+        let next = |fact: Fact| {
+            let text = general_conflict_text(&[&fact], "`lvpm lock`");
+            text.lines().last().unwrap().to_string()
+        };
+        assert_eq!(
+            next(later(Some("second"))),
+            "next: pin alpha with index = \"second\" in lvpm.toml, then run `lvpm lock` again"
+        );
+        assert_eq!(
+            next(later(None)),
+            "next: list the source that has alpha before the one that has not under [sources] \
+             in lvpm.toml, then run `lvpm lock` again"
+        );
+    }
 
     #[test]
     fn an_archive_that_is_not_the_locked_one_is_named_with_both_hashes_and_the_way_out() {

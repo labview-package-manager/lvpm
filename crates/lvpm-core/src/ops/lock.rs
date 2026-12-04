@@ -707,7 +707,12 @@ fn note_later_sources(
                 && (project.tables().flat_map(|(_, entries)| entries))
                     .any(|(name, _)| same_name(name, package)) =>
             {
-                later_source(package, wanted, from, constraints, every, &feeds)
+                // One note per package, however many failures name it.
+                let noted = |fact: &Fact| matches!(fact, Fact::ListedLater { package: p, .. } if same_name(p, package));
+                match facts.iter().any(noted) {
+                    true => None,
+                    false => later_source(package, wanted, from, constraints, every, &feeds),
+                }
             }
             _ => None,
         };
@@ -3426,7 +3431,7 @@ caraya = \"*\"
             vec![no_version("beta", FIRST_FEED)],
             vec![listed("beta", SECOND_FEED)],
         );
-        assert_eq!(facts.len(), 1);
+        assert_eq!(facts.len(), 1, "no later source is named");
 
         // A GitHub dependency has no source to pin to either.
         let facts = run(
@@ -3434,7 +3439,7 @@ caraya = \"*\"
             vec![no_version("gamma", FIRST_FEED)],
             vec![listed("gamma", SECOND_FEED)],
         );
-        assert_eq!(facts.len(), 1);
+        assert_eq!(facts.len(), 1, "no later source is named");
 
         // The two public indexes are one source: neither is a later one.
         let facts = run(
@@ -3442,7 +3447,7 @@ caraya = \"*\"
             vec![no_version("alpha", ni)],
             vec![listed("alpha", jki)],
         );
-        assert_eq!(facts.len(), 1);
+        assert_eq!(facts.len(), 1, "no later source is named");
     }
 
     #[test]
