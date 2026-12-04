@@ -33,7 +33,7 @@ Feature: lvpm cache remove takes a package out of the cache
     Given "alpha" 2.0 was downloaded into the cache from "first"
     And "alpha" 2.0 was imported with "lvpm cache add"
     And the cache holds an archive with the SHA-256 of "alpha" 2.0
-    When I run "lvpm cache remove alpha@2.0"
+    When I run "lvpm cache remove alpha@2.0 --yes"
     Then the cache holds no entry for "alpha"
     And the cache holds no archive with the SHA-256 of "alpha" 2.0
 
