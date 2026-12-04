@@ -20,7 +20,8 @@ Feature: the error for a hidden version names the later source (#100)
     Then the command fails naming "first"
     And the error says "\"second\" lists alpha"
     And the error says "index = \"second\""
-    And the error does not mention "change the version"
+    And the error says "pin alpha with index = \"second\""
+    And the error does not mention "change one of these"
     And no lvpm.lock is written
 
   Scenario: a version no source lists fails without naming a later source
@@ -29,6 +30,7 @@ Feature: the error for a hidden version names the later source (#100)
     And the project depends on "alpha" ">=2.0"
     When I run "lvpm lock"
     Then the command fails naming "first"
+    And the error says "change one of these"
     And the error does not mention "lists alpha"
     And no lvpm.lock is written
 
@@ -38,5 +40,7 @@ Feature: the error for a hidden version names the later source (#100)
     And the project depends on "alpha" ">=2.0" pinned to "first"
     When I run "lvpm lock"
     Then the command fails naming "first"
+    And the error says "its pinned source"
     And the error does not mention "lists alpha"
+    And the error does not mention "pin alpha"
     And no lvpm.lock is written

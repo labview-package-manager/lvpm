@@ -596,7 +596,8 @@ pub enum Fact {
         pinned: Option<String>,
     },
     /// A later source than the one the `NoVersion` fact names lists a version
-    /// of `package` within `wanted`, and is never asked (ADR 4, ADR 11).
+    /// of `package` that the manifest's constraints and pins admit (`wanted`
+    /// is what the `NoVersion` fact asked for), and is never asked (ADR 4, ADR 11).
     /// `source` is its `[sources]` name, `None` for a public index or a
     /// `sources.local` folder, which cannot be pinned to; `feed` is where it
     /// lists it. The solver never produces it: `ops::lock` adds it.

@@ -553,8 +553,9 @@ impl<'a> OpEnv<'a> {
         self.read_sources(manifest, wanted, false, on_fail)
     }
 
-    /// [`Self::load_index`] with every source's entries, so that a version only
-    /// a later source lists can be found: what a failure to find one says.
+    /// [`Self::load_index`] with every source's entries, so that a
+    /// failure can name a version only a later source lists. It says nothing
+    /// while it reads.
     pub(super) fn load_every_source(
         &self,
         manifest: Option<&(PathBuf, Project)>,
@@ -582,7 +583,9 @@ impl<'a> OpEnv<'a> {
             owners = index::owners(&feeds, &proj.source_pins);
             (remotes, registries) = index::split_sources(feeds, &proj.source_pins);
             defaults = proj.default_sources;
-            self.warn_unpinned(&registries);
+            if !every {
+                self.warn_unpinned(&registries);
+            }
         }
         // Opened for a project that has a community index, and for no other.
         let has_index = remotes
@@ -610,7 +613,7 @@ impl<'a> OpEnv<'a> {
                 self.refresh,
                 &sources,
                 &self.oci,
-                self.sink,
+                &crate::events::NullSink,
                 &self.cancel,
             )?;
             return Ok(index::Loaded {

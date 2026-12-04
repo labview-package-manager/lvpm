@@ -351,11 +351,22 @@ fn general_conflict_text(facts: &[&Fact], rerun: &str) -> String {
         text.push_str(&fact_line(fact));
     }
     text.push_str("\nnext: ");
-    match unlisted.is_empty() {
-        true => text.push_str(&format!(
+    let later = facts.iter().find_map(|fact| match fact {
+        Fact::ListedLater {
+            package,
+            source: Some(source),
+            ..
+        } => Some((package, source)),
+        _ => None,
+    });
+    match (unlisted.is_empty(), later) {
+        (true, Some((package, source))) => text.push_str(&format!(
+            "pin {package} with index = \"{source}\" in lvpm.toml, then run {rerun} again"
+        )),
+        (true, None) => text.push_str(&format!(
             "change one of these in lvpm.toml, then run {rerun} again"
         )),
-        false => {
+        (false, _) => {
             let searches: Vec<String> = unlisted
                 .iter()
                 .map(|package| format!("`lvpm search {}`", shell_word(package)))

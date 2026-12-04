@@ -1470,6 +1470,13 @@ reached, the command fails and names that source. `lvpm search` and
 list), plus any imported version it does not list (see below). To take a
 package from another source, list that source earlier.
 
+When the first source has no version that fits an unpinned dependency but a
+later one does, the failure names that source. For a `[sources]` entry it also
+says to pin the dependency with `index = "<name>"` (see
+[Package sources](#package-sources)); a public index has no name there, so it is
+named without a pin. Only a dependency line in `lvpm.toml` gets this, not a
+transitive one or a `github` one.
+
 **An import hides no source.** A package imported with `lvpm cache add` is one
 machine's copy of a file, not a source, and it takes no rank (ADR 11). It adds
 its version to the name: the versions you can take are the first source's, plus
