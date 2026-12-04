@@ -283,9 +283,23 @@ pub fn cache_add_source_hint(env: &OpEnv, path: &Path) -> Option<String> {
     if folder.is_empty() {
         return None;
     }
+    // A link or junction out of the project would be refused as a path source.
+    let (real_root, real_folder) = (
+        root.canonicalize().ok()?,
+        root.join(&folder).canonicalize().ok()?,
+    );
+    if !real_folder.starts_with(real_root) {
+        return None;
+    }
     let text = std::fs::read_to_string(&manifest).ok()?;
     let (edited, key) = crate::manifest_edit::set_path_source(&text, &folder).ok()?;
-    (edited != text).then(|| format!("{key} = {{ path = \"{folder}\" }}"))
+    // toml_edit quotes a key or value that needs it (a space, a dot).
+    (edited != text).then(|| {
+        let key = toml_edit::Key::new(key).to_string();
+        let folder = toml_edit::Value::from(folder).to_string();
+        let folder = folder.trim();
+        format!("{key} = {{ path = {folder} }}")
+    })
 }
 
 /// What the cache holds: the entries of `name`, or of every package.
@@ -446,6 +460,26 @@ mod tests {
 
         env.flags.labview_bitness = None;
         assert_eq!(targets(&env).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn the_source_hint_is_valid_toml_for_a_folder_with_a_space_or_a_dot() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("lvpm.toml"), "[project]\nname = \"p\"\n").unwrap();
+        let cwd = dir.path().canonicalize().unwrap();
+        for folder in ["LabVIEW Packages", "pkgs.v2"] {
+            std::fs::create_dir(cwd.join(folder)).unwrap();
+            let env = OpEnv::new(
+                &NullSink,
+                env_with("cache", ".lv-venv", Vec::new()).config,
+                Vec::new(),
+                cwd.clone(),
+            );
+            let line = cache_add_source_hint(&env, &cwd.join(folder)).unwrap();
+            let doc: toml_edit::DocumentMut = format!("[sources]\n{line}\n").parse().unwrap();
+            let (_, source) = doc["sources"].as_table().unwrap().iter().next().unwrap();
+            assert_eq!(source["path"].as_str(), Some(folder), "{line}");
+        }
     }
 
     #[test]
