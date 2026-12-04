@@ -33,6 +33,11 @@ venv is where a project's packages live.
    install also ends with one hint and a count of the PostInstall hooks
    nothing allowed (a headless hold and a dry run are not counted).
 
+5. **The install record keeps whether the PostInstall ran** (`post_install`:
+   `pending`, `ran` or `failed`). `lvpm launch` refuses a venv holding a package
+   the root `lvpm.toml` allows whose PostInstall is pending or failed, and
+   names `lvpm run-hooks <package>`. A package nothing allows does not block.
+
 ## Consequences
 
 - A global install no longer runs hooks by default. This is a change from
