@@ -11,7 +11,7 @@ use crate::fetch;
 use crate::index::{self, Entry, Import};
 use crate::install::{self, Manifest};
 use crate::paths;
-use crate::project::{PackageArg, same_name};
+use crate::project::{self, PackageArg, same_name};
 use crate::spec::Spec;
 use crate::target::LvTarget;
 use anyhow::{Context, Result, bail};
@@ -254,6 +254,38 @@ pub fn cache_add(env: &OpEnv, path: &Path) -> Result<Vec<Import>> {
         &paths::resolve(&env.cwd, path),
         env.refresh,
     )
+}
+
+/// The `[sources]` line a clone would need for what `cache add` imported from
+/// `path`, when `path` is a folder (or a file in one) inside the current project
+/// and `lvpm.toml` has no path source for it yet: `name = { path = "folder" }`.
+/// `lvpm.toml` is never edited (ADR 11, point 12).
+pub fn cache_add_source_hint(env: &OpEnv, path: &Path) -> Option<String> {
+    let manifest = project::find_manifest(&paths::clean(&env.cwd))?;
+    let root = manifest.parent()?;
+    let given = paths::resolve(&env.cwd, path);
+    let folder = if given.is_dir() {
+        given
+    } else {
+        given.parent()?.to_path_buf()
+    };
+    // A step that is not a plain name (`..`) is not inside, however it ends.
+    let steps: Option<Vec<&str>> = folder
+        .strip_prefix(root)
+        .ok()?
+        .components()
+        .map(|step| match step {
+            std::path::Component::Normal(name) => name.to_str(),
+            _ => None,
+        })
+        .collect();
+    let folder = steps?.join("/");
+    if folder.is_empty() {
+        return None;
+    }
+    let text = std::fs::read_to_string(&manifest).ok()?;
+    let (edited, key) = crate::manifest_edit::set_path_source(&text, &folder).ok()?;
+    (edited != text).then(|| format!("{key} = {{ path = \"{folder}\" }}"))
 }
 
 /// What the cache holds: the entries of `name`, or of every package.
