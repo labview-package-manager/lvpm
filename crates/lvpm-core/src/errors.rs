@@ -7,7 +7,7 @@
 //! `docker login`, not an lvpm command) are the exception: their texts carry
 //! the hint, so every front end would word it the same.
 
-use crate::events::SyncStep;
+use crate::events::{PackageRef, SyncStep};
 use crate::github::TokenSource;
 use crate::lockfile::StaleReason;
 use crate::manifest_edit::DependencyTable;
@@ -402,6 +402,11 @@ pub enum SyncError {
     /// The operation's token was cancelled; nothing was changed.
     #[error("cancelled")]
     Cancelled,
+    /// With no one to ask and no `--yes`, the sync would have removed every
+    /// installed package and installed none; nothing was changed. `removing`
+    /// names them.
+    #[error("sync would remove every installed package and install none")]
+    WouldEmpty { removing: Vec<PackageRef> },
     /// Anything else that went wrong: its own text.
     #[error(transparent)]
     Other(#[from] anyhow::Error),

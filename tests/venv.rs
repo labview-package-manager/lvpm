@@ -13,8 +13,9 @@
 //! Ported from upstream (ThatsTheEnd/lvpm daa141a). Upstream calls the hook
 //! `LVPM_TEST_LABVIEW`, which the fork already uses to gate its @labview
 //! scenarios. Where the fork words a result differently, the assertion takes
-//! the fork's words; where the fork does not do the thing yet, the test is
-//! ignored with the number of the slice it waits on.
+//! the fork's words; where a slice changed the behaviour, the test follows the
+//! slice. Two tests of migrating 0.3.0 venvs and old install records were
+//! dropped (labview-package-manager/lvpm#95): 0.3.x has no users to migrate.
 
 // A release build compiles the hook out, so these would reach the real LabVIEW.
 #![cfg(debug_assertions)]
@@ -416,9 +417,8 @@ fn manifest_install_brings_in_main_and_the_selected_groups_only() {
 }
 
 #[test]
-#[ignore = "#55"]
-fn manifest_install_keeps_what_is_no_longer_listed_and_refuses_an_empty_selection() {
-    let lab = Lab::new("groups-additive");
+fn manifest_install_removes_what_is_no_longer_listed_but_does_not_empty_the_venv_unasked() {
+    let lab = Lab::new("install-removes-unlisted");
     lab.package("app", "1.0.0.1", "lib");
     lab.package("lib", "1.0.0.1", "");
     lab.write_manifest(
@@ -429,17 +429,27 @@ app = \"*\"
     lab.ok(&["venv", "create"]);
     lab.ok(&["install"]);
 
-    // Additive: a package no longer listed stays until uninstalled.
-    lab.write_manifest("[dependencies]\nlib = \"*\"\n");
+    // fork (#54, #55): a bare install syncs, so a package no longer listed goes.
+    lab.write_manifest(
+        "[dependencies]
+lib = \"*\"
+",
+    );
     lab.ok(&["install"]);
-    assert!(lab.record("app").is_file());
+    assert!(!lab.record("app").is_file());
+    assert!(lab.record("lib").is_file());
 
-    // An empty selection is an error, not a silent no-op.
-    lab.write_manifest("[dependencies]\n");
+    // An empty selection is an error, not a silent wipe (#95): with no
+    // terminal, a sync that would remove everything needs --yes.
+    lab.write_manifest(
+        "[dependencies]
+",
+    );
     has(
         &lab.fails(&["install"]),
-        "nothing to install: the selected groups (main) are empty",
+        "would remove the only installed package",
     );
+    assert!(lab.record("lib").is_file());
 }
 
 #[test]
@@ -791,29 +801,6 @@ fn an_uninstall_whose_sync_stops_puts_lvpm_toml_and_lvpm_lock_back() {
     );
 }
 
-#[test]
-#[ignore = "#55"]
-fn an_unreadable_record_of_another_package_does_not_stop_an_install() {
-    let lab = Lab::new("legacy-record");
-    lab.package("app", "1.0.0.1", "");
-    lab.write_manifest("[dependencies]\n");
-    lab.ok(&["venv", "create"]);
-    std::fs::create_dir_all(lab.venv().join("installed")).unwrap();
-    std::fs::write(
-        lab.record("legacy"),
-        r#"{"name":"legacy","version":"1.0","display_name":null,"installed_at":0,"target":"t","files":[],"skipped_hooks":[]}"#,
-    )
-    .unwrap();
-
-    let installed = lab.ok(&["install", "app"]);
-    has(&installed, "legacy.json");
-    has(&installed, "dependency list required");
-    has(&installed, "linkfix: preparing installed files");
-    has(&installed, "saved app = \"1.0.0.1\"");
-    // What acts on every record still refuses it.
-    has(&lab.fails(&["list"]), "dependency list required");
-}
-
 /// #49: with a relink-package.vi from another build beside lvpm, `relink --all`
 /// fails naming that VI's path and the build lvpm expects, before any LabVIEW
 /// starts (the fake one cannot).
@@ -1001,57 +988,6 @@ fn hooks_and_machine_locations_stay_out_of_a_venv() {
     has(
         &lab.ok(&["install", "tool", "--no-linkfix"]),
         "linkfix: skipped (--no-linkfix)",
-    );
-}
-
-#[test]
-#[ignore = "#48"]
-fn import_writes_vipm_files_into_the_manifest_and_adopts_an_old_venv() {
-    let lab = Lab::new("import");
-    lab.package("app", "1.0.0.1", "");
-    lab.package("tester", "1.0.0.1", "");
-    lab.ok(&["venv", "create", "--labview-version", "2099"]);
-    // As lvpm 0.3.0 left a venv created from a vipm.toml.
-    std::fs::remove_file(lab.manifest_path()).unwrap();
-    let binding_path = lab.venv().join("venv.json");
-    let mut binding: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&binding_path).unwrap()).unwrap();
-    binding["manifest"] = serde_json::json!("vipm.toml");
-    std::fs::write(&binding_path, serde_json::to_vec_pretty(&binding).unwrap()).unwrap();
-    let vipm = "[project]\nname = \"vipm-demo\"\nlabview-version = \"2099\"\n\n\
-                [dependencies]\napp = \"1.0.0.1\"\n\n[dev-dependencies]\ntester = \"1.0.0.1\"\n";
-    std::fs::write(lab.project().join("vipm.toml"), vipm).unwrap();
-
-    has(&lab.fails(&["install"]), "lvpm import");
-    lab.ok(&["import", "vipm.toml", "--dry-run"]);
-    assert!(!lab.manifest_path().exists(), "a dry run writes nothing");
-
-    let imported = lab.ok(&["import", "vipm.toml"]);
-    has(&imported, "this project's venv now follows lvpm.toml");
-    let binding: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&binding_path).unwrap()).unwrap();
-    // fork: a binding leaves `manifest` out when it is lvpm.toml.
-    assert!(binding.get("manifest").is_none());
-    assert_eq!(
-        std::fs::read_to_string(lab.project().join("vipm.toml")).unwrap(),
-        vipm,
-        "VIPM's file is never written"
-    );
-    let manifest = lab.manifest();
-    has(&manifest, "app = \"1.0.0.1\"");
-    has(&manifest, "[dependencies.dev]\ntester = \"1.0.0.1\"");
-    has(&manifest, "labview = \"2099\"");
-
-    std::fs::write(
-        lab.manifest_path(),
-        format!("{manifest}\n[sources]\ndefaults = false\n"),
-    )
-    .unwrap();
-    lab.ok(&["install", "--with", "dev"]);
-    assert!(lab.record("app").is_file() && lab.record("tester").is_file());
-    has(
-        &lab.ok(&["import", "vipm.toml"]),
-        "already in [dependencies]",
     );
 }
 
