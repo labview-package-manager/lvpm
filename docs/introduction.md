@@ -9,7 +9,7 @@ installation or into a project's own venv, so two projects on one machine can
 use different versions of the same library.
 
 Not affiliated with JKI or NI. Working, in active development; the
-[roadmap](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/roadmap.md) has
+[roadmap](https://github.com/labview-package-manager/lvpm/blob/main/docs/roadmap.md) has
 what is planned, and
 [Known limitations](limitations.md) what does not work yet.
 

@@ -6,7 +6,7 @@
 </h1>
 
 [![Release](https://github.com/labview-package-manager/lvpm/actions/workflows/tag.yml/badge.svg?branch=main)](https://github.com/labview-package-manager/lvpm/actions/workflows/tag.yml)
-[![Docs](https://github.com/labview-package-manager/lvpm/actions/workflows/docs.yml/badge.svg?branch=main)](https://thatstheend.github.io/lvpm/)
+[![Docs](https://github.com/labview-package-manager/lvpm/actions/workflows/docs.yml/badge.svg?branch=main)](https://labview-package-manager.github.io/lvpm/)
 [![Latest release](https://img.shields.io/github/v/release/labview-package-manager/lvpm?include_prereleases&sort=semver)](https://github.com/labview-package-manager/lvpm/releases)
 [![Downloads](https://img.shields.io/github/downloads/labview-package-manager/lvpm/total)](https://github.com/labview-package-manager/lvpm/releases)
 [![Rust](https://img.shields.io/badge/rust-stable%20%C2%B7%20edition%202024-orange?logo=rust)](Cargo.toml)
@@ -15,7 +15,7 @@
 
 An open-source package manager for LabVIEW.
 
-**Documentation: <https://thatstheend.github.io/lvpm/>**, with a tutorial
+**Documentation: <https://labview-package-manager.github.io/lvpm/>**, with a tutorial
 from an empty folder to a published package, how-to guides and the full
 reference.
 
@@ -208,7 +208,7 @@ lvpm sync
 
 ## Learn more
 
-The documentation site, <https://thatstheend.github.io/lvpm/>, holds the docs
+The documentation site, <https://labview-package-manager.github.io/lvpm/>, holds the docs
 below as one book, starting with a tutorial; CONTRIBUTING.md stays in the repo.
 
 | Document | What is in it |
@@ -224,7 +224,7 @@ below as one book, starting with a tutorial; CONTRIBUTING.md stays in the repo.
 | [docs/limitations.md](docs/limitations.md) | Known limitations |
 | [docs/ogpm-model.md](docs/ogpm-model.md) | The OpenG package model lvpm implements, mapped term by term |
 | [docs/adr/](docs/adr/README.md) | Architecture decisions, and why |
-| [Architecture map](https://thatstheend.github.io/lvpm/map/) | Interactive map of the code, with guided flows from `lvpm init` to an installed package |
+| [Architecture map](https://labview-package-manager.github.io/lvpm/map/) | Interactive map of the code, with guided flows from `lvpm init` to an installed package |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development setup, PR rules, releases, code layout |
 
 ## Known limitations
