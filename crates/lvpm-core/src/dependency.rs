@@ -263,6 +263,7 @@ mod tests {
                 .map(|s| s.to_string())
                 .collect(),
             skipped_hooks: vec![],
+            post_install: None,
             relinked: false,
             relink_folders: vec![],
             post_install_vi: None,

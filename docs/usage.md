@@ -25,6 +25,7 @@
 | `lvpm run-hooks <name>` / `--all`                    | Run a package's PostInstall hook now, for one that failed or was skipped during install ([Install hooks](#install-hooks))                    |
 | `lvpm cache refresh`                                 | Fetch the package indexes again and re-read the local folders, so the next command sees new versions ([Refreshing the index cache](#refreshing-the-index-cache)) |
 | `lvpm cache add <path>`                              | Import a `.vip`, `.ogp` or `.lvpkg`, or every one in a folder, into the cache ([Package sources](#package-sources)) |
+| `lvpm cache prune`                                   | Remove the archives no cache entry or index refers to, and say how much space that freed ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm cache remove <name>[@<version>]...`            | Take packages out of the cache, imported or downloaded, and the archives nothing else refers to ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm cache list [<name>]`                           | Show what the cache holds: each package version, imported or downloaded, and where from ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm refresh`                                       | Rebuild palettes and the File/Tools/Help menus from disk (`install` does this itself)                                                        |
@@ -790,9 +791,14 @@ $ lvpm launch MyProject.lvproj    # a LabVIEW that sees the venv
   First it checks the venv against `lvpm.lock`: a `[dependencies]` package
   missing or at another version, a recorded file gone, or a `relink = true`
   package not yet relinked refuses the launch with one line per problem and
-  a pointer to `lvpm sync`. `--no-check` starts anyway. The check does not
+  a pointer to `lvpm sync`. A package the project allows to run hooks
+  (`hooks = "run"` in `lvpm.toml`) whose PostInstall is pending or failed
+  refuses it too, with a line that names `lvpm run-hooks <pkg>` instead. A
+  package nothing allows does not block the launch. `--no-check` starts
+  anyway. The check does not
   hash files, so an edited file passes; dev and group packages are not
-  checked. A project whose `lvpm.toml` lists dependencies but has no
+  checked against the lock (the PostInstall check covers every package). A
+  project whose `lvpm.toml` lists dependencies but has no
   `lvpm.lock`, such as one from lvpm 0.3.1, is refused even with every
   package installed. Run `lvpm sync` once: it writes the lock (commit it), and
   launch then passes the check. That sync also removes installed packages
@@ -1548,8 +1554,8 @@ Imports record SHA-256, MD5, package metadata, and the original path. Repeated
 imports skip unchanged files when their cached blob still exists; `--refresh`
 reads and hashes them again. Imported packages are available to search and
 installation even after the originals are deleted. Cache reads verify the
-SHA-256 and installation also checks MD5. Local index files and cache
-prune command are not implemented yet.
+SHA-256 and installation also checks MD5. Local index files are not
+implemented yet.
 
 Remote package installs check the cache by name, version, and the feed's MD5
 before downloading. A single distinct SHA-256 match is verified and reused,
@@ -1584,6 +1590,17 @@ terminal it fails and names `--yes`. A downloaded copy this same command
 removes does not count. A name or version that matches nothing is an error and
 nothing is removed. `--json` gives `removed` (the entries, with SHA-256 and
 origin) and `archives_deleted` (count and bytes).
+
+`lvpm cache prune` removes every archive no entry and no index refers to: the
+ones `cache list` counts as held for sync. It prints how many it removed and
+how much space that freed, and touches no entry, installed package,
+`lvpm.toml` or `lvpm.lock`. Do not run it while another `lvpm` command is
+downloading or syncing: an archive that command has stored but not yet used
+counts as unreferenced, and the command then fails with a missing-archive
+error. An archive `lvpm.lock` needs is fetched again by
+the next `lvpm sync`; an import has an entry, so it is never pruned. Only zip
+archives count: index bodies and listings are text and stay. `--json` gives
+`archives_deleted` (count and bytes).
 
 ## Refreshing the index cache
 
