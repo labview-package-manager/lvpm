@@ -283,7 +283,7 @@ pub fn cache_removal_needed(needed: &[(String, String)]) -> String {
     let list: Vec<String> = needed.iter().map(|(n, v)| format!("{n} {v}")).collect();
     // The names come from archives: no escape reaches the terminal.
     printable(format!(
-        "lvpm.lock lists {}, which no downloaded copy backs: only an import supplies it",
+        "lvpm.lock lists {}, and no downloaded copy of it would stay in the cache",
         list.join(", ")
     ))
 }

@@ -144,6 +144,13 @@ pub struct CacheEntry {
     pub sha256: String,
 }
 
+impl CacheEntry {
+    /// The `packages` row key, `UNIQUE(name, version, source_ref)`.
+    pub fn key(&self) -> (&str, &str, &str) {
+        (&self.name, &self.version, &self.origin)
+    }
+}
+
 /// A count of archives and the bytes they take on disk.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct Archives {
@@ -266,14 +273,13 @@ impl Cache {
     /// import shortcuts that pointed at it. Returns the archives deleted.
     /// Installed packages, indexes and the manifest are not touched.
     pub fn remove_entries(&self, entries: &[CacheEntry]) -> Result<Archives> {
-        // The write lock is held from here to the commit, so no writer records
-        // a reference to an archive between the check below and its removal.
+        // The write lock is held from here to the commit, so no package row is
+        // recorded for an archive between the check below and its removal.
+        // shortcut: `record` writes index-body rows without this lock, which
+        // matters only if an index body is byte-identical to an archive.
         let transaction = self.write_transaction()?;
         let mut seen = std::collections::HashSet::new();
-        for entry in entries
-            .iter()
-            .filter(|e| seen.insert((&e.name, &e.version, &e.origin)))
-        {
+        for entry in entries.iter().filter(|e| seen.insert(e.key())) {
             let rows_deleted = transaction.execute(
                 // The sha256 pins the row the plan listed: a concurrent import
                 // may have replaced it since.
@@ -737,7 +743,8 @@ fn is_zip(path: &Path) -> bool {
         .is_ok_and(|()| magic == *b"PK\x03\x04")
 }
 
-/// Put archives moved aside by `remove_entries` back where they were.
+/// Put archives moved aside by `remove_entries` back where they were: best
+/// effort, the caller is already returning the error that made it necessary.
 fn restore(staged: &[(PathBuf, PathBuf, u64)]) {
     for (blob, aside, _) in staged {
         std::fs::rename(aside, blob).ok();
@@ -953,8 +960,9 @@ mod tests {
             .unwrap();
         let listed = c.find("a", None).unwrap();
         assert_eq!(listed.len(), 2);
-        // Another process imports a different archive under the first entry's key.
-        c.record_import(Path::new("a.vip"), None, &entry, &second, "m")
+        // Another process imports a different archive under the LAST entry's key,
+        // so the first row is already deleted when the stale one is met.
+        c.record_import(Path::new("b.vip"), None, &entry, &first, "m")
             .unwrap();
 
         let error = c.remove_entries(&listed).unwrap_err();
@@ -964,6 +972,34 @@ mod tests {
         );
         assert_eq!(c.find("a", None).unwrap().len(), 2, "rolled back");
         assert!(c.blob_path(&first).is_file() && c.blob_path(&second).is_file());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn an_archive_an_index_refers_to_survives_and_a_duplicate_entry_is_removed_once() {
+        let root = temp_root("remove-sources");
+        let c = Cache::open(&root).unwrap();
+        let entry = LocalEntry {
+            name: "a".into(),
+            version: "1.0".into(),
+            display_name: None,
+            requires: Vec::new(),
+            lv_min: None,
+        };
+        let sha = c.store(b"PK\x03\x04indexed").unwrap();
+        c.record_import(Path::new("a.vip"), None, &entry, &sha, "m")
+            .unwrap();
+        c.db.execute(
+            "INSERT INTO sources (ref, kind, base_url, sha256, fetched_at) VALUES ('feed', 'x', 'http://feed', ?1, 0)",
+            params![sha],
+        )
+        .unwrap();
+
+        let listed = c.find("a", None).unwrap();
+        let twice = [listed[0].clone(), listed[0].clone()];
+        assert_eq!(c.remove_entries(&twice).unwrap(), Archives::default());
+        assert!(c.blob_path(&sha).is_file(), "an index still refers to it");
+        assert!(c.find("a", None).unwrap().is_empty());
         std::fs::remove_dir_all(&root).ok();
     }
 

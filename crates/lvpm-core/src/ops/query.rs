@@ -292,10 +292,7 @@ pub fn cache_remove_plan(env: &OpEnv, targets: &[String]) -> Result<CacheRemoval
             }
         }
         for entry in found {
-            let known = |e: &crate::cache::CacheEntry| {
-                (&e.name, &e.version, &e.origin) == (&entry.name, &entry.version, &entry.origin)
-            };
-            if !entries.iter().any(known) {
+            if !entries.iter().any(|e| e.key() == entry.key()) {
                 entries.push(entry);
             }
         }
@@ -304,7 +301,7 @@ pub fn cache_remove_plan(env: &OpEnv, targets: &[String]) -> Result<CacheRemoval
     let lock_path = env
         .manifest_for(None, None)?
         .map(|(manifest, _)| manifest.with_file_name(crate::lockfile::FILE_NAME));
-    let locked = match lock_path {
+    let lockfile = match lock_path {
         Some(path) => match crate::lockfile::Lockfile::read(&path) {
             Ok(lock) => Some(lock),
             Err(why)
@@ -321,18 +318,21 @@ pub fn cache_remove_plan(env: &OpEnv, targets: &[String]) -> Result<CacheRemoval
         },
         None => None,
     };
-    let all = cache.contents(None)?.entries;
+    let cached = cache.contents(None)?.entries;
     let mut needed_by_lock = Vec::new();
     for entry in &entries {
-        // A downloaded entry this command removes backs nothing afterwards.
-        let downloaded = all.iter().any(|e| {
-            e.kind == crate::cache::EntryKind::Downloaded
-                && e.sha256 == entry.sha256
-                && !entries
-                    .iter()
-                    .any(|r| (&r.name, &r.version, &r.origin) == (&e.name, &e.version, &e.origin))
-        });
-        let in_lock = locked.as_ref().is_some_and(|lock| {
+        // A downloaded copy of this version that stays once the command is
+        // done: one this command removes backs nothing afterwards.
+        let download_left = || {
+            cached.iter().any(|e| {
+                e.kind == crate::cache::EntryKind::Downloaded
+                    && e.sha256 == entry.sha256
+                    && same_name(&e.name, &entry.name)
+                    && e.version == entry.version
+                    && !entries.iter().any(|r| r.key() == e.key())
+            })
+        };
+        let in_lock = lockfile.as_ref().is_some_and(|lock| {
             lock.packages.iter().any(|p| {
                 same_name(&p.name, &entry.name)
                     && crate::version::Version::parse(&p.version)
@@ -343,7 +343,7 @@ pub fn cache_remove_plan(env: &OpEnv, targets: &[String]) -> Result<CacheRemoval
         let pair = (entry.name.clone(), entry.version.clone());
         if entry.kind == crate::cache::EntryKind::Imported
             && in_lock
-            && !downloaded
+            && !download_left()
             && !needed_by_lock.contains(&pair)
         {
             needed_by_lock.push(pair);

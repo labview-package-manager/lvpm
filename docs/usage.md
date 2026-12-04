@@ -1522,7 +1522,7 @@ imports skip unchanged files when their cached blob still exists; `--refresh`
 reads and hashes them again. Imported packages are available to search and
 installation even after the originals are deleted. Cache reads verify the
 SHA-256 and installation also checks MD5. Local index files and cache
-list/remove/prune commands are not implemented yet.
+prune command are not implemented yet.
 
 Remote package installs check the cache by name, version, and the feed's MD5
 before downloading. A single distinct SHA-256 match is verified and reused,
@@ -1546,16 +1546,17 @@ any, the archives held for sync: copies `sync` kept that no entry describes.
 
 `lvpm cache remove <name>[@<version>]...` removes every entry of a name, or of
 one version, whether it was imported or downloaded, and then each archive no
-other entry refers to. It says what each entry was (imported from a file,
-downloaded from a URL). Installed packages, `lvpm.toml`, `lvpm.lock` and the
-package indexes stay as they are. A downloaded version comes back by a fresh
-download the next time `lvpm sync` needs it. An import that no source lists
-cannot be fetched again: when the project's `lvpm.lock` lists that version at
-the import's SHA-256, and no downloaded copy of it is in the cache, `remove`
-asks first, and with no terminal it fails and names `--yes`. A downloaded copy
-this same command removes does not count. A name or version that matches
-nothing is an error and nothing is removed. `--json` gives `removed` (the entries, with SHA-256 and origin) and
-`archives_deleted` (count and bytes).
+other entry or index refers to. It says what each entry was (imported from a
+file, downloaded from a URL). Installed packages, `lvpm.toml`, `lvpm.lock` and
+the package indexes stay as they are. A downloaded version comes back by a
+fresh download the next time `lvpm sync` needs it, when a source still lists
+it. An import can be fetched again only from a source that lists it: when the
+project's `lvpm.lock` lists that version at the import's SHA-256, and no
+downloaded copy of it would stay in the cache, `remove` asks first, and with no
+terminal it fails and names `--yes`. A downloaded copy this same command
+removes does not count. A name or version that matches nothing is an error and
+nothing is removed. `--json` gives `removed` (the entries, with SHA-256 and
+origin) and `archives_deleted` (count and bytes).
 
 ## Refreshing the index cache
 

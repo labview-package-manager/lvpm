@@ -758,7 +758,8 @@ enum CacheCmd {
     /// Take packages out of the cache: every entry of each `name`, or of
     /// `name@version`, imported or downloaded, and the archives nothing else
     /// refers to. Installed packages, lvpm.toml and lvpm.lock stay as they
-    /// are. Asks first when lvpm.lock can get a version only from an import.
+    /// are. Asks first when lvpm.lock lists a version and no downloaded copy of it
+    /// would stay in the cache.
     Remove {
         /// `name` for every version, or `name@version`.
         #[arg(required = true)]

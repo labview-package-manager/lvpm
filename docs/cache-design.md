@@ -251,9 +251,9 @@ CREATE VIRTUAL TABLE packages_fts USING fts5(
   to the `sha256` index (see "MD5 vs SHA-256" below).
 - `source_kind`/`source_ref` say _why_ a blob is in the cache: fetched from a
   named feed, added from a local file via `lvpm cache add`, or contributed by
-  a registered local index (see `lvpm cache add` below). Removing a source
-  (`lvpm cache remove <path>`) can use this to know what it owns, though
-  removal never deletes shared bytes another row still points at.
+  a registered local index (see `lvpm cache add` below). `lvpm cache remove
+  <name>[@<version>]` takes rows out by name and version, and never deletes
+  shared bytes another row still points at.
 
 ### `remote_files` — HTTP cache for `index.vipr` / `vipm.ogpd`
 
@@ -383,7 +383,8 @@ source_ref IN (...)` — a DB read — instead of from `parse_into()` — a
 ## `lvpm cache add`: what replaces `--repo`
 
 Implemented now: single `.vip`/`.ogp` files and non-recursive directories.
-The local index registration and list/remove commands below remain planned.
+The local index registration below remains planned; `lvpm cache list` and
+`lvpm cache remove <name>[@<version>]` are implemented (see usage.md).
 
 The `--repo <URL-or-DIR>` flag is gone: it was per-invocation and
 per-command; nothing persisted. `lvpm cache
@@ -397,7 +398,7 @@ $ lvpm cache add C:\my\packages\some_lib-1.2.3.vip     # one local .vip -> cache
 $ lvpm cache add C:\my\packages\                        # a folder of .vip files -> cache, each one
 $ lvpm cache add C:\my\packages\index.vipr               # a local index file -> registered feed
 $ lvpm cache list
-$ lvpm cache remove C:\my\packages\
+$ lvpm cache remove some_lib@1.2.3                     # entries of one version, and archives nothing else uses
 ```
 
 - A single `.vip`/`.ogp`: hashed, copied into `content/`, a `packages` row

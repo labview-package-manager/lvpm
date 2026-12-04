@@ -11,6 +11,12 @@ Feature: lvpm cache remove takes a package out of the cache
     And the output names "alpha 1.0" and the file it was imported from
     And the cache holds "alpha" 2.0 and not "alpha" 1.0
 
+  Scenario: a target named twice is removed once
+    Given "alpha" 1.0 was imported with "lvpm cache add"
+    When I run "lvpm cache remove alpha alpha@1.0"
+    Then the command succeeds
+    And the cache holds no entry for "alpha"
+
   Scenario: a bare name removes every version
     Given "alpha" 1.0 and "alpha" 2.0 were imported with "lvpm cache add"
     When I run "lvpm cache remove alpha"
@@ -63,6 +69,15 @@ Feature: lvpm cache remove takes a package out of the cache
     When I run "lvpm cache remove alpha" with no terminal
     Then the command fails naming "lvpm.lock" and "next: lvpm cache remove alpha --yes"
     And the cache holds "alpha" 2.0
+    And nothing changed
+
+  Scenario: --json gives no terminal to ask in
+    Given "alpha" 1.0 was imported with "lvpm cache add" and no source lists it
+    And the project depends on "alpha" "*" and lvpm.lock is current
+    And lvpm.toml and lvpm.lock are noted
+    When I run "lvpm cache remove alpha --json"
+    Then the command fails naming "--json gives no terminal to ask in" and "--yes"
+    And the cache holds "alpha" 1.0
     And nothing changed
 
   Scenario: --yes removes it anyway
