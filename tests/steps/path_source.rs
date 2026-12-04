@@ -115,3 +115,15 @@ async fn installed_in_clone(world: &mut CliWorld, name: String, version: String)
 async fn the_command_fails(world: &mut CliWorld) {
     world.assert_failed();
 }
+
+#[given(regex = r#"^the project folder "([^"]+)" holds a file "([^"]+)"$"#)]
+async fn folder_holds_a_file(world: &mut CliWorld, folder: String, file: String) {
+    let folder = world.project_file(&folder);
+    std::fs::create_dir_all(&folder).expect("create the folder");
+    std::fs::write(folder.join(file), b"not a package").expect("write the file");
+}
+
+#[then("dest holds no installed package")]
+async fn nothing_installed(world: &mut CliWorld) {
+    assert!(world.installed().is_empty(), "{:?}", world.installed());
+}

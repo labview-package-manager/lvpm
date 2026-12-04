@@ -37,6 +37,7 @@ Feature: a [sources] entry can be a folder inside the project (#101)
     When I run "lvpm sync --prefix dest"
     Then the command fails
     And the error says "does not match"
+    And dest holds no installed package
 
   Scenario: a path source hides a later source (first-source-wins)
     Given the project folder "deps" holds "alpha" 1.0
@@ -98,3 +99,23 @@ Feature: a [sources] entry can be a folder inside the project (#101)
     When I run "lvpm lock"
     Then the command succeeds
     And lvpm.lock takes "alpha" 1.0 with its SHA-256
+
+  Scenario: a path source outranks a hosted source listed before it
+    Given a project with labview "2024" whose [sources] are "first" then "second"
+    And "first" lists "alpha" 2.0
+    And the project folder "deps" holds "alpha" 1.0
+    And lvpm.toml has the path source "vendored" for "deps"
+    And the project depends on "alpha" "*"
+    When I run "lvpm lock"
+    Then the command succeeds
+    And lvpm.lock takes "alpha" 1.0 with its SHA-256
+
+  Scenario: subfolders and other files in the folder are not listed
+    Given the project folder "deps/sub" holds "alpha" 1.0
+    And the project folder "deps" holds "beta" 1.0
+    And the project folder "deps" holds a file "notes.txt"
+    And lvpm.toml has the path source "vendored" for "deps"
+    And the project depends on "alpha" "*"
+    When I run "lvpm lock"
+    Then the command fails
+    And the error says "alpha"

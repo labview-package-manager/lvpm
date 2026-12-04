@@ -2698,3 +2698,38 @@ mod path_source_link_tests {
         assert!(error.to_string().contains("leads out of the project"));
     }
 }
+
+#[cfg(test)]
+mod path_source_folder_link_tests {
+    use super::*;
+
+    /// A folder link at `link` to `target`: a junction on Windows, which needs
+    /// no privilege.
+    fn link_folder(target: &Path, link: &Path) {
+        #[cfg(windows)]
+        {
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(link)
+                .arg(target)
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_is_a_link_out_of_the_project_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        link_folder(outside.path(), &root.path().join("deps"));
+        let feeds = vec![("v".to_string(), Feed::Path("deps".to_string()))];
+        let error = path_sources(&feeds, root.path()).unwrap_err();
+        assert!(
+            error.to_string().contains("leads out of the project"),
+            "{error:#}"
+        );
+    }
+}
