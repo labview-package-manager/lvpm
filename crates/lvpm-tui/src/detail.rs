@@ -186,6 +186,7 @@ mod tests {
             source: "https://feed.example".into(),
             released: None,
             index_pin: None,
+            imported_from: None,
         }
     }
 

@@ -523,6 +523,7 @@ fn github_entry(fake: &GitHubFake) -> Entry {
         released: None,
         source: index::github_source(REPO),
         index_pin: None,
+        imported_from: None,
     }
 }
 

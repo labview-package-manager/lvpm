@@ -1174,6 +1174,7 @@ Requires=\"bar>=?\"",
             source: source.to_string(),
             released: None,
             index_pin: None,
+            imported_from: None,
         };
 
         let names = names_of_every_feed(&[listed("ni"), listed("jki")], &["ni", "jki"]).unwrap();

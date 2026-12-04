@@ -204,6 +204,7 @@ impl Renderer {
             Event::LockHashing { .. }
             | Event::GitHubListed { .. }
             | Event::RequirementUnresolved { .. }
+            | Event::ImportLocked { .. }
             | Event::HeldBack { .. }
             | Event::LockChanged { .. }
             | Event::LockWritten { .. }

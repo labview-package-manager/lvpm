@@ -331,6 +331,7 @@ mod tests {
             released: None,
             source,
             index_pin: None,
+            imported_from: None,
         }
     }
 

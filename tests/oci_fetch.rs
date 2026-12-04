@@ -25,6 +25,7 @@ fn entry(registry: &Registry, manifest: &str) -> Entry {
         source: format!("oci://{}/team", registry.host()),
         released: None,
         index_pin: None,
+        imported_from: None,
     }
 }
 

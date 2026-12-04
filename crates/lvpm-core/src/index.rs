@@ -107,6 +107,10 @@ pub struct Entry {
     /// source.
     #[serde(skip)]
     pub index_pin: Option<IndexPin>,
+    /// The file an imported archive came from (`packages.source_ref`); `None`
+    /// for every other entry.
+    #[serde(skip)]
+    pub imported_from: Option<String>,
 }
 
 /// What a community index entry file says about one version, beyond what a
@@ -227,6 +231,7 @@ fn local_entry(entry: LocalEntry, url: String, md5: Option<String>) -> Entry {
         source: String::new(),
         released: None,
         index_pin: None,
+        imported_from: None,
     }
 }
 
@@ -369,6 +374,7 @@ pub(crate) fn entry_from_bytes(path: &Path, bytes: &[u8]) -> Result<Entry> {
         source: String::new(),
         released: None,
         index_pin: None,
+        imported_from: None,
     })
 }
 
@@ -716,9 +722,11 @@ fn read_each(
         index_fetch,
         index_parse,
     } = source_set;
-    // The rank of what a source lists: the cache and the local folders first,
-    // then each `extra` by its line, then the public indexes, then OCI. The
-    // entries are sorted by it (stably) once every source is read.
+    // The rank of what a source lists: the local folders first, then each
+    // `extra` by its line, then the public indexes, then OCI. The entries are
+    // sorted by it (stably) once every source is read. Imports are read at
+    // LOCAL_RANK only so that sort keeps their newest-first order; they take
+    // no rank, and first_source_wins sets them apart (ADR 11).
     let (defaults_rank, oci_rank) = (extra.len() + 1, extra.len() + 2);
     let mut entries: Vec<(usize, Entry)> = Vec::new();
     let mut sources = Vec::new();
@@ -726,6 +734,7 @@ fn read_each(
     for package in cache.imported_packages()? {
         let entry = Entry {
             source: CACHE_SOURCE.to_string(),
+            imported_from: Some(package.source_ref),
             ..local_entry(
                 package.entry,
                 format!("cache:{}", package.sha256),
@@ -822,7 +831,7 @@ fn read_each(
     Ok(Loaded { index, sources })
 }
 
-/// The rank of the cache and the local folders: before every remote source.
+/// The rank of the local folders: before every remote source.
 const LOCAL_RANK: usize = 0;
 
 fn at_rank(rank: usize, found: Vec<Entry>) -> impl Iterator<Item = (usize, Entry)> {
@@ -1024,17 +1033,40 @@ fn oci_entry(feed: &OciFeed, repository: &str, package: &Package) -> Option<Entr
         source: feed.url.to_string(),
         released: note(oci::ANNOTATION_CREATED).and_then(crate::released::parse_rfc3339),
         index_pin: None,
+        imported_from: None,
     })
 }
 
 /// `entries` in source order, cut down to one source per name. A name in
 /// `owners` is source-pinned: it keeps only the entries whose `source` is its
-/// owner, so the cache, a local folder and every other feed lose it even when
+/// owner, so an import, a local folder and every other feed lose it even when
 /// they list it first. Any other name keeps the entries of the first source
 /// that lists it, and a later source never adds versions (ADR 4). The two
 /// public defaults count as one source (ADR 9): a name both list keeps the
 /// versions of both, and a version both list is kept once, from NI's.
+///
+/// An import is no source and takes no rank (ADR 11): it never decides which
+/// source wins. It adds a version of an unpinned name that the winning source
+/// does not list, and a name only imports list is taken from them. `entries`
+/// holds the imports newest first (`imported_packages`), so the first import
+/// of a version is the one kept.
 fn first_source_wins(entries: Vec<Entry>, owners: &Owners) -> Vec<Entry> {
+    let (imports, entries): (Vec<_>, Vec<_>) =
+        (entries.into_iter()).partition(|entry| entry.imported_from.is_some());
+    let mut kept = declared_first_source_wins(entries, owners);
+    for import in imports {
+        let key = crate::project::name_key(&import.name);
+        let held = |entry: &Entry| {
+            crate::project::name_key(&entry.name) == key && entry.version == import.version
+        };
+        if !owners.contains_key(&key) && !kept.iter().any(held) {
+            kept.push(import);
+        }
+    }
+    kept
+}
+
+fn declared_first_source_wins(entries: Vec<Entry>, owners: &Owners) -> Vec<Entry> {
     let mut first_listed: HashMap<String, String> = HashMap::new();
     // Compared as versions, so NI's `1.0` and JKI's `1.0.0` are one version.
     let mut public_versions: HashMap<String, Vec<Version>> = HashMap::new();
@@ -1236,6 +1268,7 @@ fn parse_into(body: &str, base_url: &str, out: &mut Vec<Entry>) {
                 .get("Package.Release Date")
                 .and_then(|s| crate::released::parse(s)),
             index_pin: None,
+            imported_from: None,
         });
     };
 
@@ -1341,6 +1374,7 @@ mod tests {
             released: None,
             source: github_source("o/r"),
             index_pin: None,
+            imported_from: None,
         };
         assert_eq!(entry.source, "github:o/r");
         assert_eq!(github_repo(&entry), Some("o/r"));
@@ -1948,6 +1982,7 @@ Package.Display Name=A Thing
             source: String::new(),
             released: None,
             index_pin: None,
+            imported_from: None,
         }
     }
 
@@ -2370,6 +2405,60 @@ Package.URL=bar-3.0.vip
     }
 
     #[test]
+    fn an_import_adds_a_version_and_hides_no_source() {
+        let listed = |version: &str, source: &str| Entry {
+            name: "alpha".into(),
+            version: Version::parse(version),
+            source: source.to_string(),
+            imported_from: (source == CACHE_SOURCE).then(|| "a.vip".to_string()),
+            ..Entry::default()
+        };
+        // The public default is the first source here, as it is for a project
+        // with no `[sources]`: the import must not take its name from it.
+        let public = SOURCES[0].0;
+        let kept = |entries: Vec<Entry>| -> Vec<(String, String)> {
+            first_source_wins(entries, &HashMap::new())
+                .iter()
+                .map(|e| (e.version.to_string(), e.source.clone()))
+                .collect()
+        };
+        let pair = |version: &str, source: &str| (version.to_string(), source.to_string());
+
+        // An import of a version the source lists is dropped; another is added.
+        assert_eq!(
+            kept(vec![
+                listed("1.0", CACHE_SOURCE),
+                listed("2.0", CACHE_SOURCE),
+                listed("2.0", public),
+                listed("3.0", public),
+            ]),
+            [
+                pair("2.0", public),
+                pair("3.0", public),
+                pair("1.0", CACHE_SOURCE)
+            ]
+        );
+        // The first import of a version (the newest, see `imported_packages`)
+        // is the one kept.
+        let from = |file: &str| Entry {
+            imported_from: Some(file.into()),
+            ..listed("1.0", CACHE_SOURCE)
+        };
+        let twice = first_source_wins(vec![from("newer.vip"), from("older.vip")], &HashMap::new());
+        let files: Vec<_> = twice.iter().map(|e| e.imported_from.as_deref()).collect();
+        assert_eq!(files, [Some("newer.vip")]);
+        // A name only imports list is taken from them.
+        assert_eq!(
+            kept(vec![listed("1.0", CACHE_SOURCE)]),
+            [pair("1.0", CACHE_SOURCE)]
+        );
+        // A pinned name ignores imports (ADR 11 point 6).
+        let pinned = HashMap::from([("alpha".to_string(), Some("first".to_string()))]);
+        let from_import = first_source_wins(vec![listed("1.0", CACHE_SOURCE)], &pinned);
+        assert!(from_import.is_empty());
+    }
+
+    #[test]
     fn a_source_pin_naming_an_unknown_source_matches_no_entry_and_does_not_fall_back() {
         let owners = owners(
             &[(
@@ -2404,7 +2493,7 @@ Package.URL=bar-3.0.vip
     }
 
     #[test]
-    fn an_imported_archive_wins_over_a_local_folder() {
+    fn an_imported_archive_adds_its_version_to_a_local_folders_name() {
         let (root, _cache) = test_cache("import-over-folder");
         let imports = root.join("imports");
         let folder = root.join("folder");
@@ -2436,9 +2525,14 @@ Package.URL=bar-3.0.vip
         // sync's archive lookup keeps every source, so a locked copy is found.
         let lookup = load(&root, false, &[], &folders, false, &NullSink).unwrap();
 
-        assert_eq!(resolved.entries.len(), 1);
-        assert_eq!(resolved.entries[0].version.to_string(), "1.0.0");
-        assert_eq!(resolved.entries[0].source, CACHE_SOURCE);
+        // The folder wins the name; the import adds the version it lacks.
+        let versions: Vec<(String, bool)> = (resolved.entries.iter())
+            .map(|entry| (entry.version.to_string(), entry.source == CACHE_SOURCE))
+            .collect();
+        assert_eq!(
+            versions,
+            [("2.0.0".to_string(), false), ("1.0.0".to_string(), true)]
+        );
         assert_eq!(lookup.entries.len(), 2);
         std::fs::remove_dir_all(root).ok();
     }

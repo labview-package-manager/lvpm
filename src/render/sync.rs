@@ -273,7 +273,8 @@ fn archives_text(problems: &[LockedArchiveProblem]) -> String {
         text.push_str("\n  ");
         text.push_str(&match fault {
             ArchiveFault::NotFound => format!(
-                "{name} {version}: no archive with SHA-256 {sha256} is in the cache or in any source"
+                "{name} {version}: no archive with SHA-256 {sha256} is in the cache or in any source. This version may exist only as a file \
+                 imported on the machine that locked it"
             ),
             ArchiveFault::Unfetched { reason, in_full } => {
                 super::lock::unfetched_line(name, version, reason, *in_full)

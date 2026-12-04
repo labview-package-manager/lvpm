@@ -97,6 +97,8 @@ pub struct CachedPackage {
     pub entry: LocalEntry,
     pub sha256: String,
     pub md5: String,
+    /// Where the import came from: a file path, or `p.vipc!/...`.
+    pub source_ref: String,
 }
 
 /// What the content store holds under a digest.
@@ -507,22 +509,24 @@ impl Cache {
     /// Remote downloads are excluded: their availability is still decided by feeds.
     pub(crate) fn imported_packages(&self) -> Result<Vec<CachedPackage>> {
         let mut statement = self.db.prepare(
-            "SELECT entry, sha256, md5 FROM packages WHERE source_kind='local-add-cache' ORDER BY name, version, source_ref",
+            "SELECT entry, sha256, md5, source_ref FROM packages WHERE source_kind='local-add-cache' ORDER BY added_at DESC, rowid DESC",
         )?;
         let rows = statement.query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
             ))
         })?;
         let mut packages = Vec::new();
         for row in rows {
-            let (entry, sha256, md5) = row?;
+            let (entry, sha256, md5, source_ref) = row?;
             packages.push(CachedPackage {
                 entry: serde_json::from_str(&entry)?,
                 sha256,
                 md5,
+                source_ref,
             });
         }
         Ok(packages)

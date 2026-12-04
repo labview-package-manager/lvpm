@@ -1339,6 +1339,7 @@ mod tests {
                         source: String::new(),
                         released: None,
                         index_pin: None,
+                        imported_from: None,
                     },
                     expected_sha256: expected_sha256.map(str::to_string),
                 }],
@@ -1523,6 +1524,7 @@ mod tests {
             source: String::new(),
             released: None,
             index_pin: None,
+            imported_from: None,
         }
     }
 
