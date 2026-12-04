@@ -11,7 +11,7 @@ are not stored in the content store automatically. `lvpm cache add` imports
 local `.vip`/`.ogp` files or directories into the content store and `packages`.
 `fetch.rs` checks remote package requests against `packages` before downloading
 and stores verified downloads. `feed_entries`, FTS search, local feed
-registration, and cache prune remain design only.
+registration remain design only; `cache prune` is implemented.
 
 ### Local directory metadata cache (implemented)
 
@@ -46,7 +46,8 @@ every imported archive. Imported entries are loaded into the existing
 in-memory search/resolver; their `cache:<sha256>` location is read through
 `Cache::load()` during installation, independently of the original path.
 Deleting originals leaves the inventory and blobs intact. Stale local-file
-rows and unreferenced blobs can be handled by a future prune command.
+rows remain: `lvpm cache prune` and `lvpm cache remove` delete only the rows
+linked to an archive they delete.
 
 ## Goals
 
@@ -79,8 +80,8 @@ rows and unreferenced blobs can be handled by a future prune command.
   blob in `content/` is expected to have a `packages` (or `remote_files`) row
   pointing at it, so "what can be deleted", "what's unreferenced", "what's
   older than N days" are SQL queries against that DB, not a directory walk.
-  `lvpm cache prune` / `lvpm cache clean` / `lvpm cache rm <name>` and similar
-  are future commands built on it, not designed here — siblings of `lvpm
+  `lvpm cache clean` and similar are future commands built on it, not
+  designed here — siblings of `lvpm
 cache add` under the same `cache` subcommand group.
 - Locking/concurrency between two `lvpm` processes writing the same cache
   entry at once (npm cacache handles this with a temp-file-then-rename
@@ -164,7 +165,7 @@ fresh each build.
 - Write ordering matters for crash-safety: the blob lands in `content/`
   _before_ the `packages` (or `remote_files`) row is inserted. A crash
   between the two leaves an orphaned, harmless blob (nothing points at it
-  yet, later swept up by the eventual `lvpm cache prune`) rather than a row
+  yet, later swept up by `lvpm cache prune`) rather than a row
   that promises bytes that were never actually made durable.
 
 ## The SQLite index (`lvpm-cache.db`)
@@ -390,8 +391,8 @@ The `--repo <URL-or-DIR>` flag is gone: it was per-invocation and
 per-command; nothing persisted. `lvpm cache
 add` registers a source once, and every later command sees it — the local
 counterpart to how the public feeds are always-on, and the first of a
-`lvpm cache <verb>` family that also holds `list`/`remove` here and, later,
-`prune`/`clean` (see Non-goals):
+`lvpm cache <verb>` family that also holds `list`/`remove`/`prune` here and,
+later, `clean` (see Non-goals):
 
 ```console
 $ lvpm cache add C:\my\packages\some_lib-1.2.3.vip     # one local .vip -> cache, content-addressed

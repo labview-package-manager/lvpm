@@ -773,6 +773,11 @@ enum CacheCmd {
         #[arg(required = true)]
         targets: Vec<String>,
     },
+    /// Remove every archive no cache entry and no index refers to (the ones
+    /// `cache list` counts as held for sync) and say how many and how much
+    /// space that freed. Entries, installed packages, lvpm.toml and lvpm.lock
+    /// stay as they are; `sync` fetches an archive it needs again.
+    Prune,
     /// Fetch the package indexes again: the public NI and JKI indexes,
     /// lvpm.toml's [sources] (a github: index for the project's dependencies
     /// only), and re-read each sources.local folder. Each feed is a
@@ -1333,6 +1338,11 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
             let deleted = ops::query::cache_remove(&env, &plan.entries)?;
             let result = json!({ "removed": plan.entries, "archives_deleted": deleted });
             Report::new(render::query::cache_remove(&plan.entries, deleted), result)
+        }
+        Cmd::Cache(CacheCmd::Prune) => {
+            let deleted = ops::query::cache_prune(&env)?;
+            let result = json!({ "archives_deleted": deleted });
+            Report::new(render::query::cache_prune(deleted), result)
         }
         Cmd::Cache(CacheCmd::Add { path }) => {
             let imports = ops::query::cache_add(&env, path)?;

@@ -355,6 +355,11 @@ pub fn cache_remove_plan(env: &OpEnv, targets: &[String]) -> Result<CacheRemoval
     })
 }
 
+/// Remove the archives no entry refers to; what was deleted comes back.
+pub fn cache_prune(env: &OpEnv) -> Result<crate::cache::Archives> {
+    Cache::open(&env.config.cache)?.prune()
+}
+
 /// Remove `entries`; the archives deleted come back.
 pub fn cache_remove(
     env: &OpEnv,
