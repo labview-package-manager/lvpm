@@ -201,7 +201,9 @@ pub fn list(installed: &[Manifest], in_venv: bool) -> String {
         .collect()
 }
 
-pub fn cache_add(imports: &[Import]) -> String {
+/// What `lvpm cache add` prints. `hint` is the `[sources]` line that would make
+/// a folder of the project readable on every clone; lvpm.toml is not edited.
+pub fn cache_add(imports: &[Import], hint: Option<&str>) -> String {
     let mut text: String = imports
         .iter()
         .map(|import| {
@@ -214,6 +216,12 @@ pub fn cache_add(imports: &[Import]) -> String {
         })
         .collect();
     text.push_str(&format!("{} package(s) processed\n", imports.len()));
+    if let Some(line) = hint {
+        text.push_str(&format!(
+            "this folder is in the project; to read it on every clone, add this line under \
+             [sources] in lvpm.toml:\n  {line}\n"
+        ));
+    }
     text
 }
 
@@ -682,10 +690,15 @@ mod tests {
             },
         ];
         assert_eq!(
-            cache_add(&imports),
+            cache_add(&imports, None),
             "imported a.vip sha256:ab\ncached b.vip sha256:cd\n2 package(s) processed\n"
         );
-        assert_eq!(cache_add(&[]), "0 package(s) processed\n");
+        assert_eq!(cache_add(&[], None), "0 package(s) processed\n");
+        assert_eq!(
+            cache_add(&[], Some("deps = { path = \"deps\" }")),
+            "0 package(s) processed\nthis folder is in the project; to read it on every clone, \
+             add this line under [sources] in lvpm.toml:\n  deps = { path = \"deps\" }\n"
+        );
     }
 
     #[test]

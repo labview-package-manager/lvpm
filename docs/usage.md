@@ -24,7 +24,7 @@
 | `lvpm relink <name>` / `--all`                       | Rerun the relink pass from the install manifests, without reinstalling                                                                       |
 | `lvpm run-hooks <name>` / `--all`                    | Run a package's PostInstall hook now, for one that failed or was skipped during install ([Install hooks](#install-hooks))                    |
 | `lvpm cache refresh`                                 | Fetch the package indexes again and re-read the local folders, so the next command sees new versions ([Refreshing the index cache](#refreshing-the-index-cache)) |
-| `lvpm cache add <path>`                              | Import a `.vip`, `.ogp` or `.lvpkg`, or every one in a folder, into the cache ([Package sources](#package-sources)) |
+| `lvpm cache add <path>`                              | Import a `.vip`, `.ogp` or `.lvpkg`, or every one in a folder, into the cache; inside a project it also prints the `[sources]` line to add ([Package sources](#package-sources)) |
 | `lvpm cache prune`                                   | Remove the archives no cache entry or index refers to, and say how much space that freed ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm cache remove <name>[@<version>]...`            | Take packages out of the cache, imported or downloaded, and the archives nothing else refers to ([What the cache holds](#what-the-cache-holds)) |
 | `lvpm cache list [<name>]`                           | Show what the cache holds: each package version, imported or downloaded, and where from ([What the cache holds](#what-the-cache-holds)) |
@@ -1549,6 +1549,8 @@ lvpm cache add D:\LabVIEW\Packages\some_lib-1.2.3.vip
 lvpm cache add D:\LabVIEW\Packages
 lvpm --refresh cache add D:\LabVIEW\Packages
 ```
+
+`cache add` never edits `lvpm.toml`: it works outside a project, and the cache is shared by every project. When the path is a folder inside the current project, or a file in one, it imports and then prints the `[sources]` line a clone needs, for example `deps = { path = "Dependencies" }`, unless `lvpm.toml` already has a path source for that folder.
 
 Imports record SHA-256, MD5, package metadata, and the original path. Repeated
 imports skip unchanged files when their cached blob still exists; `--refresh`

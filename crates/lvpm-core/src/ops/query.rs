@@ -11,7 +11,7 @@ use crate::fetch;
 use crate::index::{self, Entry, Import};
 use crate::install::{self, Manifest};
 use crate::paths;
-use crate::project::{PackageArg, same_name};
+use crate::project::{self, PackageArg, same_name};
 use crate::spec::Spec;
 use crate::target::LvTarget;
 use anyhow::{Context, Result, bail};
@@ -256,6 +256,46 @@ pub fn cache_add(env: &OpEnv, path: &Path) -> Result<Vec<Import>> {
     )
 }
 
+/// The `[sources]` line a clone would need for what `cache add` imported from
+/// `path`, when `path` is a folder (or a file in one) inside the current project
+/// and `lvpm.toml` has no path source for it yet: `name = { path = "folder" }`.
+/// `lvpm.toml` is never edited (ADR 11, point 12).
+pub fn cache_add_source_hint(env: &OpEnv, path: &Path) -> Option<String> {
+    let manifest = project::find_manifest(&paths::clean(&env.cwd))?;
+    let root = manifest.parent()?;
+    let given = paths::resolve(&env.cwd, path);
+    let folder = if given.is_dir() {
+        given
+    } else {
+        given.parent()?.to_path_buf()
+    };
+    // The real path: it resolves `..`, takes the on-disk case, and a link or
+    // junction out of the project (refused as a path source) lands outside.
+    let (real_root, real_folder) = (root.canonicalize().ok()?, folder.canonicalize().ok()?);
+    let steps: Option<Vec<&str>> = real_folder
+        .strip_prefix(&real_root)
+        .ok()?
+        .components()
+        .map(|step| match step {
+            std::path::Component::Normal(name) => name.to_str(),
+            _ => None,
+        })
+        .collect();
+    let folder = steps?.join("/");
+    if folder.is_empty() {
+        return None;
+    }
+    let text = std::fs::read_to_string(&manifest).ok()?;
+    let (edited, key) = crate::manifest_edit::set_path_source(&text, &folder).ok()?;
+    // toml_edit quotes a key or value that needs it (a space, a dot).
+    (edited != text).then(|| {
+        let key = toml_edit::Key::new(key).to_string();
+        let folder = toml_edit::Value::from(folder).to_string();
+        let folder = folder.trim();
+        format!("{key} = {{ path = {folder} }}")
+    })
+}
+
 /// What the cache holds: the entries of `name`, or of every package.
 pub fn cache_list(env: &OpEnv, name: Option<&str>) -> Result<crate::cache::Contents> {
     Cache::open(&env.config.cache)?.contents(name)
@@ -419,6 +459,26 @@ mod tests {
 
         env.flags.labview_bitness = None;
         assert_eq!(targets(&env).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn the_source_hint_is_valid_toml_for_a_folder_with_a_space_or_a_dot() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("lvpm.toml"), "[project]\nname = \"p\"\n").unwrap();
+        let cwd = dir.path().canonicalize().unwrap();
+        for folder in ["LabVIEW Packages", "pkgs.v2"] {
+            std::fs::create_dir(cwd.join(folder)).unwrap();
+            let env = OpEnv::new(
+                &NullSink,
+                env_with("cache", ".lv-venv", Vec::new()).config,
+                Vec::new(),
+                cwd.clone(),
+            );
+            let line = cache_add_source_hint(&env, &cwd.join(folder)).unwrap();
+            let doc: toml_edit::DocumentMut = format!("[sources]\n{line}\n").parse().unwrap();
+            let (_, source) = doc["sources"].as_table().unwrap().iter().next().unwrap();
+            assert_eq!(source["path"].as_str(), Some(folder), "{line}");
+        }
     }
 
     #[test]

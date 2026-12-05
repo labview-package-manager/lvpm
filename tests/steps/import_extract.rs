@@ -111,3 +111,29 @@ async fn depends_on(world: &mut CliWorld, name: String) {
         "{name} is not in [dependencies]: {manifest:?}"
     );
 }
+
+#[given(regex = r#"^the folder "([^"]+)" outside the project holds "([^"]+)" (\S+)$"#)]
+async fn outside_folder_holds(world: &mut CliWorld, folder: String, name: String, version: String) {
+    let package = fixture(&name, &version);
+    let folder = outside(world, &folder);
+    std::fs::create_dir_all(&folder).expect("create the folder");
+    std::fs::write(folder.join(package.file_name()), package.build_vip()).expect("write archive");
+}
+
+#[when(regex = r#"^I import the folder "([^"]+)" outside the project with "lvpm cache add"$"#)]
+async fn cache_add_outside(world: &mut CliWorld, folder: String) {
+    let folder = outside(world, &folder);
+    let output = world.sandbox.run_lvpm_in(
+        &world.sandbox.work_dir(),
+        &["cache", "add", &folder.display().to_string()],
+        None,
+    );
+    world.last_output = Some(world.sandbox.normalised(&output));
+    world.last_raw_output = Some(output);
+}
+
+#[then("nothing suggests a [sources] line")]
+async fn no_suggestion(world: &mut CliWorld) {
+    let printed = world.printed();
+    assert!(!printed.contains("[sources]"), "in:\n{printed}");
+}
