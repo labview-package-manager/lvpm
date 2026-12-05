@@ -752,8 +752,10 @@ pub fn check_record(roots: &Roots, manifest: &Manifest) -> Result<()> {
     Ok(())
 }
 
-/// Remove every file the manifest recorded, then prune directories this
-/// leaves empty. Directories that still hold anything are left alone.
+/// Remove every file the manifest recorded, except those another installed
+/// record still lists (the last package to list one removes it), then prune
+/// directories this leaves empty. Directories that still hold anything are
+/// left alone. The count is the files removed.
 pub fn uninstall(roots: &Roots, name: &str) -> Result<(usize, Manifest)> {
     let manifest = read_manifest(roots, name)?;
     check_record(roots, &manifest)?;
@@ -762,9 +764,15 @@ pub fn uninstall(roots: &Roots, name: &str) -> Result<(usize, Manifest)> {
 
     let stop_at = roots.application.clone();
 
+    let others: std::collections::HashSet<String> = list_installed(roots)?
+        .into_iter()
+        .filter(|m| m.name != manifest.name)
+        .flat_map(|m| m.files)
+        .collect();
+
     for f in &manifest.files {
         let p = PathBuf::from(f);
-        if p.exists() {
+        if p.exists() && !others.contains(f) {
             std::fs::remove_file(&p).with_context(|| format!("removing {}", p.display()))?;
             removed += 1;
         }
