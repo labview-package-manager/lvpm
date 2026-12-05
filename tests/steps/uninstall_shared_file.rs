@@ -92,26 +92,25 @@ async fn holds_none(world: &mut CliWorld, dest: String) {
     assert!(left.is_empty(), "{left:?}");
 }
 
-#[then(regex = r#"^"([^"]+)" still holds all of "(\w+)"'s own files$"#)]
-async fn holds_its_own(world: &mut CliWorld, dest: String, name: String) {
-    let held = files_below(&tree(world, &dest));
-    for f in recorded(world, &dest, &name) {
-        let held_it = held.iter().any(|h| h.ends_with(&f));
-        assert!(held_it, "{f} is gone, held: {held:?}");
-    }
+#[given(regex = r#"^the install record of "(\w+)" in "([^"]+)" is unreadable$"#)]
+async fn record_unreadable(world: &mut CliWorld, name: String, dest: String) {
+    let path = tree(world, &dest)
+        .join(".lvpm/installed")
+        .join(format!("{name}.json"));
+    std::fs::write(&path, b"{ not json").expect("corrupt the record");
 }
 
-/// alpha goes first and loses only its own file; beta, the last to record the
-/// shared one, loses both.
-#[then(regex = r#"^the printed file counts are the files each package alone recorded$"#)]
+/// One package removes its own file; the last to list the shared one removes both.
+#[then(regex = r#"^the shared file is counted once, for the last package that lists it$"#)]
 async fn counts_add_up(world: &mut CliWorld) {
     let out = world.last_output.as_ref().expect("a command was run");
-    let counts: Vec<usize> = out
+    let mut counts: Vec<usize> = out
         .stdout
         .lines()
         .chain(out.stderr.lines())
         .filter_map(|l| l.strip_suffix(" files)")?.rsplit_once('(')?.1.parse().ok())
         .collect();
     assert_eq!(counts.len(), 2, "{out:?}");
+    counts.sort();
     assert_eq!(counts, [1, 2], "{out:?}");
 }

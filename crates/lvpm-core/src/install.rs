@@ -752,6 +752,12 @@ pub fn check_record(roots: &Roots, manifest: &Manifest) -> Result<()> {
     Ok(())
 }
 
+/// A recorded path as compared between records: `\` as `/`, case folded
+/// (Windows paths are case-insensitive, and records may spell them either way).
+fn same_file_key(path: &str) -> String {
+    path.replace('\\', "/").to_lowercase()
+}
+
 /// Remove every file the manifest recorded, except those another installed
 /// record still lists (the last package to list one removes it), then prune
 /// directories this leaves empty. Directories that still hold anything are
@@ -764,15 +770,25 @@ pub fn uninstall(roots: &Roots, name: &str) -> Result<(usize, Manifest)> {
 
     let stop_at = roots.application.clone();
 
-    let others: std::collections::HashSet<String> = list_installed(roots)?
+    // An unreadable record may list a shared file: refuse rather than delete it.
+    let mut unreadable = Vec::new();
+    let installed = list_installed_noting(roots, &mut |p, _| unreadable.push(p.to_path_buf()))?;
+    if let Some(p) = unreadable.first() {
+        bail!(
+            "cannot tell whether another package still needs this one's files: its install record {} is unreadable; nothing was removed",
+            p.display()
+        );
+    }
+    let others: std::collections::HashSet<String> = installed
         .into_iter()
         .filter(|m| m.name != manifest.name)
         .flat_map(|m| m.files)
+        .map(|f| same_file_key(&f))
         .collect();
 
     for f in &manifest.files {
         let p = PathBuf::from(f);
-        if p.exists() && !others.contains(f) {
+        if p.exists() && !others.contains(&same_file_key(f)) {
             std::fs::remove_file(&p).with_context(|| format!("removing {}", p.display()))?;
             removed += 1;
         }
