@@ -51,8 +51,8 @@ Feature: sync restores a venv package whose recorded files are gone (labview-pac
     Given a local package "hooked" that declares a PostInstall hook and requires ""
     And lvpm.toml declares "hooked" in [dependencies]
     And "lvpm sync" has succeeded
-    And the install record of "hooked" says post_install "pending"
-    And one of hooked's files in the venv is deleted
+    Then the install record of "hooked" says post_install "pending"
+    Given one of hooked's files in the venv is deleted
     When I run "lvpm sync"
     Then the exit code is 0
     And all of hooked's files exist in the venv
