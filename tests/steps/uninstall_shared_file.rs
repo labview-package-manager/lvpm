@@ -96,13 +96,18 @@ async fn holds_none(world: &mut CliWorld, dest: String) {
 #[then(regex = r#"^the shared file is counted once, for the last package that lists it$"#)]
 async fn counts_add_up(world: &mut CliWorld) {
     let out = world.last_output.as_ref().expect("a command was run");
-    let mut counts: Vec<usize> = out
-        .stdout
-        .lines()
-        .chain(out.stderr.lines())
-        .filter_map(|l| l.strip_suffix(" files)")?.rsplit_once('(')?.1.parse().ok())
+    // `removed <name> <version> (<N> files)`; --all removes alpha first.
+    let counts: Vec<(String, usize)> = (out.stdout.lines().chain(out.stderr.lines()))
+        .filter_map(|l| {
+            let n = l
+                .strip_suffix(" files)")?
+                .rsplit_once('(')?
+                .1
+                .parse()
+                .ok()?;
+            Some((l.split_whitespace().nth(1)?.to_owned(), n))
+        })
         .collect();
-    assert_eq!(counts.len(), 2, "{out:?}");
-    counts.sort();
-    assert_eq!(counts, [1, 2], "{out:?}");
+    let want = [("alpha".to_owned(), 1), ("beta".to_owned(), 2)];
+    assert_eq!(counts, want, "{out:?}");
 }
