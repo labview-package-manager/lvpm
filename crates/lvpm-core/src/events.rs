@@ -993,7 +993,8 @@ pub enum SyncStep {
     /// The lock lists it and the destination has none.
     Install { name: String, version: String },
     /// The destination has it at another version, or from another archive,
-    /// than the lock says.
+    /// than the lock says, or at the locked version with a recorded file gone
+    /// (`from` equals `to`).
     Replace {
         name: String,
         from: String,

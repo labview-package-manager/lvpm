@@ -731,6 +731,38 @@ async fn files_are_under_dest(world: &mut CliWorld, name: String) {
     }
 }
 
+#[given("dest is synced")]
+async fn dest_is_synced(world: &mut CliWorld) {
+    world.sandbox.setup_lvpm(&["sync", "--prefix", DEST_DIR]);
+}
+
+#[given(regex = r"^one of (\w+)'s files in dest is deleted$")]
+async fn one_of_its_files_is_deleted(world: &mut CliWorld, name: String) {
+    let file = recorded_files(world, &name).remove(0);
+    std::fs::remove_file(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+}
+
+#[then(regex = r"^all of (\w+)'s files exist in dest$")]
+async fn all_its_files_exist(world: &mut CliWorld, name: String) {
+    for file in recorded_files(world, &name) {
+        assert!(file.exists(), "{} is missing", file.display());
+    }
+}
+
+/// The files `name`'s install record lists, as paths from where lvpm ran.
+fn recorded_files(world: &CliWorld, name: &str) -> Vec<PathBuf> {
+    let package = installed_in(&world.dest_dir())
+        .into_iter()
+        .find(|package| package.name == name)
+        .unwrap_or_else(|| panic!("{name} is not installed in dest"));
+    assert!(!package.files.is_empty(), "{name}'s record lists no files");
+    package
+        .files
+        .iter()
+        .map(|file| world.sandbox.work_dir().join(file))
+        .collect()
+}
+
 #[then("each install manifest's archive SHA-256 equals the locked one")]
 async fn each_manifest_has_the_locked_hash(world: &mut CliWorld) {
     let installed = installed_in(&world.dest_dir());
