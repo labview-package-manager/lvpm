@@ -370,8 +370,9 @@ format 1, is refused by `lvpm lock --check`, `lvpm sync --locked` and
 `lvpm sync --frozen`, which name `lvpm lock`.
 
 **Syncing.** `lvpm sync` installs what is missing, replaces what is at another
-version, and uninstalls the lvpm-installed packages the lock does not list. It
-prints each change and why before it acts. Before it removes a package that
+version, reinstalls a package whose recorded files are gone, and uninstalls
+the lvpm-installed packages the lock does not list. It prints each change and
+why before it acts. Before it removes a package that
 `lvpm.lock` does not list, it asks `remove 1 package (extra 1.0)? [y/N] `, and
 only when stdin is a terminal; "n" cancels the whole sync and changes nothing,
 not even the lock. Without a terminal, or with `--json`, it goes ahead, except

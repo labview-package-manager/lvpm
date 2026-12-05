@@ -5,7 +5,7 @@
 
 use super::env::{Destination, OpEnv};
 use super::hook_policy::{HookAllow, HookContext, Verdict};
-use super::sync::{Selection, plan_sync};
+use super::sync::{Selection, plan_sync_with};
 use crate::events::{Event, SyncStep};
 use crate::install::{self, Manifest, PostInstallState};
 use crate::launch;
@@ -232,7 +232,9 @@ fn problems(
         keep_listed: true,
         ..Selection::default()
     };
-    let mut found: Vec<String> = (plan_sync(lock, installed, &main_only).steps.iter())
+    // Files are checked below, with the caller's `exists`, in their own line.
+    let plan = plan_sync_with(lock, installed, &main_only, |_| true);
+    let mut found: Vec<String> = (plan.steps.iter())
         .filter_map(|step| match step {
             SyncStep::Install { name, version } => {
                 Some(format!("{name}: not installed (lock: {version})"))

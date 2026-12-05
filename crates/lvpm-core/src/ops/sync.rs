@@ -3,8 +3,9 @@
 //! [`sync`] is the whole operation: it settles which lock to use, plans what
 //! must change, gets every archive before it changes anything, and then puts
 //! the destination right. [`plan_sync`] compares the lock with what the
-//! destination has installed and says what must change, as data: nothing is
-//! read from a source and nothing is written. Every change is a [`SyncStep`],
+//! destination has installed, and whether its recorded files are still there,
+//! and says what must change, as data: nothing is read from a source and
+//! nothing is written. Every change is a [`SyncStep`],
 //! and a removal carries the reason for it.
 
 use super::env::OpEnv;
@@ -192,8 +193,9 @@ pub enum Answer {
 }
 
 /// Make the destination `env` settles hold exactly the packages `lvpm.lock`
-/// lists: install what is missing, replace what is at another version or from
-/// another archive, and take out what the lock does not list, saying so first.
+/// lists: install what is missing, replace what is at another version, from
+/// another archive or with a recorded file gone, and take out what the lock
+/// does not list, saying so first.
 /// It asks nothing and answers yes to everything, so it also empties a
 /// destination unasked: [`sync_asking`] is the sync that asks.
 ///
@@ -637,7 +639,7 @@ fn change(
         match step {
             SyncStep::Remove { name, .. } => removed += uninstall_one(env, session, name)?,
             // An install of the locked version is left alone by `apply`, and
-            // this one has the wrong archive: it goes first.
+            // this one has the wrong archive or a file gone: it goes first.
             SyncStep::Replace { name, from, to } if Version::parse(from) == Version::parse(to) => {
                 removed += uninstall_one(env, session, name)?;
             }
@@ -707,8 +709,23 @@ impl SyncPlan {
 /// What it takes to make a destination equal `lock`. `installed` is what the
 /// destination holds. A package the `selection` does not want is left out of
 /// the wanted set, and is taken out when installed, unless it keeps what is
-/// listed.
+/// listed. An installed package with a recorded file gone is replaced, so this
+/// reads the disk: see [`plan_sync_with`].
+// shortcut: a record made with a relative `--prefix` holds cwd-relative paths, so
+// sync must run from the same directory; make the prefix absolute to lift it.
 pub fn plan_sync(lock: &Lockfile, installed: &[Manifest], selection: &Selection) -> SyncPlan {
+    plan_sync_with(lock, installed, selection, |p| p.exists())
+}
+
+/// [`plan_sync`] with the file check given. A package with a recorded file gone
+/// is reinstalled, which is what `lvpm launch` sends the user to sync for;
+/// `|_| true` leaves that check to the caller.
+pub(super) fn plan_sync_with(
+    lock: &Lockfile,
+    installed: &[Manifest],
+    selection: &Selection,
+    exists: impl Fn(&Path) -> bool,
+) -> SyncPlan {
     let locked: HashMap<String, &LockedPackage> = lock
         .packages
         .iter()
@@ -766,7 +783,7 @@ pub fn plan_sync(lock: &Lockfile, installed: &[Manifest], selection: &Selection)
                 name: package.name.clone(),
                 version: package.version.clone(),
             },
-            Some(installed) if is_the_locked_one(installed, package) => continue,
+            Some(installed) if is_the_locked_one(installed, package, &exists) => continue,
             Some(installed) => SyncStep::Replace {
                 name: package.name.clone(),
                 from: installed.version.clone(),
@@ -815,11 +832,17 @@ fn unselected(package: &LockedPackage) -> (RemoveReason, Vec<String>) {
     }
 }
 
-/// The same version, from the same archive. A manifest written before the
-/// archive's SHA-256 was recorded has none, so nothing shows it is the locked
-/// archive: it is replaced from the verified one.
-fn is_the_locked_one(installed: &Manifest, locked: &LockedPackage) -> bool {
+/// The same version, from the same archive, with every recorded file still on
+/// disk. A manifest written before the archive's SHA-256 was recorded has none,
+/// so nothing shows it is the locked archive: it is replaced from the verified
+/// one.
+fn is_the_locked_one(
+    installed: &Manifest,
+    locked: &LockedPackage,
+    exists: &impl Fn(&Path) -> bool,
+) -> bool {
     Version::parse(&installed.version) == Version::parse(&locked.version)
+        && installed.files.iter().all(|f| exists(Path::new(f)))
         && installed
             .archive_sha256
             .as_deref()
@@ -1455,6 +1478,35 @@ mod tests {
         let plan = plan_sync(&alpha_and_beta(), &here, &Selection::default());
         assert!(plan.is_empty(), "{plan:?}");
         assert!(plan.wanted.is_empty());
+    }
+
+    #[test]
+    fn a_package_with_a_recorded_file_gone_is_reinstalled_at_the_same_version() {
+        let mut alpha = installed("alpha", "2.0");
+        alpha.files = vec!["kept.vi".to_string(), "gone.vi".to_string()];
+        let here = [alpha, installed("beta", "1.0")];
+        let lock = alpha_and_beta();
+        let unchanged = plan_sync_with(&lock, &here, &Selection::default(), |_| true);
+        assert!(unchanged.is_empty(), "{unchanged:?}");
+        let plan = plan_sync_with(&lock, &here, &Selection::default(), |p| {
+            p != Path::new("gone.vi")
+        });
+        assert_eq!(plan.steps, [replace("alpha", "2.0", "2.0")]);
+        assert_eq!(plan.wanted.len(), 1);
+        assert_eq!(plan.wanted[0].name, "alpha");
+    }
+
+    #[test]
+    fn plan_sync_looks_for_the_recorded_files_on_disk() {
+        let existing_file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        let mut alpha = installed("alpha", "2.0");
+        alpha.files = vec![existing_file.to_string()];
+        let mut here = [alpha, installed("beta", "1.0")];
+        let lock = alpha_and_beta();
+        assert!(plan_sync(&lock, &here, &Selection::default()).is_empty());
+        here[0].files = vec![format!("{existing_file}.gone")];
+        let plan = plan_sync(&lock, &here, &Selection::default());
+        assert_eq!(plan.steps, [replace("alpha", "2.0", "2.0")]);
     }
 
     #[test]
