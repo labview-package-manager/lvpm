@@ -43,6 +43,18 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
                  as unresolved and not locked"
             ),
         ),
+        Event::ImportLocked {
+            name,
+            version,
+            file,
+        } => r.line(
+            Stream::Err,
+            // `file` can be an entry name chosen by whoever made a .vipc.
+            &super::printable(format!(
+                "warning: {name} {version} is locked from {file}, which no source lists: it can be \
+                 synced only on this machine, or where that file is added with `lvpm cache add`"
+            )),
+        ),
         Event::HeldBack {
             name,
             version,
@@ -339,11 +351,25 @@ fn general_conflict_text(facts: &[&Fact], rerun: &str) -> String {
         text.push_str(&fact_line(fact));
     }
     text.push_str("\nnext: ");
-    match unlisted.is_empty() {
-        true => text.push_str(&format!(
+    let later = facts.iter().find_map(|fact| match fact {
+        Fact::ListedLater {
+            package, source, ..
+        } => Some((package, source)),
+        _ => None,
+    });
+    match (unlisted.is_empty(), later) {
+        (true, Some((package, Some(source)))) => text.push_str(&format!(
+            "pin {package} with index = \"{source}\" in lvpm.toml, then run {rerun} again"
+        )),
+        // No `[sources]` name to pin to (a public index or a `sources.local` folder): reorder, or relax.
+        (true, Some((package, None))) => text.push_str(&format!(
+            "put the source that has {package} ahead of the one that has not, or relax the \
+             constraint in lvpm.toml, then run {rerun} again"
+        )),
+        (true, None) => text.push_str(&format!(
             "change one of these in lvpm.toml, then run {rerun} again"
         )),
-        false => {
+        (false, _) => {
             let searches: Vec<String> = unlisted
                 .iter()
                 .map(|package| format!("`lvpm search {}`", shell_word(package)))
@@ -705,6 +731,29 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    fn a_later_source_is_followed_by_a_pin_or_a_reorder_never_by_a_changed_version() {
+        let later = |source: Option<&str>| Fact::ListedLater {
+            package: "alpha".into(),
+            wanted: ">= 2.0".into(),
+            source: source.map(str::to_string),
+            feed: "http://feed/second".into(),
+        };
+        let next = |fact: Fact| {
+            let text = general_conflict_text(&[&fact], "`lvpm lock`");
+            text.lines().last().unwrap().to_string()
+        };
+        assert_eq!(
+            next(later(Some("second"))),
+            "next: pin alpha with index = \"second\" in lvpm.toml, then run `lvpm lock` again"
+        );
+        assert_eq!(
+            next(later(None)),
+            "next: put the source that has alpha ahead of the one that has not, or relax the \
+             constraint in lvpm.toml, then run `lvpm lock` again"
+        );
+    }
+
+    #[test]
     fn an_archive_that_is_not_the_locked_one_is_named_with_both_hashes_and_the_way_out() {
         let text = error(&LockError::LockedArchives(vec![LockedArchiveProblem {
             name: "alpha".into(),
@@ -925,6 +974,18 @@ mod tests {
     }
 
     #[test]
+    fn an_import_warning_shows_control_characters_in_the_file_name_as_question_marks() {
+        let (mut renderer, _out, err) = renderer();
+        renderer.render(&Event::ImportLocked {
+            name: "alpha".into(),
+            version: "1.0".into(),
+            file: "p.vipc!/x\u{1b}[2K.vip".into(),
+        });
+        assert!(err.text().contains("p.vipc!/x?[2K.vip"), "{}", err.text());
+        assert!(!err.text().contains('\u{1b}'));
+    }
+
+    #[test]
     fn a_lock_left_alone_says_it_is_up_to_date() {
         let (mut renderer, out, err) = renderer();
         renderer.render(&Event::LockUpToDate {
@@ -1082,7 +1143,7 @@ mod tests {
             ),
             (
                 StaleReason::FormatOutdated,
-                "the lock format is outdated (this lvpm writes format 2)",
+                "the lock format is outdated (this lvpm writes format 3)",
             ),
         ] {
             assert_eq!(stale_reason(&reason), text, "{reason:?}");

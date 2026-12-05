@@ -46,7 +46,7 @@ fn elsewhere(sandbox: &Sandbox) -> PathBuf {
 }
 
 /// `value` with the sandbox's paths and clock readings replaced in every
-/// string, and the install time of a manifest zeroed, as a recording keeps it.
+/// string, and the install time of a manifest and every `took` zeroed, as a recording keeps it.
 /// Normalising the line's text would miss the paths JSON escapes.
 fn normalised_json(sandbox: &Sandbox, value: Value) -> Value {
     match value {
@@ -59,6 +59,8 @@ fn normalised_json(sandbox: &Sandbox, value: Value) -> Value {
             .into_iter()
             .map(|(key, field)| match key.as_str() {
                 "installed_at" => (key, json!(0)),
+                // How long something took differs run to run.
+                "took" => (key, json!({"nanos": 0, "secs": 0})),
                 _ => (key, normalised_json(sandbox, field)),
             })
             .collect(),

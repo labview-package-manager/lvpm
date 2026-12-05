@@ -4,6 +4,7 @@
 //! write to stdout.
 
 use super::{Renderer, Stream, printable};
+use lvpm_core::cache::{Archives, CacheEntry, Contents, EntryKind};
 use lvpm_core::events::Event;
 use lvpm_core::index::{Entry, Import};
 use lvpm_core::install::Manifest;
@@ -180,27 +181,29 @@ pub fn list(installed: &[Manifest], in_venv: bool) -> String {
                 .iter()
                 .filter(|h| !in_venv || h.starts_with("PostInstall="))
                 .collect();
-            format!(
-                "{:<52} {:<14} {:>5} files  {:<12}{}\n",
+            let line = format!(
+                "{:<52} {:<14} {:>5} files  {:<12}{}",
                 m.name,
                 m.version,
                 m.files.len(),
-                if m.relinked {
-                    "relinked"
-                } else {
-                    "NOT relinked"
-                },
+                // Only LabVIEW's relink sets it: linkfix is the default, so most
+                // packages have none, and that is not a failure.
+                if m.relinked { "relinked" } else { "" },
                 if skipped.is_empty() {
                     String::new()
                 } else {
                     format!("  (hooks skipped: {})", super::hooks::hook_names(skipped))
                 }
-            )
+            );
+            // No padding after a blank relink column.
+            format!("{}\n", line.trim_end())
         })
         .collect()
 }
 
-pub fn cache_add(imports: &[Import]) -> String {
+/// What `lvpm cache add` prints. `hint` is the `[sources]` line that would make
+/// a folder of the project readable on every clone; lvpm.toml is not edited.
+pub fn cache_add(imports: &[Import], hint: Option<&str>) -> String {
     let mut text: String = imports
         .iter()
         .map(|import| {
@@ -213,7 +216,114 @@ pub fn cache_add(imports: &[Import]) -> String {
         })
         .collect();
     text.push_str(&format!("{} package(s) processed\n", imports.len()));
+    if let Some(line) = hint {
+        text.push_str(&format!(
+            "this folder is in the project; to read it on every clone, add this line under \
+             [sources] in lvpm.toml:\n  {line}\n"
+        ));
+    }
     text
+}
+
+/// A size as `1.5 MB`, in the units the downloads line of `index` uses.
+fn size(bytes: u64) -> String {
+    match bytes {
+        0..1024 => format!("{bytes} B"),
+        1024..1_048_576 => format!("{:.1} KB", bytes as f64 / 1024.0),
+        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
+    }
+}
+
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// What `lvpm cache list` shows: a line per entry, then the counts.
+pub fn cache_list(contents: &Contents, name: Option<&str>) -> String {
+    let held = contents.held_for_sync;
+    let mut text = String::new();
+    match (contents.entries.is_empty(), name) {
+        (true, _) if held.count == 0 && name.is_none() => {
+            return "the cache holds no packages\n".to_string();
+        }
+        (true, Some(name)) => text.push_str(&format!("the cache holds no package {name}\n")),
+        _ => {}
+    }
+    let width = |f: fn(&CacheEntry) -> usize| contents.entries.iter().map(f).max().unwrap_or(0);
+    let (name_width, version_width) = (
+        width(|e| e.name.chars().count()),
+        width(|e| e.version.chars().count()),
+    );
+    for entry in &contents.entries {
+        let kind = kind_label(entry.kind);
+        text.push_str(&format!(
+            "{:name_width$}  {:version_width$}  {kind:<10}  {}\n",
+            entry.name, entry.version, entry.origin
+        ));
+    }
+    text.push_str(&format!(
+        "{}, {}, {}",
+        count(contents.entries.len(), "entry", "entries"),
+        count(contents.archives.count, "archive", "archives"),
+        size(contents.archives.bytes),
+    ));
+    if held.count > 0 {
+        text.push_str(&format!(
+            ", and {} held for sync, {}",
+            count(held.count, "archive", "archives"),
+            size(held.bytes)
+        ));
+    }
+    text.push('\n');
+    // An origin is a URL a feed wrote: no escape reaches the terminal.
+    printable(text)
+}
+
+fn kind_label(kind: EntryKind) -> &'static str {
+    match kind {
+        EntryKind::Imported => "imported",
+        EntryKind::Downloaded => "downloaded",
+    }
+}
+
+/// Why a removal asks: lvpm.lock lists these imports, and no downloaded copy
+/// of them would stay in the cache.
+pub fn cache_removal_needed(needed: &[(String, String)]) -> String {
+    let list: Vec<String> = needed.iter().map(|(n, v)| format!("{n} {v}")).collect();
+    // The names come from archives: no escape reaches the terminal.
+    printable(format!(
+        "lvpm.lock lists {}, and no downloaded copy of it would stay in the cache",
+        list.join(", ")
+    ))
+}
+
+/// What `lvpm cache remove` took out: a line per entry, then the archives deleted.
+pub fn cache_remove(entries: &[CacheEntry], deleted: Archives) -> String {
+    let mut text = String::new();
+    for entry in entries {
+        let kind = kind_label(entry.kind);
+        text.push_str(&format!(
+            "removed {} {} ({kind} from {})\n",
+            entry.name, entry.version, entry.origin
+        ));
+    }
+    text.push_str(&format!(
+        "{} removed, {} deleted, {} freed\n",
+        count(entries.len(), "entry", "entries"),
+        count(deleted.count, "archive", "archives"),
+        size(deleted.bytes)
+    ));
+    printable(text)
+}
+
+/// What `lvpm cache prune` removed.
+pub fn cache_prune(deleted: Archives) -> String {
+    format!(
+        "removed {}, {} freed
+",
+        count(deleted.count, "archive", "archives"),
+        size(deleted.bytes)
+    )
 }
 
 /// What `lvpm cache refresh` read: each source, then the total.
@@ -251,6 +361,7 @@ mod tests {
             source: String::new(),
             released: None,
             index_pin: None,
+            imported_from: None,
         }
     }
 
@@ -265,6 +376,7 @@ mod tests {
             palette_files: Vec::new(),
             dependencies: Vec::new(),
             skipped_hooks: skipped_hooks.iter().map(|h| h.to_string()).collect(),
+            post_install: None,
             relinked,
             relink_folders: Vec::new(),
             post_install_vi: None,
@@ -411,6 +523,49 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_removal_names_nothing_that_reaches_the_terminal_as_a_control_character() {
+        let hostile = CacheEntry {
+            name: "evil\x1b[2K".into(),
+            version: "1.0".into(),
+            kind: EntryKind::Imported,
+            origin: "a\x07.vip".into(),
+            sha256: "0".repeat(64),
+        };
+        let removed = cache_remove(
+            std::slice::from_ref(&hostile),
+            Archives {
+                count: 1,
+                bytes: 10,
+            },
+        );
+        let needed = cache_removal_needed(&[(hostile.name.clone(), hostile.version.clone())]);
+        for text in [&removed, &needed] {
+            assert!(
+                !text.chars().any(|c| c.is_control() && c != '\n'),
+                "{text:?}"
+            );
+            assert!(text.contains("evil?[2K"), "{text:?}");
+        }
+        assert!(
+            removed.ends_with("1 entry removed, 1 archive deleted, 10 B freed\n"),
+            "{removed:?}"
+        );
+    }
+
+    #[test]
+    fn a_prune_says_how_many_archives_and_how_much_space() {
+        let text = cache_prune(Archives {
+            count: 2,
+            bytes: 2048,
+        });
+        assert_eq!(
+            text,
+            "removed 2 archives, 2.0 KB freed
+"
+        );
+    }
+
     fn package_info(description: lvpm_core::spec::Description) -> PackageInfo {
         let mut shown = entry("alpha", Some("Alpha"));
         shown.version = Version::parse("2.0");
@@ -497,13 +652,10 @@ mod tests {
         );
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 2);
+        assert!(lines[0].ends_with("    2 files  relinked"), "{}", lines[0]);
         assert!(
-            lines[0].ends_with("    2 files  relinked    "),
-            "{}",
-            lines[0]
-        );
-        assert!(
-            lines[1].ends_with("NOT relinked  (hooks skipped: PostInstall, PreInstall)"),
+            lines[1].ends_with("  (hooks skipped: PostInstall, PreInstall)")
+                && !lines[1].contains("relinked"),
             "{}",
             lines[1]
         );
@@ -538,10 +690,15 @@ mod tests {
             },
         ];
         assert_eq!(
-            cache_add(&imports),
+            cache_add(&imports, None),
             "imported a.vip sha256:ab\ncached b.vip sha256:cd\n2 package(s) processed\n"
         );
-        assert_eq!(cache_add(&[]), "0 package(s) processed\n");
+        assert_eq!(cache_add(&[], None), "0 package(s) processed\n");
+        assert_eq!(
+            cache_add(&[], Some("deps = { path = \"deps\" }")),
+            "0 package(s) processed\nthis folder is in the project; to read it on every clone, \
+             add this line under [sources] in lvpm.toml:\n  deps = { path = \"deps\" }\n"
+        );
     }
 
     #[test]

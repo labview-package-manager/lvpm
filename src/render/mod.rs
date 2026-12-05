@@ -31,7 +31,7 @@ mod uninstall;
 pub mod venv;
 pub mod viserver;
 
-use lvpm_core::events::{Event, EventSink};
+use lvpm_core::events::{Event, EventSink, Level};
 use lvpm_core::ops::env::shell_word;
 use std::io::Write;
 use std::sync::{Mutex, PoisonError};
@@ -51,9 +51,18 @@ pub struct Renderer {
     /// The begun line of the package being installed, written again in full
     /// when a resave's lines came between it and its end.
     package_line: String,
+    /// The sync was declined: nothing was installed, so no time is reported.
+    declined: bool,
     /// The command the user typed with `--yes` added, for the `next:` hint of a
     /// sync they declined; see [`rerun_command`].
     rerun: String,
+    /// `-v`: events of level `Debug` are shown too.
+    verbose: bool,
+    /// Warnings and errors are written in colour. The stream drops the codes
+    /// when it is not a terminal.
+    color: bool,
+    /// The level of the event being rendered, which picks the colour.
+    level: Level,
 }
 
 impl Renderer {
@@ -63,7 +72,11 @@ impl Renderer {
             err,
             open: None,
             package_line: String::new(),
+            declined: false,
             rerun: String::new(),
+            verbose: false,
+            color: false,
+            level: Level::Info,
         }
     }
 
@@ -74,7 +87,23 @@ impl Renderer {
         self
     }
 
+    /// Show the events of level `Debug` as well.
+    pub fn verbose(mut self, verbose: bool) -> Renderer {
+        self.verbose = verbose;
+        self
+    }
+
+    /// Write warnings and errors in colour.
+    pub fn color(mut self, color: bool) -> Renderer {
+        self.color = color;
+        self
+    }
+
     pub fn render(&mut self, event: &Event) {
+        self.level = event.level();
+        if self.level == Level::Debug && !self.verbose {
+            return;
+        }
         match event {
             // Progress for a front end that draws it; the CLI's own lines
             // come from the events that carry what happened.
@@ -88,6 +117,8 @@ impl Renderer {
             | Event::LinkfixPlanned { .. }
             | Event::LinkfixFailed { .. }
             | Event::LinkfixReportWritten { .. }
+            | Event::LinkfixFileChanged { .. }
+            | Event::LinkfixFileSkipped { .. }
             | Event::LinkfixDone { .. }
             | Event::LoadCheckStarting { .. }
             | Event::LoadCheckBroken { .. }
@@ -128,6 +159,10 @@ impl Renderer {
             | Event::HooksNotRun { .. }
             | Event::HooksSkipped { .. }
             | Event::InstallDone { .. }
+            | Event::InstallTook { .. }
+            | Event::VenvHooksNotRun { .. }
+            | Event::DownloadRetrying { .. }
+            | Event::InstallRecordIgnored { .. }
             | Event::PhaseSkipped { .. }
             | Event::LaunchHint
             | Event::StagingLeftoverRemoved { .. }
@@ -169,6 +204,7 @@ impl Renderer {
             Event::LockHashing { .. }
             | Event::GitHubListed { .. }
             | Event::RequirementUnresolved { .. }
+            | Event::ImportLocked { .. }
             | Event::HeldBack { .. }
             | Event::LockChanged { .. }
             | Event::LockWritten { .. }
@@ -201,9 +237,8 @@ impl Renderer {
             Event::InitManifestWritten { .. }
             | Event::InitNoLabview
             | Event::InitDependenciesAdded { .. }
-            | Event::InitPackageImported { .. }
+            | Event::InitArchivesExtracted { .. }
             | Event::InitPackageNotEmbedded { .. }
-            | Event::InitPackageImportFailed { .. }
             | Event::InitGitignore { .. }
             | Event::InitGit { .. } => init::render(self, event),
             Event::AppBuildStarting { .. } => build::render(self, event),
@@ -261,6 +296,12 @@ impl Renderer {
 
     /// A terminal that stopped listening is not worth failing the command for.
     fn write(&mut self, stream: Stream, text: &str) {
+        let (on, off) = match (self.color, self.level) {
+            (true, Level::Error) => ("\x1b[31m", "\x1b[0m"),
+            (true, Level::Warning) => ("\x1b[33m", "\x1b[0m"),
+            _ => ("", ""),
+        };
+        let text = format!("{on}{text}{off}");
         let _ = match stream {
             Stream::Out => self.out.write_all(text.as_bytes()),
             Stream::Err => self.err.write_all(text.as_bytes()),
@@ -272,6 +313,16 @@ impl Renderer {
             Stream::Out => self.out.flush(),
             Stream::Err => self.err.flush(),
         };
+    }
+}
+
+/// A duration for the user: `48.2s`, or `3m 12s` past a minute.
+pub fn took(d: std::time::Duration) -> String {
+    // Round to tenths first, so 59.96 s reads `1m 00s`, not `60.0s`.
+    let tenths = (d.as_secs_f64() * 10.0).round() as u64;
+    match tenths < 600 {
+        true => format!("{}.{}s", tenths / 10, tenths % 10),
+        false => format!("{}m {:02}s", tenths / 600, tenths / 10 % 60),
     }
 }
 
@@ -310,10 +361,14 @@ pub struct CliSink(Mutex<Renderer>);
 impl CliSink {
     /// The CLI has one terminal, so it makes one sink and hands it to
     /// everything, through the `OpEnv`.
-    pub fn stdio(rerun: String) -> CliSink {
+    pub fn stdio(rerun: String, verbose: bool) -> CliSink {
+        // anstream drops the colour codes for a pipe or `NO_COLOR`, and turns
+        // them into console calls where the terminal cannot read them.
         CliSink(Mutex::new(
-            Renderer::new(Box::new(std::io::stdout()), Box::new(std::io::stderr()))
-                .rerun_with(rerun),
+            Renderer::new(Box::new(anstream::stdout()), Box::new(anstream::stderr()))
+                .rerun_with(rerun)
+                .verbose(verbose)
+                .color(true),
         ))
     }
 }
@@ -379,6 +434,66 @@ mod tests {
             rerun(&["lvpm", "sync", "--prefix=my dest", "-x'y"]),
             "lvpm sync '--prefix=my dest' '-x''y' --yes"
         );
+    }
+
+    #[test]
+    fn took_rounds_to_tenths_before_it_picks_the_unit() {
+        use std::time::Duration;
+        let ms = Duration::from_millis;
+        assert_eq!(took(ms(0)), "0.0s");
+        assert_eq!(took(ms(1_250)), "1.3s");
+        assert_eq!(took(ms(59_940)), "59.9s");
+        assert_eq!(took(ms(59_960)), "1m 00s");
+        assert_eq!(took(ms(192_000)), "3m 12s");
+    }
+
+    #[test]
+    fn debug_events_show_only_with_verbose() {
+        let event = Event::LinkfixFileSkipped {
+            path: "a.vi".into(),
+            error: "bad".into(),
+        };
+        let (mut quiet, out, _) = renderer();
+        quiet.render(&event);
+        assert_eq!(out.text(), "");
+        let (loud, out, _) = renderer();
+        loud.verbose(true).render(&event);
+        assert_eq!(out.text(), "  SKIPPED a.vi: bad\n");
+    }
+
+    #[test]
+    fn an_error_is_red_when_colour_is_asked() {
+        let failed = Event::HookFailed {
+            package: "p".into(),
+            hook: lvpm_core::events::HookKind::PostInstall,
+            error: "x".into(),
+        };
+        let (coloured, out, err) = renderer();
+        coloured.color(true).render(&failed);
+        let text = format!("{}{}", out.text(), err.text());
+        assert!(
+            text.starts_with("[31m") && text.trim_end().ends_with("[0m"),
+            "{text:?}"
+        );
+    }
+
+    #[test]
+    fn warnings_and_errors_are_coloured_only_when_asked() {
+        let warning = Event::DependencyUnresolved { name: "x".into() };
+        let (mut plain, _, err) = renderer();
+        plain.render(&warning);
+        assert!(!err.text().contains('\x1b'), "{}", err.text());
+        let (coloured, _, err) = renderer();
+        coloured.color(true).render(&warning);
+        let text = err.text();
+        assert!(
+            text.starts_with("\x1b[33m") && text.ends_with("\x1b[0m"),
+            "{text:?}"
+        );
+        let info = Event::LaunchHint;
+        let (coloured, out, err) = renderer();
+        coloured.color(true).render(&info);
+        assert!(!format!("{}{}", out.text(), err.text()).contains('\x1b'));
     }
 
     #[test]

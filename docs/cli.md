@@ -51,7 +51,7 @@ lvpm [--labview-version YYYY] [--prefix DIR | --project DIR] [--global] [--refre
   launch [<lvproj>] [--ini KEY=VALUE]... [--no-check]
   venv create | status | remove [-y] | shortcut [<lvproj>] [--desktop | --out PATH]
   config get <key> | set <key> [<value>...]
-  cache add <path>
+  cache add <path> | list [<name>] | remove <name>[@<version>]... | prune | refresh
   app-probe <id>...             } VI Server primitives,
   vi-probe <vi>... [--timeout]  } for diagnosis
   vi-save <vi>                  }
@@ -85,17 +85,17 @@ proposals until the pull request that makes them.
 ### 1. Every command resolves its destination the same way
 
 Today `install`, `uninstall`, `list`, `relink`, `launch` and `vi-*` use the
-venv when there is one (`destination()`), but `start`, `refresh`,
-`run-hooks` and `app-probe` only look at `--labview-version` / `--prefix`
-(`roots_for()`). So inside a project, `lvpm start` starts the global
+venv when there is one (`destination()`), but `start`, `refresh` and `app-probe` only look at
+`--labview-version` / `--prefix` (`roots_for()`). So inside a project, `lvpm start` starts the global
 LabVIEW while `lvpm launch` starts the venv's, and `lvpm refresh` without a
 flag fails.
 
 Proposed: every command that touches a target goes through one
 `Context` (`context.rs`). Where a command cannot act on a venv, it says so
 and names the alternative instead of failing on a missing flag. `run-hooks`
-in a venv refuses until hooks run in venvs (roadmap, *Install hooks in a
-venv*). Breaking: no; commands that failed now work.
+already uses the venv when there is one, unless `--global`, `--prefix` or
+`--labview-version` names an installation: it runs the PostInstall in a LabVIEW started on the venv. Breaking: no; commands that
+failed now work.
 
 ### 2. `--refresh` and `refresh` mean different things
 
@@ -187,14 +187,18 @@ value now fails with a message pointing to `unset`.
 the sync elsewhere. `--dry-run` only says it would create one; a sync that fails
 after creating it leaves the empty venv.
 `venv remove` asks unless `-y`; `sync` asks in a terminal before it removes a
-package `lvpm.lock` does not list, unless `-y`; `uninstall --all` removes
+package `lvpm.lock` does not list, unless `-y`; `cache remove` asks before it
+removes an import `lvpm.lock` lists when no downloaded copy of it would stay
+in the cache (sources are not consulted);
+`uninstall --all` removes
 everything without asking.
 
 Proposed: commands that remove more than the user named ask, unless
 `-y/--yes` is given or stdin is not a terminal (CI never blocks). Applies
 to `uninstall --all`, `venv remove` and `sync` (removals of packages
 `lvpm.lock` does not list; a `--global` sync without a terminal needs `--yes`
-instead of going ahead, see docs/usage.md, "Syncing"). Breaking: an interactive
+instead of going ahead, and so does a sync that would remove every installed
+package and install none, see docs/usage.md, "Syncing"). Breaking: an interactive
 `uninstall --all` now asks.
 
 ### 10. Output streams, verbosity and colour
@@ -239,7 +243,6 @@ Proposed:
 - `about` still says "proof of concept".
 - `search` stops at 40 hits with no way to see more: add `--limit N`
   (`0` for all).
-- `cache add` is a group with one member; see *Missing*.
 - `lvpm` with no arguments prints help and exits 2. If the TUI ever becomes
   the no-argument default (roadmap), that is a breaking change to decide
   before 1.0, not after.
@@ -254,7 +257,6 @@ Proposed:
 | `info <pkg>` | versions, dependencies, source, license, description before installing | new; the TUI's Browse details need the same |
 | `tree [DIR\|VI]` | dependency graph | roadmap, dependency analysis (`check [DIR]` is done: [Checking a project](usage.md#checking-a-project)) |
 | `venv rebind` | wipe and bind to another LabVIEW | roadmap, venvs |
-| `cache list \| remove \| prune` | complete the cache group | README, known gaps |
 | `config list` / `unset` | see item 8 | new |
 | `completions <shell>` | shell completion scripts, from `clap_complete` | new |
 | `build` | run build specifications | roadmap, building |

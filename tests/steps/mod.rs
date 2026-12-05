@@ -4,6 +4,7 @@
 
 pub mod add_remove;
 pub mod build;
+pub mod cache;
 pub mod cancel;
 pub mod check;
 pub mod community;
@@ -17,6 +18,7 @@ pub mod global_install;
 pub mod global_labview;
 pub mod headless;
 pub mod hooks;
+pub mod import_extract;
 pub mod in_process;
 pub mod init;
 pub mod install;
@@ -29,6 +31,8 @@ pub mod oci_install;
 pub mod oci_logins;
 pub mod oci_referrers;
 pub mod output;
+pub mod output_regressions;
+pub mod path_source;
 pub mod pilots;
 pub mod public_indexes;
 pub mod publish;

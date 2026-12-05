@@ -87,7 +87,8 @@ impl LogSink {
 impl EventSink for LogSink {
     fn emit(&self, event: Event) {
         if let Ok(json) = serde_json::to_string(&event) {
-            self.write(&json);
+            // Every event, whatever its level and whether `-v` was given.
+            self.write(&format!("{:<7} {json}", event.level().name()));
         }
         self.inner.emit(event);
     }
@@ -191,6 +192,10 @@ mod tests {
         assert!(
             lines[1].ends_with(r#"{"event":"linkfix_preparing"}"#),
             "{text}"
+        );
+        assert!(
+            lines[1].contains(" info    {"),
+            "the level is logged: {text}"
         );
         assert!(lines[2].ends_with("---- failed: boom"), "{text}");
     }

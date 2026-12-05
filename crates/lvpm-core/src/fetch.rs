@@ -121,6 +121,19 @@ pub fn package<'a>(
     auth: impl FnOnce() -> Option<&'a str>,
     cancel: &CancelToken,
 ) -> Result<Vec<u8>> {
+    package_noting(cache, client, entry, auth, cancel, &mut |_, _| {})
+}
+
+/// [`package`], telling `retrying` (the failure and the wait) before each
+/// retry of a download.
+pub fn package_noting<'a>(
+    cache: &Cache,
+    client: &Client,
+    entry: &Entry,
+    auth: impl FnOnce() -> Option<&'a str>,
+    cancel: &CancelToken,
+    retrying: &mut dyn FnMut(&anyhow::Error, Duration),
+) -> Result<Vec<u8>> {
     ensure_running(cancel)?;
     if let Some(bytes) = on_hand(cache, entry)? {
         return Ok(bytes);
@@ -133,6 +146,7 @@ pub fn package<'a>(
         cancel,
         MAX_INDEX_DOWNLOAD_BYTES,
         RETRY_DELAYS,
+        retrying,
     )
 }
 
@@ -143,7 +157,8 @@ const RETRY_DELAYS: &[Duration] = &[Duration::from_secs(2), Duration::from_secs(
 
 /// [`package`] past the cache: the download, with `index_limit` the most an
 /// index entry's file may be, tried again after each of `delays` while it
-/// fails in a way that may pass ([`transient`]).
+/// fails in a way that may pass ([`transient`]), each time telling `retrying`.
+#[allow(clippy::too_many_arguments)]
 fn download(
     cache: &Cache,
     client: &Client,
@@ -152,6 +167,7 @@ fn download(
     cancel: &CancelToken,
     index_limit: u64,
     delays: &[Duration],
+    retrying: &mut dyn FnMut(&anyhow::Error, Duration),
 ) -> Result<Vec<u8>> {
     // An index's url is its own to write: name the package, not the url.
     let what = match entry.index_pin {
@@ -167,7 +183,7 @@ fn download(
         match download_once(client, entry, auth, cancel, index_limit, &what, &tries) {
             Ok(bytes) => break bytes,
             Err(why) if attempt < delays.len() && transient(&why) => {
-                // shortcut: the retry is silent (fetch has no event sink); the final error counts the attempts.
+                retrying(&why, delays[attempt]);
                 std::thread::sleep(delays[attempt]);
                 ensure_running(cancel)?;
                 attempt += 1;
@@ -426,6 +442,7 @@ mod tests {
             source: String::new(),
             released: None,
             index_pin: None,
+            imported_from: None,
         }
     }
 
@@ -488,6 +505,7 @@ mod tests {
             &CancelToken::new(),
             4,
             delays,
+            &mut |_, _| {},
         )
     }
 
@@ -689,6 +707,7 @@ mod tests {
                 &CancelToken::new(),
                 limit,
                 &[],
+                &mut |_, _| {},
             );
             thread.join().unwrap();
             fetched
@@ -717,6 +736,7 @@ mod tests {
             &CancelToken::new(),
             4,
             &[],
+            &mut |_, _| {},
         );
         thread.join().unwrap();
         assert_eq!(fetched.unwrap(), b"12345");
@@ -888,13 +908,9 @@ mod tests {
         let sha256 = cache.store(bytes).unwrap();
         let blob = root.join("content/sha256").join(&sha256[..2]).join(&sha256);
         for corrupt in [false, true] {
-            if corrupt {
-                std::fs::write(&blob, b"corrupt").unwrap()
-            } else {
-                std::fs::remove_file(&blob).unwrap()
-            }
             let (url, thread) = server(bytes);
             let entry = entry(url, Some(index::md5_hex(bytes)));
+            // Recording needs the archive there; the damage comes after it.
             cache
                 .record_download(
                     &LocalEntry::from(&entry),
@@ -903,6 +919,11 @@ mod tests {
                     entry.md5.as_ref().unwrap(),
                 )
                 .unwrap();
+            if corrupt {
+                std::fs::write(&blob, b"corrupt").unwrap()
+            } else {
+                std::fs::remove_file(&blob).unwrap()
+            }
             assert_eq!(package(&cache, &Client::new(), &entry).unwrap(), bytes);
             thread.join().unwrap();
             assert_eq!(cache.load(&sha256).unwrap().unwrap(), bytes);
@@ -1073,6 +1094,7 @@ mod tests {
                 &CancelToken::new(),
                 4,
                 &[],
+                &mut |_, _| {},
             )
             .unwrap_err()
             .to_string()

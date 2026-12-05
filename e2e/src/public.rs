@@ -92,7 +92,7 @@ fn global_install() -> Check {
     close_labview();
     *GLOBAL_TREE.lock().unwrap() = Some(tree()?);
     // --no-locked: headless implies --locked, and the fixtures write no lock.
-    linkfix_only(&stdout(&ok(&global(), &["install", "--no-locked"])?))
+    linkfix_only(&stdout(&ok(&global(), &["install", "--no-locked", "-v"])?))
 }
 
 fn linkfix_only(output: &str) -> Check {
@@ -235,7 +235,7 @@ fn venv_create() -> Check {
 
 // scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
 fn venv_install() -> Check {
-    linkfix_only(&stdout(&ok(&venv(), &["install", "--no-locked"])?))
+    linkfix_only(&stdout(&ok(&venv(), &["install", "--no-locked", "-v"])?))
 }
 
 // scenario: 57-public-indexes.feature: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was

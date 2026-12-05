@@ -587,50 +587,19 @@ impl CliWorld {
     }
 }
 
-#[then(
-    regex = r#"^lvpm\.lock takes "([^"]+)" at version "([^"]+)" from "([^"]+)" with the \.vip's SHA-256$"#
-)]
-async fn the_lock_takes_the_vip_from(
-    world: &mut CliWorld,
-    name: String,
-    version: String,
-    source: String,
-) {
+#[then(regex = r#"^lvpm\.lock takes "([^"]+)" at version "([^"]+)" with the \.vip's SHA-256$"#)]
+async fn the_lock_takes_the_vip(world: &mut CliWorld, name: String, version: String) {
     let package = world.locked_package(&name);
     assert_eq!(
         package["version"].as_str(),
         Some(version.as_str()),
         "{package:?}"
     );
-    assert_eq!(
-        package["source"].as_str(),
-        Some(source.as_str()),
-        "{package:?}"
-    );
+    assert!(!package.contains_key("source"), "{package:?}");
     let want = sha256_hex(world.served(PILOT_B_FILE));
     assert_eq!(
         package["sha256"].as_str(),
         Some(want.as_str()),
-        "{package:?}"
-    );
-}
-
-#[then(regex = r#"^lvpm\.lock takes "([^"]+)" at version "([^"]+)" from "([^"]+)"$"#)]
-async fn the_lock_takes_a_version_from(
-    world: &mut CliWorld,
-    name: String,
-    version: String,
-    source: String,
-) {
-    let package = world.locked_package(&name);
-    assert_eq!(
-        package["version"].as_str(),
-        Some(version.as_str()),
-        "{package:?}"
-    );
-    assert_eq!(
-        package["source"].as_str(),
-        Some(source.as_str()),
         "{package:?}"
     );
 }
@@ -648,8 +617,7 @@ async fn the_lock_takes_a_version(world: &mut CliWorld, name: String, version: S
 #[then(regex = r#"^lvpm\.lock takes "([^"]+)" from the \[sources\] feed$"#)]
 async fn the_lock_takes_from_the_sources_feed(world: &mut CliWorld, name: String) {
     let package = world.locked_package(&name);
-    // The feed is the folder of local packages.
-    assert_eq!(package["source"].as_str(), Some("local"), "{package:?}");
+    assert!(!package.contains_key("source"), "{package:?}");
 }
 
 #[then(regex = r#"^lvpm\.lock's version for "([^"]+)" is exactly "([^"]+)", not "([^"]+)"$"#)]

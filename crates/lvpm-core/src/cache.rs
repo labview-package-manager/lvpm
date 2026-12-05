@@ -97,6 +97,8 @@ pub struct CachedPackage {
     pub entry: LocalEntry,
     pub sha256: String,
     pub md5: String,
+    /// Where the import came from: a file path, or `p.vipc!/...`.
+    pub source_ref: String,
 }
 
 /// What the content store holds under a digest.
@@ -121,6 +123,51 @@ pub struct SourceState {
     pub etag: Option<String>,
     pub last_modified: Option<String>,
     pub sha256: Option<String>,
+}
+
+/// How an entry got into the cache (ADR 11, point 13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EntryKind {
+    /// `lvpm cache add`, or a `.vipc`'s archive: `source_kind = 'local-add-cache'`.
+    Imported,
+    /// A fetch from an index or feed: `source_kind = 'remote'`.
+    Downloaded,
+}
+
+/// One `packages` row: what `cache list` shows and `cache remove` removes.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CacheEntry {
+    pub name: String,
+    pub version: String,
+    pub kind: EntryKind,
+    /// The file or `.vipc!/...` label it was imported from, or the URL it was downloaded from.
+    pub origin: String,
+    pub sha256: String,
+}
+
+impl CacheEntry {
+    /// The `packages` row key, `UNIQUE(name, version, source_ref)`.
+    pub fn key(&self) -> (&str, &str, &str) {
+        (&self.name, &self.version, &self.origin)
+    }
+}
+
+/// A count of archives and the bytes they take on disk.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct Archives {
+    pub count: usize,
+    pub bytes: u64,
+}
+
+/// What the cache holds, for `cache list`.
+#[derive(Debug, serde::Serialize)]
+pub struct Contents {
+    pub entries: Vec<CacheEntry>,
+    /// The distinct archives the entries refer to (by SHA-256).
+    pub archives: Archives,
+    /// Archives no entry refers to, and no index either: what sync kept.
+    pub held_for_sync: Archives,
 }
 
 /// SQLite metadata and the SHA-256 content store under one configured directory.
@@ -156,6 +203,230 @@ impl Cache {
             db,
             root: root.to_path_buf(),
         })
+    }
+
+    /// The entries, sorted by name and version, of `name` (any case) or of all
+    /// packages, and the archives they and the unreferenced blobs take.
+    pub fn contents(&self, name: Option<&str>) -> Result<Contents> {
+        let mut statement = self.db.prepare(
+            "SELECT name, version, source_kind, source_ref, sha256 FROM packages
+             WHERE ?1 IS NULL OR name = ?1 COLLATE NOCASE",
+        )?;
+        let mut entries = statement
+            .query_map(params![name], |row| {
+                let kind: String = row.get(2)?;
+                Ok(CacheEntry {
+                    name: row.get(0)?,
+                    version: row.get(1)?,
+                    kind: match kind.as_str() {
+                        "local-add-cache" => EntryKind::Imported,
+                        _ => EntryKind::Downloaded,
+                    },
+                    origin: row.get(3)?,
+                    sha256: row.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        entries.sort_by_cached_key(|e| {
+            (
+                e.name.to_lowercase(),
+                crate::version::Version::parse(&e.version),
+                e.origin.clone(),
+            )
+        });
+        let size = |sha: &str| std::fs::metadata(self.blob_path(sha)).map_or(0, |meta| meta.len());
+        let mut distinct: Vec<&str> = entries.iter().map(|e| e.sha256.as_str()).collect();
+        distinct.sort_unstable();
+        distinct.dedup();
+        let archives = Archives {
+            count: distinct.len(),
+            bytes: distinct.iter().map(|sha| size(sha)).sum(),
+        };
+        let held_for_sync =
+            self.unreferenced()?
+                .iter()
+                .fold(Archives::default(), |sum, (_, bytes)| Archives {
+                    count: sum.count + 1,
+                    bytes: sum.bytes + bytes,
+                });
+        Ok(Contents {
+            entries,
+            archives,
+            held_for_sync,
+        })
+    }
+
+    /// The entries of `name` (any case), of `version` only when one is given.
+    pub fn find(&self, name: &str, version: Option<&str>) -> Result<Vec<CacheEntry>> {
+        let wanted = version.map(crate::version::Version::parse);
+        Ok(self
+            .contents(Some(name))?
+            .entries
+            .into_iter()
+            .filter(|e| {
+                wanted
+                    .as_ref()
+                    .is_none_or(|wanted| crate::version::Version::parse(&e.version) == *wanted)
+            })
+            .collect())
+    }
+
+    /// Remove `entries`, then each archive no other entry refers to, and the
+    /// import shortcuts that pointed at it. Returns the archives deleted.
+    /// Installed packages, indexes and the manifest are not touched.
+    pub fn remove_entries(&self, entries: &[CacheEntry]) -> Result<Archives> {
+        // The write lock is held from here to the commit, so no package row is
+        // recorded for an archive between the check below and its removal.
+        // shortcut: `record` writes index-body rows without this lock, which
+        // matters only if an index body is byte-identical to an archive.
+        let transaction = self.write_transaction()?;
+        let mut seen = std::collections::HashSet::new();
+        for entry in entries.iter().filter(|e| seen.insert(e.key())) {
+            let rows_deleted = transaction.execute(
+                // The sha256 pins the row the plan listed: a concurrent import
+                // may have replaced it since.
+                "DELETE FROM packages WHERE name=?1 AND version=?2 AND source_ref=?3 AND sha256=?4",
+                params![entry.name, entry.version, entry.origin, entry.sha256],
+            )?;
+            if rows_deleted == 0 {
+                anyhow::bail!(
+                    "{} {} changed in the cache while it was being removed: run the command again",
+                    entry.name,
+                    entry.version
+                );
+            }
+        }
+        let mut shas: Vec<&str> = entries.iter().map(|e| e.sha256.as_str()).collect();
+        shas.sort_unstable();
+        shas.dedup();
+        let mut unreferenced = Vec::new();
+        for sha in shas {
+            // The same definition of "referenced" as `unreferenced()`.
+            let held: bool = transaction.query_row(
+                "SELECT EXISTS(SELECT 1 FROM packages WHERE sha256=?1)
+                     OR EXISTS(SELECT 1 FROM sources WHERE sha256=?1)",
+                params![sha],
+                |row| row.get(0),
+            )?;
+            if !held {
+                transaction.execute("DELETE FROM local_files WHERE sha256=?1", params![sha])?;
+                unreferenced.push(sha);
+            }
+        }
+        self.delete_archives(transaction, &unreferenced)
+    }
+
+    /// Remove every archive no entry and no index refers to (the ones `cache
+    /// list` counts as held for sync). Returns what was deleted.
+    pub fn prune(&self) -> Result<Archives> {
+        // Listed under the write lock: an archive recorded since is not in it.
+        let transaction = self.write_transaction()?;
+        let shas: Vec<String> = self
+            .unreferenced()?
+            .into_iter()
+            .map(|(sha, _)| sha)
+            .collect();
+        let shas: Vec<&str> = shas.iter().map(String::as_str).collect();
+        for sha in &shas {
+            transaction.execute("DELETE FROM local_files WHERE sha256=?1", params![sha])?;
+        }
+        self.delete_archives(transaction, &shas)
+    }
+
+    /// Delete the archives of `shas`, then commit `transaction`. Each archive
+    /// is moved aside first: a failure puts them back and keeps the rows, so
+    /// no entry is left without its archive.
+    fn delete_archives(
+        &self,
+        transaction: rusqlite::Transaction<'_>,
+        shas: &[&str],
+    ) -> Result<Archives> {
+        let mut staged: Vec<(PathBuf, PathBuf, u64)> = Vec::new();
+        for sha in shas.iter().copied().filter(|sha| valid_sha256(sha)) {
+            let blob = self.blob_path(sha);
+            let Ok(bytes) = std::fs::metadata(&blob).map(|meta| meta.len()) else {
+                continue;
+            };
+            let moved = self.staging_path().and_then(|aside| {
+                std::fs::rename(&blob, &aside)?;
+                Ok(aside)
+            });
+            match moved {
+                Ok(aside) => staged.push((blob, aside, bytes)),
+                Err(error) => {
+                    restore(&staged);
+                    return Err(error).with_context(|| format!("removing {}", blob.display()));
+                }
+            }
+        }
+        if let Err(error) = transaction.commit() {
+            restore(&staged);
+            return Err(error.into());
+        }
+        let mut deleted = Archives::default();
+        for (_, aside, bytes) in staged {
+            // A file that stays in tmp/ is not freed space.
+            if std::fs::remove_file(aside).is_ok() {
+                deleted.count += 1;
+                deleted.bytes += bytes;
+            }
+        }
+        Ok(deleted)
+    }
+
+    /// A write transaction that holds the database's write lock from its start.
+    fn write_transaction(&self) -> Result<rusqlite::Transaction<'_>> {
+        Ok(rusqlite::Transaction::new_unchecked(
+            &self.db,
+            rusqlite::TransactionBehavior::Immediate,
+        )?)
+    }
+
+    /// A write transaction that refuses to record `sha256` when its archive is
+    /// gone: `store` found it there, and `remove_entries` may have deleted it
+    /// since. Fails with "run the command again".
+    fn begin_record(&self, sha256: &str) -> Result<rusqlite::Transaction<'_>> {
+        let transaction = self.write_transaction()?;
+        if !self.blob_path(sha256).is_file() {
+            anyhow::bail!(
+                "the archive {sha256} was removed from the cache while it was being recorded: run the command again"
+            );
+        }
+        Ok(transaction)
+    }
+
+    /// Every stored package archive no `packages` row and no index (`sources`
+    /// row) refers to, with its size. An archive is a zip (`PK` magic): index
+    /// bodies, listings and attestation bundles are text and are not counted.
+    /// shortcut: a zip that is no package would count; none is stored today.
+    fn unreferenced(&self) -> Result<Vec<(String, u64)>> {
+        let mut statement = self.db.prepare(
+            "SELECT sha256 FROM packages UNION SELECT sha256 FROM sources WHERE sha256 IS NOT NULL",
+        )?;
+        let referenced = statement
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
+        let mut blobs = Vec::new();
+        let shards = match std::fs::read_dir(self.root.join("content").join("sha256")) {
+            Ok(shards) => shards,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(blobs),
+            Err(error) => return Err(error.into()),
+        };
+        for shard in shards {
+            let shard = shard?;
+            // A stray file beside the shard folders (a `.DS_Store`) is no shard.
+            if !shard.file_type()?.is_dir() {
+                continue;
+            }
+            for blob in std::fs::read_dir(shard.path())? {
+                let blob = blob?;
+                let sha = blob.file_name().to_string_lossy().into_owned();
+                if valid_sha256(&sha) && !referenced.contains(&sha) && is_zip(&blob.path()) {
+                    blobs.push((sha, blob.metadata()?.len()));
+                }
+            }
+        }
+        Ok(blobs)
     }
 
     /// Reuse metadata only when the absolute path, size, and modification time match.
@@ -235,6 +506,7 @@ impl Cache {
     /// The caller must store the blob and compute both digests first. Package rows
     /// survive original-file deletion; missing timestamps disable the stat shortcut.
     /// `metadata` is `None` when no file backs `path` (a label), so there is no stat link.
+    /// Fails when the archive was removed from the cache since `store`: run the command again.
     pub(crate) fn record_import(
         &self,
         path: &Path,
@@ -243,7 +515,7 @@ impl Cache {
         sha256: &str,
         md5: &str,
     ) -> Result<()> {
-        let transaction = self.db.unchecked_transaction()?;
+        let transaction = self.begin_record(sha256)?;
         transaction.execute(
             "INSERT INTO packages (name, version, sha256, md5, source_kind, source_ref, display_name, entry, added_at)
              VALUES (?1, ?2, ?3, ?4, 'local-add-cache', ?5, ?6, ?7, ?8)
@@ -270,22 +542,24 @@ impl Cache {
     /// Remote downloads are excluded: their availability is still decided by feeds.
     pub(crate) fn imported_packages(&self) -> Result<Vec<CachedPackage>> {
         let mut statement = self.db.prepare(
-            "SELECT entry, sha256, md5 FROM packages WHERE source_kind='local-add-cache' ORDER BY name, version, source_ref",
+            "SELECT entry, sha256, md5, source_ref FROM packages WHERE source_kind='local-add-cache' ORDER BY added_at DESC, rowid DESC",
         )?;
         let rows = statement.query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
             ))
         })?;
         let mut packages = Vec::new();
         for row in rows {
-            let (entry, sha256, md5) = row?;
+            let (entry, sha256, md5, source_ref) = row?;
             packages.push(CachedPackage {
                 entry: serde_json::from_str(&entry)?,
                 sha256,
                 md5,
+                source_ref,
             });
         }
         Ok(packages)
@@ -315,6 +589,7 @@ impl Cache {
     }
 
     /// Record verified, already-stored bytes using the requested package URL as provenance.
+    /// Fails when the archive was removed from the cache since `store`: run the command again.
     /// Upserts replace the current mapping for a name/version/URL; rows from other
     /// sources remain independent and can expose ambiguous legacy MD5 mappings.
     pub(crate) fn record_download(
@@ -324,7 +599,8 @@ impl Cache {
         sha256: &str,
         md5: &str,
     ) -> Result<()> {
-        self.db.execute(
+        let transaction = self.begin_record(sha256)?;
+        transaction.execute(
             "INSERT INTO packages (name, version, sha256, md5, source_kind, source_ref, display_name, entry, added_at)
              VALUES (?1, ?2, ?3, ?4, 'remote', ?5, ?6, ?7, ?8)
              ON CONFLICT(name, version, source_ref) DO UPDATE SET
@@ -332,6 +608,7 @@ impl Cache {
              display_name=excluded.display_name, added_at=excluded.added_at",
             params![entry.name, entry.version, sha256, md5, url, entry.display_name, serde_json::to_string(entry)?, now()],
         )?;
+        transaction.commit()?;
         Ok(())
     }
 
@@ -495,6 +772,22 @@ impl Cache {
     }
 }
 
+fn is_zip(path: &Path) -> bool {
+    use std::io::Read;
+    let mut magic = [0u8; 4];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .is_ok_and(|()| magic == *b"PK\x03\x04")
+}
+
+/// Put archives moved aside by `remove_entries` back where they were: best
+/// effort, the caller is already returning the error that made it necessary.
+fn restore(staged: &[(PathBuf, PathBuf, u64)]) {
+    for (blob, aside, _) in staged {
+        std::fs::rename(aside, blob).ok();
+    }
+}
+
 fn valid_sha256(sha: &str) -> bool {
     sha.len() == 64
         && sha
@@ -551,6 +844,256 @@ mod tests {
         assert_eq!(c.store(b"[Self]\n").unwrap(), sha);
 
         assert!(c.load(&sha256_hex(b"never stored")).unwrap().is_none());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn the_contents_count_an_archive_once_and_split_off_what_no_entry_holds() {
+        let root = temp_root("contents");
+        let c = Cache::open(&root).unwrap();
+        let entry = |name: &str, version: &str| LocalEntry {
+            name: name.into(),
+            version: version.into(),
+            display_name: None,
+            requires: Vec::new(),
+            lv_min: None,
+        };
+        let shared = c.store(b"shared").unwrap();
+        c.record_download(&entry("b", "10.0"), "http://feed/b", &shared, "m")
+            .unwrap();
+        c.record_import(Path::new("b.vip"), None, &entry("b", "9.0"), &shared, "m")
+            .unwrap();
+        c.record_import(Path::new("A.vip"), None, &entry("A", "1.0"), &shared, "m")
+            .unwrap();
+        let held = c.store(b"PK\x03\x04kept by sync").unwrap();
+        // A superseded index body is text: not an archive held for sync.
+        c.store(b"an old index body").unwrap();
+        let body = c.store(b"an index body").unwrap();
+        c.record(
+            "http://feed/",
+            "feed",
+            "http://feed/",
+            &SourceState {
+                sha256: Some(body),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let all = c.contents(None).unwrap();
+        let names: Vec<_> = all
+            .entries
+            .iter()
+            .map(|e| (&*e.name, &*e.version))
+            .collect();
+        assert_eq!(names, [("A", "1.0"), ("b", "9.0"), ("b", "10.0")]);
+        assert_eq!(all.archives, Archives { count: 1, bytes: 6 });
+        assert_eq!(
+            all.held_for_sync,
+            Archives {
+                count: 1,
+                bytes: 16
+            }
+        );
+        assert!(c.blob_path(&held).is_file());
+        assert_eq!(c.contents(Some("B")).unwrap().entries.len(), 2);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn removing_entries_deletes_an_archive_only_when_no_entry_still_refers_to_it() {
+        let root = temp_root("remove");
+        let c = Cache::open(&root).unwrap();
+        let entry = |version: &str| LocalEntry {
+            name: "a".into(),
+            version: version.into(),
+            display_name: None,
+            requires: Vec::new(),
+            lv_min: None,
+        };
+        let shared = c.store(b"PK\x03\x04shared").unwrap();
+        let own = c.store(b"PK\x03\x04own").unwrap();
+        c.record_download(&entry("1.0"), "http://feed/a", &shared, "m")
+            .unwrap();
+        c.record_import(Path::new("a.vip"), None, &entry("1.0"), &shared, "m")
+            .unwrap();
+        c.record_import(Path::new("b.vip"), None, &entry("2.0"), &own, "m")
+            .unwrap();
+
+        let both = c.find("A", Some("1.0.0")).unwrap();
+        assert_eq!(both.len(), 2, "any case, and 1.0 is 1.0.0");
+        let one = &both[..1];
+        assert_eq!(c.remove_entries(one).unwrap(), Archives::default());
+        assert!(c.blob_path(&shared).is_file(), "the other entry keeps it");
+
+        let rest = c.find("a", None).unwrap();
+        let deleted = c.remove_entries(&rest).unwrap();
+        assert_eq!(
+            deleted,
+            Archives {
+                count: 2,
+                bytes: (b"PK\x03\x04shared".len() + b"PK\x03\x04own".len()) as u64
+            }
+        );
+        assert!(!c.blob_path(&shared).exists() && !c.blob_path(&own).exists());
+        assert!(c.contents(None).unwrap().entries.is_empty());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn recording_refuses_an_archive_a_removal_deleted_after_it_was_stored() {
+        let root = temp_root("remove-race");
+        let writer = Cache::open(&root).unwrap();
+        let remover = Cache::open(&root).unwrap();
+        let entry = LocalEntry {
+            name: "a".into(),
+            version: "1.0".into(),
+            display_name: None,
+            requires: Vec::new(),
+            lv_min: None,
+        };
+        let sha = writer.store(b"PKbytes").unwrap();
+        remover
+            .record_import(Path::new("a.vip"), None, &entry, &sha, "m")
+            .unwrap();
+        // The writer stored the same bytes (found them there) before this removal.
+        let removed = remover.find("a", None).unwrap();
+        assert_eq!(remover.remove_entries(&removed).unwrap().count, 1);
+
+        let error = writer
+            .record_download(&entry, "http://feed/a", &sha, "m")
+            .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("was removed from the cache"),
+            "{error:#}"
+        );
+        let error = writer
+            .record_import(Path::new("a.vip"), None, &entry, &sha, "m")
+            .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("was removed from the cache"),
+            "{error:#}"
+        );
+        assert!(writer.contents(None).unwrap().entries.is_empty());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn removing_an_entry_that_changed_since_it_was_listed_removes_nothing() {
+        let root = temp_root("remove-stale");
+        let c = Cache::open(&root).unwrap();
+        let entry = LocalEntry {
+            name: "a".into(),
+            version: "1.0".into(),
+            display_name: None,
+            requires: Vec::new(),
+            lv_min: None,
+        };
+        let first = c.store(b"PKfirst").unwrap();
+        let second = c.store(b"PKsecond").unwrap();
+        c.record_import(Path::new("a.vip"), None, &entry, &first, "m")
+            .unwrap();
+        c.record_import(Path::new("b.vip"), None, &entry, &second, "m")
+            .unwrap();
+        let listed = c.find("a", None).unwrap();
+        assert_eq!(listed.len(), 2);
+        // Another process imports a different archive under the LAST entry's key,
+        // so the first row is already deleted when the stale one is met.
+        c.record_import(Path::new("b.vip"), None, &entry, &first, "m")
+            .unwrap();
+
+        let error = c.remove_entries(&listed).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("changed in the cache"),
+            "{error:#}"
+        );
+        assert_eq!(c.find("a", None).unwrap().len(), 2, "rolled back");
+        assert!(c.blob_path(&first).is_file() && c.blob_path(&second).is_file());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn an_archive_an_index_refers_to_survives_and_a_duplicate_entry_is_removed_once() {
+        let root = temp_root("remove-sources");
+        let c = Cache::open(&root).unwrap();
+        let entry = LocalEntry {
+            name: "a".into(),
+            version: "1.0".into(),
+            display_name: None,
+            requires: Vec::new(),
+            lv_min: None,
+        };
+        let sha = c.store(b"PK\x03\x04indexed").unwrap();
+        c.record_import(Path::new("a.vip"), None, &entry, &sha, "m")
+            .unwrap();
+        c.db.execute(
+            "INSERT INTO sources (ref, kind, base_url, sha256, fetched_at) VALUES ('feed', 'x', 'http://feed', ?1, 0)",
+            params![sha],
+        )
+        .unwrap();
+
+        let listed = c.find("a", None).unwrap();
+        let twice = [listed[0].clone(), listed[0].clone()];
+        assert_eq!(c.remove_entries(&twice).unwrap(), Archives::default());
+        assert!(c.blob_path(&sha).is_file(), "an index still refers to it");
+        assert!(c.find("a", None).unwrap().is_empty());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn pruning_deletes_only_the_archives_nothing_refers_to() {
+        let root = temp_root("prune");
+        let c = Cache::open(&root).unwrap();
+        let entry = LocalEntry {
+            name: "a".into(),
+            version: "1.0".into(),
+            display_name: None,
+            requires: Vec::new(),
+            lv_min: None,
+        };
+        let kept = c.store(b"PK\x03\x04kept").unwrap();
+        let indexed = c.store(b"PK\x03\x04indexed").unwrap();
+        let held = c.store(b"PK\x03\x04held").unwrap();
+        let text = c.store(b"not a zip").unwrap();
+        std::fs::write(root.join("content").join("sha256").join(".DS_Store"), b"x").unwrap();
+        c.record_import(Path::new("a.vip"), None, &entry, &kept, "m")
+            .unwrap();
+        c.db.execute(
+            "INSERT INTO sources (ref, kind, base_url, sha256, fetched_at) VALUES ('feed', 'x', 'http://feed', ?1, 0)",
+            params![indexed],
+        )
+        .unwrap();
+
+        c.db.execute(
+            "INSERT INTO local_files (path, size, modified, entry, sha256) VALUES ('h.vip', '1', '1', '{}', ?1)",
+            params![held],
+        )
+        .unwrap();
+
+        let deleted = c.prune().unwrap();
+        let rows: i64 =
+            c.db.query_row(
+                "SELECT COUNT(*) FROM local_files WHERE sha256=?1",
+                params![held],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(rows, 0, "the shortcut to a pruned archive goes with it");
+        assert_eq!(
+            deleted,
+            Archives {
+                count: 1,
+                bytes: b"PK\x03\x04held".len() as u64
+            }
+        );
+        assert!(!c.blob_path(&held).exists());
+        assert!(c.blob_path(&kept).is_file() && c.blob_path(&indexed).is_file());
+        assert!(
+            c.blob_path(&text).is_file(),
+            "an index body is not an archive"
+        );
+        assert_eq!(c.prune().unwrap(), Archives::default(), "nothing left");
+        assert_eq!(c.find("a", None).unwrap().len(), 1);
         std::fs::remove_dir_all(&root).ok();
     }
 

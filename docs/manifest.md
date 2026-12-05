@@ -111,7 +111,8 @@ public defaults, and OCI registries that a dependency pins with `index`
 
 | Key        | Type    | Meaning                                                                           |
 | ---------- | ------- | --------------------------------------------------------------------------------- |
-| `<name>`   | string  | An `http://` or `https://` folder holding an `index.vipr`, or an `oci://host[:port]/prefix` registry. The name is a label, and what `index` names. |
+| `<name>`   | string  | An `http://` or `https://` folder holding an `index.vipr`, an `oci://host[:port]/prefix` registry, or `github:owner/repo`. The name is a label, and what `index` names. |
+| `<name>`   | table   | `{ path = "Dependencies" }`: a folder inside the project, relative to `lvpm.toml`, holding `.vip` and `.lvpkg` files (not its subfolders). Read live, never copied into the cache; `lvpm.lock` has each archive's SHA-256, which sync checks. It ranks ahead of `sources.local` and every other source. An absolute path, any `..` segment, a path that leaves the project (links followed), a file or a missing folder is an error. |
 | `defaults` | boolean | `true` (default): also use the public indexes. `false`: only the sources listed. |
 | `min-age-days` | integer | Skip versions released fewer than this many days ago. `0` (default) is off. A negative value, a non-integer, or a value larger than 4294967295 is an error. See [A minimum release age](#a-minimum-release-age). |
 
@@ -120,11 +121,12 @@ it is `true` or `false`; a string under `defaults` is read as a source.
 
 The public defaults are NI's `download.ni.com/.../index.vipr` and JKI's
 `jkisoft.ogpd`. They count as one source, so a name both list has the versions
-of both ([ADR 9](adr/0009-the-public-defaults-are-one-source.md)). A path on disk is refused here rather than silently resolving
-nothing: local `.vip` directories are a per-user setting
+of both ([ADR 9](adr/0009-the-public-defaults-are-one-source.md)). A string that is a path on disk is refused: a
+folder outside the project is a per-user setting
 (`lvpm config set sources.local`) and imported packages live in the shared
 cache (`lvpm cache add`), because a filesystem path rarely means the same
-thing on a teammate's machine or a CI runner.
+thing on a teammate's machine or a CI runner. Only a folder inside the
+project, written `{ path = "..." }`, is the same on every clone.
 
 ### An OCI registry as a source
 
@@ -169,8 +171,9 @@ as a direct dependency with `version = "*"` and its own `index`.
   `[sources] team: credentials do not belong in lvpm.toml; remove the user:password@ part and run docker login ghcr.io`.
   Credentials come from the Docker credential store only: run `docker login`
   (see [OCI registries](usage.md#oci-registries)).
-- The lock records the package's `source` (the `oci://` URL) and the `digest`
-  of its OCI manifest. Changing an `oci://` source makes the lock out of date.
+- The lock records the `digest` of the package's OCI manifest and no source:
+  the registry is the one the pin names. Changing an `oci://` source makes the
+  lock out of date.
 
 ### A minimum release age
 
@@ -320,9 +323,9 @@ Here is what the index key does:
 - The package is pinned to one source and never falls back. If the source
   does not list it, lists no version that fits, or cannot be reached, the
   command fails and names the package and the source.
-- It beats every other source: a `sources.local` folder and a `lvpm cache add`
-  import that list the same name are ignored, and so is a source listed
-  earlier or one that has a higher version. The public indexes are ignored
+- It beats every other source. A `sources.local` folder or a `lvpm cache add`
+  import that lists the same name is ignored, and so is any other source,
+  whether listed earlier or with a higher version. The public indexes are ignored
   too; they have no name in `[sources]`, so a package cannot be pinned to one
   unless you list its URL there.
 - A name has one source pin. The same name pinned to two different sources in
@@ -359,7 +362,7 @@ pilot_a = { version = "*", hooks = "run" }
   `lvpm.toml` allows nothing. To allow a package that only another package
   needs, list it yourself with `version = "*"`.
 - `hooks = "skip"`, which the lvpm 0.3.x docs describe, is read as no key:
-  hooks are off. An install into a LabVIEW installation that skips that
+  hooks are off. An install into a LabVIEW installation or a venv that skips that
   package's hooks warns that the key does nothing, and says to delete it. A
   package without hooks gets no warning. `--hooks` still runs that package's
   hooks.
@@ -368,9 +371,11 @@ pilot_a = { version = "*", hooks = "run" }
   `"Run"` is refused too.
 - `hooks` is not part of the lock: changing it leaves `lvpm.lock` current.
   `lvpm install pilot_a@<newer>` keeps it.
-- It applies to installs into a LabVIEW installation, from `lvpm sync` and
-  a named `lvpm install`. A venv runs no hooks, and a headless LabVIEW runs them only
-  with `--hooks`.
+- It applies to `lvpm sync`, `lvpm add` and a named `lvpm install` in a project,
+  into a LabVIEW installation or a venv (where only PostInstall runs). With
+  `--no-project`, or outside a project, the user config `hooks.run` applies
+  instead. A headless
+  LabVIEW runs them only with `--hooks`.
 
 What a hook is, and all the rules, are in
 [labview-integration.md](labview-integration.md#hooks).
@@ -413,7 +418,8 @@ pass:
 - Every root that cannot be found is collected and reported together, so one
   typo does not hide the others. A missing transitive dependency is reported
   and skipped.
-- An empty selection is an error for a manifest-driven install.
+- An empty selection that would remove every installed package is refused
+  without a terminal unless `--yes` is given (docs/usage.md, "Syncing").
 
 In this fork, `lvpm install <name>[@<version>]` inside a project writes the
 package into `lvpm.toml`, locks and syncs; `--prefix`, `--global` and

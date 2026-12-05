@@ -8,10 +8,10 @@
 //! [`InstallSession`], and [`install`] runs them in that order.
 
 use super::env::{Destination, OpEnv};
-use super::hook_policy::{HookAllow, HookContext, HookSkip, Verdict};
+use super::hook_policy::{HookAllow, HookContext, HookSkip, Verdict, venv_runs};
 use super::hooks::{HOOK_TIMEOUT_SECS, HookCall, PostInstallHook, hook_action_info};
 use super::linkfix;
-use super::refresh::refresh_palettes_and_menus;
+use super::refresh::{merge_palettes, refresh_palettes_and_menus};
 use super::relink::{RelinkOptions, relink_in_destination};
 use super::resave;
 use super::session::InstallSession;
@@ -224,8 +224,8 @@ pub fn install(env: &OpEnv, package: Option<&str>, opts: &InstallOptions) -> Res
     });
     let plan = resolve_greedy(env, &store, &idx, &wanted, opts.no_deps)?;
 
-    // A named install has no project to allow hooks, even inside one: only the
-    // user's config does.
+    // This install reads no project (an in-project named install goes through
+    // `add`, which does): only the user's config allows hooks.
     let opts = &InstallOptions {
         hook_allow: HookAllow::for_command(&env.config, None),
         ..opts.clone()
@@ -487,6 +487,7 @@ pub fn apply(
     // The packages whose install hooks did not run, told after the summary.
     let mut skipped: Vec<HookSkip> = Vec::new();
     let total = plan.entries.len();
+    let mut writing = std::time::Instant::now();
     let mut each = || -> Result<()> {
         // Into the cache first; install_one's own fetch then reads it back.
         if !plan.entries.is_empty() {
@@ -509,6 +510,7 @@ pub fn apply(
                 session.fetch(env, entry)?;
             }
         }
+        writing = std::time::Instant::now();
         for (i, planned) in plan.entries.iter().enumerate() {
             session.resaver.position = (i + 1, total);
             if let Some(done) = install_one(env, session, planned, opts, &mut skipped)? {
@@ -529,6 +531,12 @@ pub fn apply(
     };
     if let Err(why) = outcome {
         warn(skipped);
+        // `finish` does not run after a failure, so the count is told here.
+        if !session.venv_hooks_not_run.is_empty() {
+            env.sink.emit(Event::VenvHooksNotRun {
+                packages: std::mem::take(&mut session.venv_hooks_not_run),
+            });
+        }
         return Err(why);
     }
     if hooks_headless > 0 {
@@ -540,6 +548,7 @@ pub fn apply(
     }
     env.sink.emit(Event::InstallDone {
         files,
+        took: writing.elapsed(),
         dry_run: opts.dry_run,
         resave_failed,
     });
@@ -650,9 +659,21 @@ fn install_one(
     }
     report_leftovers(env, &pkg.plan);
     let headless_hooks = match verdict {
-        // A LabVIEW installation warns per package, once the install is done.
+        // A LabVIEW installation or a venv warns per package, once the install
+        // is done.
         Verdict::Skip(reason) if session.target().is_some() => {
-            skipped.extend(hook_skip_for(&pkg, reason, opts));
+            let in_venv = session.venv().is_some();
+            let skip = hook_skip_for(&pkg, in_venv, reason, opts);
+            if in_venv {
+                // A venv counts what nothing allowed once, at the end; a
+                // preview held nothing back. The hooks it never runs are named
+                // here. A headless hold is not counted: only `--hooks` lifts it.
+                if skip.is_some() && !opts.dry_run && reason == SkipReason::NotAllowed {
+                    session.venv_hooks_not_run.push(pkg.entry.name.clone());
+                }
+                report_hooks_a_venv_never_runs(env, &pkg);
+            }
+            skipped.extend(skip);
             false
         }
         _ => {
@@ -680,7 +701,6 @@ fn hook_verdict(
         None if !env.headless || opts.run_hooks => Verdict::Run,
         _ => opts.hook_allow.verdict(
             HookContext {
-                venv: session.venv().is_some(),
                 headless: env.headless,
                 forced: opts.run_hooks,
             },
@@ -690,18 +710,25 @@ fn hook_verdict(
 }
 
 /// The install hooks `pkg` declares, which a skipped package is warned about.
-/// None when it declares none: an uninstall hook is told at its uninstall.
-fn hook_skip_for(pkg: &Unpacking, reason: SkipReason, opts: &InstallOptions) -> Option<HookSkip> {
+/// None when it declares none: an uninstall hook is told at its uninstall. In a
+/// venv only a PostInstall counts: it runs no other install hook.
+fn hook_skip_for(
+    pkg: &Unpacking,
+    in_venv: bool,
+    reason: SkipReason,
+    opts: &InstallOptions,
+) -> Option<HookSkip> {
     let declared = |hook: HookKind| pkg.spec.script_vis.iter().any(|(h, _)| h == hook.name());
+    // A venv runs PostInstall only, so only that one is held back.
     let hooks: Vec<HookKind> = [HookKind::PreInstall, HookKind::PostInstall]
         .into_iter()
+        .filter(|h| !in_venv || venv_runs(h.name()))
         .filter(|h| declared(*h))
         .collect();
     (!hooks.is_empty()).then(|| HookSkip {
         package: pkg.entry.name.clone(),
-        run_now: !opts.dry_run
-            && reason == SkipReason::NotAllowed
-            && hooks.contains(&HookKind::PostInstall),
+        // `lvpm run-hooks` runs a PostInstall now, headless or not.
+        run_now: !opts.dry_run && hooks.contains(&HookKind::PostInstall),
         hooks,
         reason,
     })
@@ -864,7 +891,11 @@ fn unpack(
         true => install::extract_hook(&pkg.roots, name, &mut pkg.zip, "PreInstall.vi")?,
         false => None,
     };
-    if run && let (Some(vi), Some(t)) = (&pre, &pkg.roots.target) {
+    // A venv runs PostInstall only: PreInstall needs the files not yet landed.
+    if run
+        && session.venv().is_none()
+        && let (Some(vi), Some(t)) = (&pre, &pkg.roots.target)
+    {
         let planned: Vec<String> = pkg
             .plan
             .writes
@@ -958,13 +989,25 @@ fn report_leftovers(env: &OpEnv, plan: &install::Plan) {
     }
 }
 
+/// Name the hooks `pkg` declares that a venv never runs, as one line.
+fn report_hooks_a_venv_never_runs(env: &OpEnv, pkg: &Unpacking) {
+    let never: Vec<String> = (pkg.spec.script_vis.iter())
+        .filter(|(h, _)| !venv_runs(h))
+        .map(|(h, v)| format!("{h}={v}"))
+        .collect();
+    if !never.is_empty() {
+        env.sink.emit(Event::HooksNotRun { hooks: never });
+    }
+}
+
 /// Warn only about hooks this install owes and will not run. Where they run,
 /// PreInstall has run, PostInstall runs after the relink pass, and the
 /// uninstall hooks are extracted for `lvpm uninstall` to run — nothing to say.
-/// Where the verdict is anything else, no hook runs at all, so every declared
-/// one is reported, except on a LabVIEW installation, whose skipped install
-/// hooks are warned about by [`Event::HooksSkipped`] once the install is done.
-/// Whether there was any.
+/// A venv never runs PreInstall or an uninstall hook, so those are always
+/// listed. Where the verdict is anything else, no hook runs at all, so every declared
+/// one is reported, except on a LabVIEW installation or a venv, whose skipped
+/// install hooks are warned about by [`Event::HooksSkipped`] once the install
+/// is done. Whether there was any.
 fn report_unrun_hooks(
     env: &OpEnv,
     session: &InstallSession,
@@ -977,6 +1020,8 @@ fn report_unrun_hooks(
         .iter()
         .filter(|(h, _)| {
             verdict != Verdict::Run
+                // A venv never runs PreInstall or an uninstall hook.
+                || (session.venv().is_some() && !venv_runs(h))
                 || (h == "PostInstall"
                     && !session
                         .post_install_hooks
@@ -1006,9 +1051,18 @@ pub fn finish(
     if opts.load_check {
         super::load_check::after_linkfix(env, session, &separated);
     }
-    relink_pass(env, session, applied, opts)?;
-    post_install_hooks(env, session, opts);
-    refresh_palettes(env, session, applied)?;
+    // A failing relink or refresh is returned, but only after the closing
+    // notes: a LabVIEW that does not start must not take the shadowing warning
+    // and the launch hint with it.
+    let result = relink_pass(env, session, applied, opts).and_then(|()| {
+        post_install_hooks(env, session, opts);
+        refresh_palettes(env, session, applied)
+    });
+    if !session.venv_hooks_not_run.is_empty() {
+        env.sink.emit(Event::VenvHooksNotRun {
+            packages: std::mem::take(&mut session.venv_hooks_not_run),
+        });
+    }
     if let Some(v) = session.venv()
         && !applied.dry_run
     {
@@ -1020,7 +1074,7 @@ pub fn finish(
     if session.venv().is_some() && applied.files > 0 && !applied.dry_run {
         env.sink.emit(Event::LaunchHint);
     }
-    Ok(())
+    result
 }
 
 /// Relink is the second phase, and only a real LabVIEW installation has a
@@ -1126,7 +1180,11 @@ fn post_install_hooks(env: &OpEnv, session: &mut InstallSession, opts: &InstallO
                 timeout_secs: opts.relink.timeout,
             },
         );
-        // The copy listed it as owed; one that failed stays listed.
+        // The copy listed it as owed; one that failed stays listed, marked failed.
+        // A failure the record cannot note is not reported: the package stays pending.
+        if !ran {
+            let _ = install::mark_post_install_failed(session.store(), &hook.package, None);
+        }
         if ran
             && let Err(e) =
                 install::mark_hook_ran(session.store(), &hook.package, HookKind::PostInstall)
@@ -1138,21 +1196,6 @@ fn post_install_hooks(env: &OpEnv, session: &mut InstallSession, opts: &InstallO
         }
     }
     session.close_hook_connection();
-}
-
-/// Rebuild a venv's merged palette addon, and say so when it changed.
-pub(crate) fn merge_palettes(env: &OpEnv, v: &crate::venv::Venv) -> Result<()> {
-    let merged = crate::palette::reconcile(&v.store()).context("merging the venv's palettes")?;
-    if let Some(m) = merged {
-        env.sink.emit(Event::PalettesMerged {
-            files: m.files,
-            packages: m.packages,
-            moved: m.moved,
-            dir_mnu: m.dir_mnu,
-            restart: crate::launch::is_running(v),
-        });
-    }
-    Ok(())
 }
 
 /// Palettes and menus last, after the hooks: a hook is free to write more
@@ -1306,6 +1349,7 @@ mod tests {
                         source: String::new(),
                         released: None,
                         index_pin: None,
+                        imported_from: None,
                     },
                     expected_sha256: expected_sha256.map(str::to_string),
                 }],
@@ -1490,6 +1534,7 @@ mod tests {
             source: String::new(),
             released: None,
             index_pin: None,
+            imported_from: None,
         }
     }
 

@@ -595,6 +595,18 @@ pub enum Fact {
         from: String,
         pinned: Option<String>,
     },
+    /// A later source than the one the `NoVersion` fact names lists a version
+    /// of `package` that the manifest's constraints and pins admit (`wanted`
+    /// is what the `NoVersion` fact asked for), and is never asked (ADR 4, ADR 11).
+    /// `source` is its `[sources]` name, `None` for a public index or a
+    /// `sources.local` folder, which cannot be pinned to; `feed` is where it
+    /// lists it. The solver never produces it: `ops::lock` adds it.
+    ListedLater {
+        package: String,
+        wanted: String,
+        source: Option<String>,
+        feed: String,
+    },
     /// No source lists `package` at all.
     NotListed { package: String },
     /// `package` is pinned to the `[sources]` entry `source`, whose feed is
@@ -641,7 +653,7 @@ impl Fact {
             Fact::Manifest { .. } | Fact::Pinned { .. } => 0,
             Fact::Requires { .. } => 1,
             Fact::NeedsLabview { .. } | Fact::AllHeldBack(_) | Fact::VersionHeldBack { .. } => 2,
-            Fact::NoVersion { .. } => 3,
+            Fact::NoVersion { .. } | Fact::ListedLater { .. } => 3,
             Fact::NotListed { .. } => 4,
             Fact::SourcePinned { .. } => 5,
             Fact::OciExplicit { .. } | Fact::IndexSearched { .. } => 6,
@@ -720,6 +732,26 @@ impl fmt::Display for Fact {
                 "no version of {package} {wanted} is available from {from}{}",
                 github_note(from)
             ),
+            Fact::ListedLater {
+                package,
+                wanted,
+                source: Some(source),
+                feed,
+            } => write!(
+                f,
+                "\"{source}\" lists {package} {wanted} ({feed}), but a later source is never asked; \
+                 to take it from there, pin the dependency with index = \"{source}\""
+            ),
+            Fact::ListedLater {
+                package,
+                wanted,
+                source: None,
+                feed,
+            } => write!(
+                f,
+                "{feed} lists {package} {wanted}, but a later source is never asked, and it has no \
+                 name in [sources] to pin the dependency to"
+            ),
             Fact::NotListed { package } => write!(f, "{package} is in no configured source"),
             Fact::SourcePinned {
                 package,
@@ -788,7 +820,12 @@ impl Names<'_> {
         let Pkg::Named(key) = package else {
             return String::new();
         };
-        let first = self.catalog.versions(key).first();
+        // An import only adds versions (ADR 11): name the declared source that
+        // won the name, and "cache" only when imports are all there is.
+        let versions = self.catalog.versions(key);
+        let first = (versions.iter())
+            .find(|entry| entry.source != crate::index::CACHE_SOURCE)
+            .or(versions.first());
         first.map_or_else(String::new, |entry| match github_repo(entry) {
             Some(repo) => format!("github.com/{repo}"),
             None => entry.source.clone(),
@@ -911,6 +948,7 @@ fn concerns_held(fact: &Fact, packages: &[&str], all_held: &[&str], failing: &[&
         }
         Fact::Pinned { .. }
         | Fact::NotListed { .. }
+        | Fact::ListedLater { .. }
         | Fact::AllHeldBack(_)
         | Fact::VersionHeldBack { .. }
         | Fact::SourcePinned { .. }
@@ -1118,6 +1156,7 @@ mod tests {
             source: String::new(),
             released: None,
             index_pin: None,
+            imported_from: None,
         }
     }
 

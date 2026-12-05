@@ -5,17 +5,17 @@
   </picture>
 </h1>
 
-[![Release](https://github.com/ThatsTheEnd/lvpm/actions/workflows/tag.yml/badge.svg?branch=main)](https://github.com/ThatsTheEnd/lvpm/actions/workflows/tag.yml)
-[![Docs](https://github.com/ThatsTheEnd/lvpm/actions/workflows/docs.yml/badge.svg?branch=main)](https://thatstheend.github.io/lvpm/)
-[![Latest release](https://img.shields.io/github/v/release/ThatsTheEnd/lvpm?include_prereleases&sort=semver)](https://github.com/ThatsTheEnd/lvpm/releases)
-[![Downloads](https://img.shields.io/github/downloads/ThatsTheEnd/lvpm/total)](https://github.com/ThatsTheEnd/lvpm/releases)
+[![Release](https://github.com/labview-package-manager/lvpm/actions/workflows/tag.yml/badge.svg?branch=main)](https://github.com/labview-package-manager/lvpm/actions/workflows/tag.yml)
+[![Docs](https://github.com/labview-package-manager/lvpm/actions/workflows/docs.yml/badge.svg?branch=main)](https://labview-package-manager.github.io/lvpm/)
+[![Latest release](https://img.shields.io/github/v/release/labview-package-manager/lvpm?include_prereleases&sort=semver)](https://github.com/labview-package-manager/lvpm/releases)
+[![Downloads](https://img.shields.io/github/downloads/labview-package-manager/lvpm/total)](https://github.com/labview-package-manager/lvpm/releases)
 [![Rust](https://img.shields.io/badge/rust-stable%20%C2%B7%20edition%202024-orange?logo=rust)](Cargo.toml)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)](docs/install.md)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 
 An open-source package manager for LabVIEW.
 
-**Documentation: <https://thatstheend.github.io/lvpm/>**, with a tutorial
+**Documentation: <https://labview-package-manager.github.io/lvpm/>**, with a tutorial
 from an empty folder to a published package, how-to guides and the full
 reference.
 
@@ -44,7 +44,7 @@ flowchart LR
   S["Package sources<br/>VIPM / NI indexes · GitHub releases · your indexes · local folders"] --> L["lvpm<br/>resolve · download · verify · unpack"]
   P["lvpm.toml + lvpm.lock<br/>(optional, per project)"] -.-> L
   L --> T["LabVIEW installation<br/>or project .lv-venv"]
-  L -- "VI Server" --> LV["LabVIEW<br/>resave a venv's packages · relink with --relink or relink = true · run allowed hooks outside a venv"]
+  L -- "VI Server" --> LV["LabVIEW<br/>resave a venv's packages · relink with --relink or relink = true · run allowed hooks"]
 ```
 
 1. lvpm resolves the package and its dependencies, downloads them and checks
@@ -54,7 +54,7 @@ flowchart LR
 3. Linkfix repairs the installed VIs' links without LabVIEW. Over VI Server,
    LabVIEW relinks them only with `--relink` or for a package marked
    `relink = true`, resaves a venv's packages, and runs the install hooks of the
-   packages you allowed, outside a venv.
+   packages you allowed (a venv runs PostInstall only).
 
 In a project, `lvpm.toml` says what you depend on. `lvpm.lock` records the
 exact versions, so every machine and CI job gets the same packages, byte for
@@ -65,12 +65,12 @@ byte.
 
 Windows 10/11 with LabVIEW 2020 or later (venvs need LabVIEW 2024 Q1 or
 later). Run `lvpm-x86_64-pc-windows-msvc.msi` from the
-[Releases](https://github.com/ThatsTheEnd/lvpm/releases) page, or in
+[Releases](https://github.com/labview-package-manager/lvpm/releases) page, or in
 PowerShell:
 
 ```powershell
 cd $env:TEMP
-irm https://raw.githubusercontent.com/ThatsTheEnd/lvpm/main/scripts/install.ps1 -OutFile install.ps1
+irm https://raw.githubusercontent.com/labview-package-manager/lvpm/main/scripts/install.ps1 -OutFile install.ps1
 .\install.ps1
 ```
 
@@ -208,7 +208,7 @@ lvpm sync
 
 ## Learn more
 
-The documentation site, <https://thatstheend.github.io/lvpm/>, holds the docs
+The documentation site, <https://labview-package-manager.github.io/lvpm/>, holds the docs
 below as one book, starting with a tutorial; CONTRIBUTING.md stays in the repo.
 
 | Document | What is in it |
@@ -224,7 +224,7 @@ below as one book, starting with a tutorial; CONTRIBUTING.md stays in the repo.
 | [docs/limitations.md](docs/limitations.md) | Known limitations |
 | [docs/ogpm-model.md](docs/ogpm-model.md) | The OpenG package model lvpm implements, mapped term by term |
 | [docs/adr/](docs/adr/README.md) | Architecture decisions, and why |
-| [Architecture map](https://thatstheend.github.io/lvpm/map/) | Interactive map of the code, with guided flows from `lvpm init` to an installed package |
+| [Architecture map](https://labview-package-manager.github.io/lvpm/map/) | Interactive map of the code, with guided flows from `lvpm init` to an installed package |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development setup, PR rules, releases, code layout |
 
 ## Known limitations

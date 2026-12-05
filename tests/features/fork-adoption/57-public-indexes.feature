@@ -20,7 +20,7 @@ Feature: Real packages from the public indexes go in and out cleanly (#57)
     And "lvpm start --global --labview-version 2026" has succeeded
     And LabVIEW 2026 is closed
     And a snapshot of the LabVIEW tree
-    When I run "lvpm install --no-locked"
+    When I run "lvpm install --no-locked -v"
     Then the exit code is 0
     And the command's output matches "linkfix: preparing installed files"
     And the command's output matches "LabVIEW relink: skipped"
@@ -50,7 +50,7 @@ Feature: Real packages from the public indexes go in and out cleanly (#57)
     When I take a snapshot of the LabVIEW tree
     When I run "lvpm venv create"
     Then the exit code is 0
-    When I run "lvpm install --no-locked"
+    When I run "lvpm install --no-locked -v"
     Then the exit code is 0
     And the command's output matches "linkfix: preparing installed files"
     And the command's output matches "LabVIEW relink: skipped"

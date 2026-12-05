@@ -14,7 +14,6 @@ use crate::support::normalise::TIMESTAMP_TOKEN;
 use crate::support::project::MANIFEST_FILE;
 use crate::support::sandbox::{DEST_DIR, LOCAL_PACKAGES_DIR};
 use cucumber::{given, then, when};
-use lvpm_core::lockfile::LOCAL_SOURCE;
 use lvpm_core::manifest_edit::DependencyTable;
 use lvpm_core::released::{self, SECS_PER_DAY};
 use regex::{Captures, Regex};
@@ -27,7 +26,7 @@ use zip::write::SimpleFileOptions;
 pub(super) const FIRST: &str = "/first/";
 pub(super) const SECOND: &str = "/second/";
 
-fn dir(source: &str) -> &'static str {
+pub(super) fn dir(source: &str) -> &'static str {
     match source {
         "first" => FIRST,
         "second" => SECOND,
@@ -35,7 +34,7 @@ fn dir(source: &str) -> &'static str {
     }
 }
 
-fn fixture(name: &str, version: &str) -> &'static FixturePackage {
+pub(super) fn fixture(name: &str, version: &str) -> &'static FixturePackage {
     LOCK_PACKAGES
         .iter()
         .chain([&ALPHA_3_NEEDING_LABVIEW_2026])
@@ -337,6 +336,11 @@ impl CliWorld {
     }
 }
 
+/// `source` lists `text`, as the step `"first" lists ...` says.
+pub(super) fn list_text(world: &mut CliWorld, source: &str, text: &str) {
+    world.list(source, listed_in(text));
+}
+
 #[given(regex = r#"^"(first|second)" (?:also )?lists (.+)$"#)]
 #[when(regex = r#"^"(first|second)" (?:also )?lists (.+)$"#)]
 async fn source_lists(world: &mut CliWorld, source: String, packages: String) {
@@ -513,10 +517,9 @@ async fn local_folder_holds(world: &mut CliWorld, name: String, version: String)
 }
 
 /// The fixture archive is written outside the local package folder, so the
-/// cache is the only place that holds it.
-#[given(regex = r#"^"([^"]+)" (\S+) is in the cache$"#)]
-async fn package_is_in_the_cache(world: &mut CliWorld, name: String, version: String) {
-    let package = fixture(&name, &version);
+/// cache is the only place that holds it. Returns the file imported.
+pub(super) fn import_fixture(world: &CliWorld, name: &str, version: &str) -> PathBuf {
+    let package = fixture(name, version);
     let archive = world
         .sandbox
         .root()
@@ -524,8 +527,15 @@ async fn package_is_in_the_cache(world: &mut CliWorld, name: String, version: St
         .join(package.file_name());
     std::fs::create_dir_all(archive.parent().expect("a folder")).expect("create the folder");
     std::fs::write(&archive, package.build_vip()).expect("write the archive");
-    let archive = archive.to_str().expect("a path");
-    world.sandbox.setup_lvpm(&["cache", "add", archive]);
+    world
+        .sandbox
+        .setup_lvpm(&["cache", "add", archive.to_str().expect("a path")]);
+    archive
+}
+
+#[given(regex = r#"^"([^"]+)" (\S+) is in the cache$"#)]
+async fn package_is_in_the_cache(world: &mut CliWorld, name: String, version: String) {
+    import_fixture(world, &name, &version);
 }
 
 #[when(r#"I swap "first" and "second" in [sources]"#)]
@@ -538,15 +548,79 @@ async fn swap_sources(world: &mut CliWorld) {
     });
 }
 
+impl CliWorld {
+    /// The archive of `name` `version` that `source` (`first`, `second`) lists,
+    /// or the fixture one when `source` is the local folder or not given.
+    fn archive_of(&self, source: Option<&str>, name: &str, version: &str) -> Vec<u8> {
+        let listed = (self.listings.by_source.iter())
+            .filter(|(listing, _)| source.is_none_or(|wanted| wanted == listing.as_str()))
+            .flat_map(|(_, items)| items)
+            .find(|item| item.package.name == name && item.package.version == version);
+        match (listed, source) {
+            (Some(item), _) => item.package.build_vip(),
+            (None, None | Some("local")) => fixture(name, version).build_vip(),
+            (None, Some(source)) => panic!("{source:?} does not list {name} {version}"),
+        }
+    }
+}
+
+/// The lock records no source, so "from" is what the lock can show: that
+/// version of the package, with the SHA-256 of the archive `source` holds
+/// (`first` and `second` list it, `local` is the local package folder).
 #[then(regex = r#"^lvpm\.lock takes "([^"]+)" (\S+) from "(first|second|local)"$"#)]
 async fn lock_holds_from(world: &mut CliWorld, name: String, version: String, source: String) {
     let package = world.locked_package(&name);
+    assert!(!package.contains_key("source"), "{package:?}");
     assert_eq!(package["version"].as_str(), Some(version.as_str()));
-    let expected = match source.as_str() {
-        "local" => LOCAL_SOURCE.to_string(),
-        _ => format!("{}/index.vipr", world.source_url(&source)),
-    };
-    assert_eq!(package["source"].as_str(), Some(expected.as_str()));
+    let archive = sha256_hex(&world.archive_of(Some(&source), &name, &version));
+    assert_eq!(package["sha256"].as_str(), Some(archive.as_str()));
+}
+
+#[then(regex = r#"^lvpm\.lock takes "([^"]+)" (\S+) with its SHA-256$"#)]
+async fn lock_takes_with_its_sha256(world: &mut CliWorld, name: String, version: String) {
+    let package = world.locked_package(&name);
+    assert_eq!(package["version"].as_str(), Some(version.as_str()));
+    let archive = sha256_hex(&world.archive_of(None, &name, &version));
+    assert_eq!(package["sha256"].as_str(), Some(archive.as_str()));
+}
+
+#[then(regex = r#"^lvpm\.lock's package "([^"]+)" has no "([^"]+)"$"#)]
+async fn lock_package_has_no_key(world: &mut CliWorld, name: String, key: String) {
+    let package = world.locked_package(&name);
+    assert!(!package.contains_key(&key), "{package:?}");
+}
+
+#[given(regex = r#"^"(first|second)" no longer lists "([^"]+)" (\S+)$"#)]
+async fn source_no_longer_lists(
+    world: &mut CliWorld,
+    source: String,
+    name: String,
+    version: String,
+) {
+    let kept: Vec<Listed> = (world.listings.by_source.remove(&source).unwrap_or_default())
+        .into_iter()
+        .filter(|item| !(item.package.name == name && item.package.version == version))
+        .collect();
+    world.sandbox.feed().revise(dir(&source), "");
+    world.list(&source, kept);
+}
+
+#[given(regex = r#"^"(first|second)" serves an "([^"]+)" (\S+) with other bytes$"#)]
+async fn source_lists_other_bytes(
+    world: &mut CliWorld,
+    source: String,
+    name: String,
+    version: String,
+) {
+    world.list(&source, listed_in(&format!("\"{name}\" {version}")));
+    let package = fixture(&name, &version);
+    let mut bytes = package.build_vip();
+    bytes.extend_from_slice(b"other");
+    let at = archive_path(dir(&source), &package.file_name());
+    // Listed with no MD5, which would refuse the bytes before the lock can.
+    let feed = world.sandbox.feed();
+    feed.revise(dir(&source), &listing(std::slice::from_ref(package), false));
+    feed.serve(&at, bytes);
 }
 
 #[then(regex = r#"^the command fails naming "(first|second)"$"#)]
@@ -1171,4 +1245,87 @@ async fn names_the_formats(world: &mut CliWorld) {
             "{format} is not named in: {message}"
         );
     }
+}
+
+// ---- imports hide no other source (#100) ----
+
+impl CliWorld {
+    /// The file `lvpm cache add` read in the scenario, `relative` to the
+    /// sandbox.
+    fn import_path(&self, relative: &str) -> PathBuf {
+        self.sandbox.root().join(relative)
+    }
+}
+
+/// The fixture archive is written to `file` first and then imported, so the
+/// cache has it and so does the disk.
+#[given(regex = r#"^"([^"]+)" (\S+) was imported with "lvpm cache add" from "([^"]+)"$"#)]
+async fn imported_from(world: &mut CliWorld, name: String, version: String, file: String) {
+    let archive = world.import_path(&file);
+    std::fs::create_dir_all(archive.parent().expect("a folder")).expect("create the folder");
+    std::fs::write(&archive, fixture(&name, &version).build_vip()).expect("write the archive");
+    let archive = archive.to_str().expect("a path");
+    world.sandbox.setup_lvpm(&["cache", "add", archive]);
+}
+
+/// The wording is ADR 11 point 4's: the lock cannot say where the file was.
+#[then(regex = r#"^the output names "([^"]+)" as the file only this machine has$"#)]
+async fn output_names_the_import(world: &mut CliWorld, file: String) {
+    let printed = world.printed().replace(std::path::MAIN_SEPARATOR, "/");
+    assert!(printed.contains(&file), "{file:?} is not in:\n{printed}");
+    assert!(
+        printed.contains("only on this machine"),
+        "no warning in:\n{printed}"
+    );
+}
+
+#[then(regex = r#"^the output does not name "([^"]+)"$"#)]
+async fn output_does_not_name(world: &mut CliWorld, file: String) {
+    let printed = world.printed().replace(std::path::MAIN_SEPARATOR, "/");
+    assert!(!printed.contains(&file), "{file:?} is in:\n{printed}");
+}
+
+#[given("the cache is empty")]
+async fn the_cache_is_empty(world: &mut CliWorld) {
+    std::fs::remove_dir_all(
+        world
+            .sandbox
+            .root()
+            .join(crate::support::sandbox::CACHE_DIR),
+    )
+    .expect("remove the cache");
+}
+
+#[then("no archive was downloaded")]
+async fn no_archive_was_downloaded(world: &mut CliWorld) {
+    let hits: usize = (world.listings.by_source.iter())
+        .flat_map(|(source, items)| items.iter().map(move |item| (source, item)))
+        .map(|(source, item)| {
+            let path = archive_path(dir(source), &item.package.file_name());
+            world.sandbox.feed().hits(&path)
+        })
+        .sum();
+    assert_eq!(hits, 0, "{}", world.printed());
+}
+
+#[then(regex = r#"^the command fails naming "([^"]+)" (\S+) and its SHA-256$"#)]
+async fn fails_naming_the_package_and_its_hash(
+    world: &mut CliWorld,
+    name: String,
+    version: String,
+) {
+    world.assert_failed();
+    let sha256 = world.locked_package(&name)["sha256"]
+        .as_str()
+        .expect("a SHA-256")
+        .to_string();
+    let printed = world.printed();
+    for said in [name, version, sha256] {
+        assert!(printed.contains(&said), "{said:?} is not in:\n{printed}");
+    }
+}
+
+#[given(regex = r#"^"([^"]+)" is deleted$"#)]
+async fn the_file_is_deleted(world: &mut CliWorld, file: String) {
+    std::fs::remove_file(world.import_path(&file)).expect("delete the file");
 }

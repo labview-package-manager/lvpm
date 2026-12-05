@@ -45,6 +45,23 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
         Event::LinkfixReportWritten { path } => {
             r.line(Stream::Out, &format!("report: {}", path.display()))
         }
+        Event::LinkfixFileChanged { path, changes: c } => r.line(
+            Stream::Out,
+            &format!(
+                "  {:<60} owner {} rel {} abs {} qual {} vils {} sep {}",
+                path.display(),
+                c.owner,
+                c.relative,
+                c.absolute,
+                c.qualifier,
+                c.vils,
+                c.separated
+            ),
+        ),
+        Event::LinkfixFileSkipped { path, error } => r.line(
+            Stream::Out,
+            &format!("  SKIPPED {}: {error}", path.display()),
+        ),
         Event::LinkfixDone { report } => done(r, report),
         Event::LoadCheckStarting { files } => r.line(
             Stream::Out,
@@ -99,33 +116,14 @@ fn done(r: &mut Renderer, report: &LinkfixReport) {
             &format!("  NOT SEPARATED {}: {why}", path.display()),
         );
     }
-    if report.verbose {
-        for (path, c) in &report.changed_files {
-            r.line(
-                Stream::Out,
-                &format!(
-                    "  {:<60} owner {} rel {} abs {} qual {} vils {} sep {}",
-                    path.display(),
-                    c.owner,
-                    c.relative,
-                    c.absolute,
-                    c.qualifier,
-                    c.vils,
-                    c.separated
-                ),
-            );
-        }
-        for (path, why) in &report.skipped_files {
-            r.line(Stream::Out, &format!("  SKIPPED {}: {why}", path.display()));
-        }
-    }
-    let skipped = report.skipped_files.len();
+    let skipped = report.skipped;
     let t = &report.totals;
     r.line(
         Stream::Out,
         &format!(
-            "\n{} LabVIEW files looked at: {} {}, {} already clean, {skipped} skipped",
+            "\n{} LabVIEW files looked at in {}: {} {}, {} already clean, {skipped} skipped",
             report.looked_at,
+            super::took(report.took),
             report.changed,
             if report.dry_run {
                 "would change"
@@ -153,7 +151,7 @@ fn done(r: &mut Renderer, report: &LinkfixReport) {
             ),
         );
     }
-    if skipped > 0 && !report.verbose {
+    if skipped > 0 && !r.verbose {
         r.line(Stream::Out, "  (--verbose names the skipped files and why)");
     }
 }
@@ -164,6 +162,35 @@ mod tests {
     use super::*;
     use lvpm_core::linkfix::Changes;
     use std::path::PathBuf;
+
+    fn report() -> LinkfixReport {
+        LinkfixReport {
+            dry_run: true,
+            looked_at: 3,
+            took: std::time::Duration::from_millis(1500),
+            changed: 1,
+            clean: 1,
+            skipped: 1,
+            totals: Changes {
+                owner: 2,
+                ..Changes::default()
+            },
+            not_separated: vec![(PathBuf::from("old.vi"), "LabVIEW 2015".into())],
+        }
+    }
+
+    fn files() -> [Event; 2] {
+        [
+            Event::LinkfixFileChanged {
+                path: PathBuf::from("a.vi"),
+                changes: Changes::default(),
+            },
+            Event::LinkfixFileSkipped {
+                path: PathBuf::from("bad.vi"),
+                error: "truncated".into(),
+            },
+        ]
+    }
 
     #[test]
     fn a_package_with_broken_vis_is_one_warning_naming_the_resave() {
@@ -189,26 +216,16 @@ mod tests {
     #[test]
     fn a_quiet_report_gives_totals_names_unseparated_files_and_points_at_verbose() {
         let (mut renderer, out, _err) = renderer();
-        renderer.render(&Event::LinkfixDone {
-            report: LinkfixReport {
-                dry_run: true,
-                verbose: false,
-                looked_at: 3,
-                changed: 1,
-                clean: 1,
-                totals: Changes {
-                    owner: 2,
-                    ..Changes::default()
-                },
-                not_separated: vec![(PathBuf::from("old.vi"), "LabVIEW 2015".into())],
-                changed_files: vec![(PathBuf::from("a.vi"), Changes::default())],
-                skipped_files: vec![(PathBuf::from("bad.vi"), "truncated".into())],
-            },
-        });
+        for event in files() {
+            renderer.render(&event);
+        }
+        renderer.render(&Event::LinkfixDone { report: report() });
         let out = out.text();
         assert!(out.contains("NOT SEPARATED old.vi: LabVIEW 2015"), "{out}");
         assert!(
-            out.contains("3 LabVIEW files looked at: 1 would change, 1 already clean, 1 skipped"),
+            out.contains(
+                "3 LabVIEW files looked at in 1.5s: 1 would change, 1 already clean, 1 skipped"
+            ),
             "{out}"
         );
         assert!(out.contains("owner paths 2,"), "{out}");
@@ -217,5 +234,23 @@ mod tests {
             "{out}"
         );
         assert!(!out.contains("a.vi"), "quiet names no changed file: {out}");
+        assert!(
+            !out.contains("bad.vi"),
+            "quiet names no skipped file: {out}"
+        );
+    }
+
+    #[test]
+    fn a_verbose_run_names_each_changed_and_skipped_file() {
+        let (renderer, out, _err) = renderer();
+        let mut renderer = renderer.verbose(true);
+        for event in files() {
+            renderer.render(&event);
+        }
+        renderer.render(&Event::LinkfixDone { report: report() });
+        let out = out.text();
+        assert!(out.contains("a.vi"), "{out}");
+        assert!(out.contains("SKIPPED bad.vi: truncated"), "{out}");
+        assert!(!out.contains("(--verbose names"), "{out}");
     }
 }

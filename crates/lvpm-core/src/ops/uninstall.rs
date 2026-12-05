@@ -936,7 +936,8 @@ mod tests {
         let skipped = ["PreInstall=a", "PostInstall=b"];
         let events = uninstall_hooked_after("cleared", &skipped, BOTH_UNINSTALL, |roots| {
             let record = crate::install::read_manifest(roots, "hooked").unwrap();
-            crate::ops::hooks::settle_rerun(roots, &record, Ok(std::time::Duration::ZERO)).unwrap();
+            crate::ops::hooks::settle_rerun(roots, &record, Ok(std::time::Duration::ZERO), false)
+                .unwrap();
         });
         assert_eq!(
             started(&events),

@@ -11,7 +11,7 @@ use crate::fetch;
 use crate::index::{self, Entry, Import};
 use crate::install::{self, Manifest};
 use crate::paths;
-use crate::project::{PackageArg, same_name};
+use crate::project::{self, PackageArg, same_name};
 use crate::spec::Spec;
 use crate::target::LvTarget;
 use anyhow::{Context, Result, bail};
@@ -224,7 +224,13 @@ pub struct PackageInfo {
 pub fn list(env: &OpEnv) -> Result<(Vec<Manifest>, bool)> {
     let destination = env.read_destination()?;
     let in_venv = matches!(destination, Destination::Venv(_));
-    Ok((install::list_installed(&destination.store())?, in_venv))
+    let installed = install::list_installed_noting(&destination.store(), &mut |path, error| {
+        env.sink.emit(Event::InstallRecordIgnored {
+            path: path.to_path_buf(),
+            error,
+        })
+    })?;
+    Ok((installed, in_venv))
 }
 
 /// The effective value of a setting, one string per value.
@@ -248,6 +254,158 @@ pub fn cache_add(env: &OpEnv, path: &Path) -> Result<Vec<Import>> {
         &paths::resolve(&env.cwd, path),
         env.refresh,
     )
+}
+
+/// The `[sources]` line a clone would need for what `cache add` imported from
+/// `path`, when `path` is a folder (or a file in one) inside the current project
+/// and `lvpm.toml` has no path source for it yet: `name = { path = "folder" }`.
+/// `lvpm.toml` is never edited (ADR 11, point 12).
+pub fn cache_add_source_hint(env: &OpEnv, path: &Path) -> Option<String> {
+    let manifest = project::find_manifest(&paths::clean(&env.cwd))?;
+    let root = manifest.parent()?;
+    let given = paths::resolve(&env.cwd, path);
+    let folder = if given.is_dir() {
+        given
+    } else {
+        given.parent()?.to_path_buf()
+    };
+    // The real path: it resolves `..`, takes the on-disk case, and a link or
+    // junction out of the project (refused as a path source) lands outside.
+    let (real_root, real_folder) = (root.canonicalize().ok()?, folder.canonicalize().ok()?);
+    let steps: Option<Vec<&str>> = real_folder
+        .strip_prefix(&real_root)
+        .ok()?
+        .components()
+        .map(|step| match step {
+            std::path::Component::Normal(name) => name.to_str(),
+            _ => None,
+        })
+        .collect();
+    let folder = steps?.join("/");
+    if folder.is_empty() {
+        return None;
+    }
+    let text = std::fs::read_to_string(&manifest).ok()?;
+    let (edited, key) = crate::manifest_edit::set_path_source(&text, &folder).ok()?;
+    // toml_edit quotes a key or value that needs it (a space, a dot).
+    (edited != text).then(|| {
+        let key = toml_edit::Key::new(key).to_string();
+        let folder = toml_edit::Value::from(folder).to_string();
+        let folder = folder.trim();
+        format!("{key} = {{ path = {folder} }}")
+    })
+}
+
+/// What the cache holds: the entries of `name`, or of every package.
+pub fn cache_list(env: &OpEnv, name: Option<&str>) -> Result<crate::cache::Contents> {
+    Cache::open(&env.config.cache)?.contents(name)
+}
+
+/// What `cache remove` would take out of the cache.
+#[derive(Debug)]
+pub struct CacheRemoval {
+    pub entries: Vec<crate::cache::CacheEntry>,
+    /// Removed imports the current project's `lvpm.lock` lists at the same
+    /// version and SHA-256, with no downloaded entry left holding it once the
+    /// removal is done: name and version.
+    pub needed_by_lock: Vec<(String, String)>,
+}
+
+/// The entries `targets` (`name` or `name@version`) name. A target that
+/// matches nothing is an error naming it; nothing is removed here.
+pub fn cache_remove_plan(env: &OpEnv, targets: &[String]) -> Result<CacheRemoval> {
+    let cache = Cache::open(&env.config.cache)?;
+    let mut entries: Vec<crate::cache::CacheEntry> = Vec::new();
+    for target in targets {
+        let (name, version) = match target.split_once('@') {
+            Some((name, version)) => (name, Some(version)),
+            None => (target.as_str(), None),
+        };
+        if name.is_empty() || version.is_some_and(str::is_empty) {
+            bail!("{target:?} is not a package: write name or name@version");
+        }
+        let found = cache.find(name, version)?;
+        if found.is_empty() {
+            match version {
+                Some(version) => bail!("the cache holds no {name} {version}"),
+                None => bail!("the cache holds no package {name}"),
+            }
+        }
+        for entry in found {
+            if !entries.iter().any(|e| e.key() == entry.key()) {
+                entries.push(entry);
+            }
+        }
+    }
+    // The same manifest `lock` and `sync` use: `--project` and a venv's count.
+    let lock_path = env
+        .manifest_for(None, None)?
+        .map(|(manifest, _)| manifest.with_file_name(crate::lockfile::FILE_NAME));
+    let lockfile = match lock_path {
+        Some(path) => match crate::lockfile::Lockfile::read(&path) {
+            Ok(lock) => Some(lock),
+            Err(why)
+                if why
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                None
+            }
+            Err(why) => bail!(
+                "{} cannot be read, so a removal cannot be checked against it: {why:#}",
+                path.display()
+            ),
+        },
+        None => None,
+    };
+    let cached = cache.contents(None)?.entries;
+    let mut needed_by_lock = Vec::new();
+    for entry in &entries {
+        // A downloaded copy of this version that stays once the command is
+        // done: one this command removes backs nothing afterwards.
+        let download_left = || {
+            cached.iter().any(|e| {
+                e.kind == crate::cache::EntryKind::Downloaded
+                    && e.sha256 == entry.sha256
+                    && same_name(&e.name, &entry.name)
+                    && e.version == entry.version
+                    && !entries.iter().any(|r| r.key() == e.key())
+            })
+        };
+        let in_lock = lockfile.as_ref().is_some_and(|lock| {
+            lock.packages.iter().any(|p| {
+                same_name(&p.name, &entry.name)
+                    && crate::version::Version::parse(&p.version)
+                        == crate::version::Version::parse(&entry.version)
+                    && p.sha256 == entry.sha256
+            })
+        });
+        let pair = (entry.name.clone(), entry.version.clone());
+        if entry.kind == crate::cache::EntryKind::Imported
+            && in_lock
+            && !download_left()
+            && !needed_by_lock.contains(&pair)
+        {
+            needed_by_lock.push(pair);
+        }
+    }
+    Ok(CacheRemoval {
+        entries,
+        needed_by_lock,
+    })
+}
+
+/// Remove the archives no entry refers to; what was deleted comes back.
+pub fn cache_prune(env: &OpEnv) -> Result<crate::cache::Archives> {
+    Cache::open(&env.config.cache)?.prune()
+}
+
+/// Remove `entries`; the archives deleted come back.
+pub fn cache_remove(
+    env: &OpEnv,
+    entries: &[crate::cache::CacheEntry],
+) -> Result<crate::cache::Archives> {
+    Cache::open(&env.config.cache)?.remove_entries(entries)
 }
 
 #[cfg(test)]
@@ -304,6 +462,26 @@ mod tests {
     }
 
     #[test]
+    fn the_source_hint_is_valid_toml_for_a_folder_with_a_space_or_a_dot() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("lvpm.toml"), "[project]\nname = \"p\"\n").unwrap();
+        let cwd = dir.path().canonicalize().unwrap();
+        for folder in ["LabVIEW Packages", "pkgs.v2"] {
+            std::fs::create_dir(cwd.join(folder)).unwrap();
+            let env = OpEnv::new(
+                &NullSink,
+                env_with("cache", ".lv-venv", Vec::new()).config,
+                Vec::new(),
+                cwd.clone(),
+            );
+            let line = cache_add_source_hint(&env, &cwd.join(folder)).unwrap();
+            let doc: toml_edit::DocumentMut = format!("[sources]\n{line}\n").parse().unwrap();
+            let (_, source) = doc["sources"].as_table().unwrap().iter().next().unwrap();
+            assert_eq!(source["path"].as_str(), Some(folder), "{line}");
+        }
+    }
+
+    #[test]
     fn a_package_needs_a_newer_labview_only_when_its_minimum_is_above_the_targets() {
         let labview_2025 = LvTarget {
             version: 25.0,
@@ -321,6 +499,7 @@ mod tests {
             source: String::new(),
             released: None,
             index_pin: None,
+            imported_from: None,
         };
         assert_eq!(
             needs_newer_labview(&needing(Some(99.0)), &labview_2025),

@@ -7,9 +7,9 @@ Feature: The current CLI's output is recorded so later changes can be compared a
   #  - Every setup runs its own lvpm commands in a fresh sandbox.
   #  - @labview scenarios need LVPM_TEST_LABVIEW=1 and a real LabVIEW. They
   #    work inside a venv in the sandbox, except the one scenario that says
-  #    it uses the LabVIEW installation. In the venv rows, `run-hooks`,
-  #    `refresh` and `start` name no destination, so they record lvpm's
-  #    refusal.
+  #    it uses the LabVIEW installation. In the venv rows, `refresh` and
+  #    `start` name no destination, so they record lvpm's refusal. `run-hooks`
+  #    in a venv starts a LabVIEW, so it has no row here (115-hooks-off-by-default).
 
   Background:
     Given fixture packages "alpha" 1.0 and 2.0, "beta" 1.0 requiring "alpha" >= 1.0, and "hooked" 1.0 declaring a PostInstall hook
@@ -79,7 +79,6 @@ Feature: The current CLI's output is recorded so later changes can be compared a
       | a venv for LabVIEW 2026                       | lvpm venv status                          | -         | venv-status       |
       | a venv for LabVIEW 2026                       | lvpm install beta                         | .lv-venv  | venv-install-beta |
       | a venv with beta installed                    | lvpm relink --all                         | .lv-venv  | relink-all        |
-      | a venv with hooked installed                  | lvpm run-hooks hooked                     | -         | run-hooks         |
       | a venv for LabVIEW 2026                       | lvpm refresh                              | -         | refresh           |
       | a venv for LabVIEW 2026                       | lvpm start                                | -         | start             |
       | a venv for LabVIEW 2026                       | lvpm launch                               | -         | launch            |

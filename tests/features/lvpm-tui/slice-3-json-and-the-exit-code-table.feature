@@ -33,8 +33,10 @@ Feature: Machine-readable output
       | remove alpha --prefix dest            | the project | {"command": "uninstall"}               | remove        |
       | venv status                           | any folder | an object with "exists" false           | venv-status   |
 
-  # start, refresh and run-hooks have no row: they never use a venv, and the
-  # harness refuses to run them on the user's LabVIEW installation. They end
+  # start and refresh have no row: they never use a venv, and the harness
+  # refuses to run them on the user's LabVIEW installation. run-hooks has none
+  # either: in a venv it starts a LabVIEW on the venv and runs the hook there, which
+  # the stand-in LabVIEW cannot do. They end
   # in the same result line as the rows below.
   @labview
   Scenario Outline: the commands that need a LabVIEW

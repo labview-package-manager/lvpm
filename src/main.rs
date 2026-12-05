@@ -33,6 +33,7 @@ use std::sync::Arc;
 
 #[derive(Parser)]
 #[command(
+    styles = help_styles(),
     name = "lvpm",
     version,
     about = "Open-source package manager for LabVIEW packages (.lvpkg; reads .vip and .ogp) — proof of concept"
@@ -70,6 +71,11 @@ struct Cli {
     #[arg(long, global = true)]
     refresh: bool,
 
+    /// Also print the detail lvpm leaves out by default, such as each file
+    /// linkfix changed. The run log always has it.
+    #[arg(long, short = 'v', global = true)]
+    verbose: bool,
+
     /// Write JSON Lines to stdout: one `{"event", "data"}` object per event,
     /// then one `{"result"}` or `{"error"}`. The diagnostics commands
     /// (app-probe, vi-probe, vi-save, vi-run) do not take it.
@@ -84,6 +90,17 @@ struct Cli {
 
     #[command(subcommand)]
     cmd: Cmd,
+}
+
+/// Help in colour: bold yellow headings, green commands and flags. clap drops
+/// the colour for a pipe and under `NO_COLOR`.
+fn help_styles() -> clap::builder::Styles {
+    use clap::builder::styling::{AnsiColor, Effects, Styles};
+    Styles::styled()
+        .header(AnsiColor::Yellow.on_default() | Effects::BOLD)
+        .usage(AnsiColor::Yellow.on_default() | Effects::BOLD)
+        .literal(AnsiColor::Green.on_default() | Effects::BOLD)
+        .placeholder(AnsiColor::Cyan.on_default())
 }
 
 /// The parser `--yes` reads LVPM_YES with, shared with its test.
@@ -282,14 +299,16 @@ enum Cmd {
     /// repository (left alone inside one) and bind a venv to that LabVIEW when it can. An
     /// existing lvpm.toml is never replaced, and nothing is written unless every check passes.
     Init {
-        /// Add the packages a VIPM .vipc or vipm.toml chose as dependencies, and import the
-        /// package archives a .vipc holds into the cache. Its own LabVIEW is only reported.
+        /// Add the packages a VIPM .vipc or vipm.toml chose as dependencies, and extract the
+        /// package archives a .vipc holds into a project folder that [sources] names. Its own
+        /// LabVIEW is only reported.
         /// Relative to the working directory. A .dragon file is refused.
         #[arg(long, value_name = "FILE")]
         from: Option<PathBuf>,
     },
     /// Write the packages a VIPM .vipc or vipm.toml chose into this project's lvpm.toml,
-    /// once, and put the package archives a .vipc holds into the cache. Installs nothing.
+    /// once, and extract the package archives a .vipc holds into a folder of the project
+    /// that [sources] names. Installs nothing.
     ///
     /// Reads the file as `init --from` does. Makes lvpm.toml when there is none; an
     /// existing one keeps everything else.
@@ -304,6 +323,11 @@ enum Cmd {
         /// already, else [dependencies].
         #[arg(long, value_name = "GROUP")]
         group: Option<String>,
+        /// Extract a .vipc's archives into this folder of the project. Default: the
+        /// .vipc's own folder when that is inside the project (not the project folder
+        /// itself), else packages/. Relative to the working directory.
+        #[arg(long, value_name = "DIR")]
+        extract_to: Option<PathBuf>,
         /// Say what would be written, and write nothing.
         #[arg(long)]
         dry_run: bool,
@@ -352,8 +376,9 @@ enum Cmd {
     /// lock does not list, saying so first.
     ///
     /// In a terminal it asks before removing a package the lock does not list;
-    /// without one it goes ahead, except that --global needs --yes. --yes
-    /// answers the question.
+    /// without one it goes ahead, except that --global needs --yes, and so
+    /// does a sync that would remove every installed package and install none.
+    /// --yes answers the question.
     ///
     /// With no lvpm.lock, or one that is out of date, a new one is made first.
     Sync {
@@ -387,7 +412,8 @@ enum Cmd {
         /// Package whose PostInstall hook to run. Omit when using --all.
         package: Option<String>,
         /// Run the PostInstall hook of every installed package that has one,
-        /// allowed or not. Each that succeeds also turns on its uninstall hooks.
+        /// allowed or not. In an installation, each that succeeds also turns on
+        /// its uninstall hooks; a venv never runs those.
         #[arg(long, conflicts_with = "package")]
         all: bool,
         /// Seconds to wait for one hook to finish.
@@ -646,9 +672,6 @@ enum Cmd {
         /// Report what would change, write nothing.
         #[arg(long)]
         dry_run: bool,
-        /// Name every changed and every skipped file.
-        #[arg(long, short)]
-        verbose: bool,
         /// Leave compiled-code settings unchanged. Same as leaving
         /// `source-only` out of `--fix`.
         #[arg(long)]
@@ -734,6 +757,27 @@ enum CacheCmd {
         /// A `.vip`, `.ogp` or `.lvpkg` file, or a directory holding them.
         path: PathBuf,
     },
+    /// List what the cache holds: each package version it has, whether it was
+    /// imported or downloaded, and where from.
+    List {
+        /// Only this package's entries.
+        name: Option<String>,
+    },
+    /// Take packages out of the cache: every entry of each `name`, or of
+    /// `name@version`, imported or downloaded, and the archives nothing else
+    /// refers to. Installed packages, lvpm.toml and lvpm.lock stay as they
+    /// are. Asks first when lvpm.lock lists an imported version at its SHA-256 and no
+    /// downloaded copy of it would stay in the cache.
+    Remove {
+        /// `name` for every version, or `name@version`.
+        #[arg(required = true)]
+        targets: Vec<String>,
+    },
+    /// Remove every archive no cache entry and no index refers to (the ones
+    /// `cache list` counts as held for sync) and say how many and how much
+    /// space that freed. Entries, installed packages, lvpm.toml and lvpm.lock
+    /// stay as they are; `sync` fetches an archive it needs again.
+    Prune,
     /// Fetch the package indexes again: the public NI and JKI indexes,
     /// lvpm.toml's [sources] (a github: index for the project's dependencies
     /// only), and re-read each sources.local folder. Each feed is a
@@ -911,6 +955,7 @@ fn tui_gets_options(cli: &Cli) -> bool {
         || cli.global
         || cli.project.is_some()
         || cli.refresh
+        || cli.verbose
         || cli.json
 }
 
@@ -1015,7 +1060,12 @@ fn main() -> std::process::ExitCode {
         // As `main() -> Result` would print it, but a feed's text in an error
         // cannot drive the terminal.
         (Err(error), false) => {
-            eprintln!("{}", error_line(&error, false));
+            // Red "Error:" on a terminal; anstream drops it for a pipe.
+            let line = error_line(&error, false);
+            match line.strip_prefix("Error:") {
+                Some(rest) => anstream::eprintln!("\x1b[31mError:\x1b[0m{rest}"),
+                None => eprintln!("{line}"),
+            }
             ExitCode::FAILURE
         }
         (Err(error), true) => {
@@ -1042,7 +1092,7 @@ fn run(cli: &Cli) -> Result<Report> {
         render::rerun_command(std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()));
     let console: Box<dyn EventSink> = match cli.json {
         true => Box::new(render::json::JsonSink),
-        false => Box::new(render::CliSink::stdio(rerun.clone())),
+        false => Box::new(render::CliSink::stdio(rerun.clone(), cli.verbose)),
     };
     let log = logfile::LogSink::new(console);
     let env = op_env(cli, &log)?;
@@ -1062,6 +1112,15 @@ fn run(cli: &Cli) -> Result<Report> {
     let result = dispatch(cli, env, &rerun);
     log.finish(&result);
     result
+}
+
+/// Tell the front ends how long an install or sync took, and whether it stopped.
+fn emit_took(env: &OpEnv, started: std::time::Instant, dry_run: bool, result: &Result<()>) {
+    env.sink.emit(Event::InstallTook {
+        took: started.elapsed(),
+        dry_run,
+        failed: result.is_err(),
+    });
 }
 
 fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
@@ -1085,10 +1144,18 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
             file,
             all,
             group,
+            extract_to,
             dry_run,
         } => {
-            let done = ops::init::import(&env, file, *all, group.as_deref(), *dry_run)
-                .map_err(|why| anyhow!(render::init::error(&why)))?;
+            let done = ops::init::import(
+                &env,
+                file,
+                *all,
+                group.as_deref(),
+                extract_to.as_deref(),
+                *dry_run,
+            )
+            .map_err(|why| anyhow!(render::init::error(&why)))?;
             Report::new(render::init::imported(&done), &done)
         }
         Cmd::Install {
@@ -1102,6 +1169,7 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
             apply,
             sync,
         } => {
+            let started = std::time::Instant::now();
             let request = InstallRequest {
                 package: package.as_deref(),
                 manifest: manifest.as_deref(),
@@ -1112,7 +1180,7 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
             };
             let mode = route::install_mode(&env, &request)
                 .map_err(|why| anyhow!(render::sync::route_error(&why)))?;
-            match (mode, package.as_deref()) {
+            let result = match (mode, package.as_deref()) {
                 (InstallMode::Sync, _) => {
                     cmd_sync(&env, cli, &sync.options(apply, env.headless), rerun)
                 }
@@ -1124,11 +1192,17 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
                 (InstallMode::Add | InstallMode::Additive, package) => {
                     ops::install::install(&env, package, &apply.options(*no_deps, *allow_downgrade))
                 }
-            }
-            .map(|()| Report::done("install"))
+            };
+            emit_took(&env, started, apply.dry_run, &result);
+            result.map(|()| Report::done("install"))
         }
-        Cmd::Sync { apply, sync } => cmd_sync(&env, cli, &sync.options(apply, env.headless), rerun)
-            .map(|()| Report::done("sync")),
+        Cmd::Sync { apply, sync } => {
+            // As `install` does: a bare `install` is a sync and prints the same.
+            let started = std::time::Instant::now();
+            let result = cmd_sync(&env, cli, &sync.options(apply, env.headless), rerun);
+            emit_took(&env, started, apply.dry_run, &result);
+            result.map(|()| Report::done("sync"))
+        }
         Cmd::Relink {
             package,
             all,
@@ -1138,7 +1212,6 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
         Cmd::Linkfix {
             tree,
             dry_run,
-            verbose,
             keep_compiled_code,
             fix,
             report,
@@ -1155,7 +1228,6 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
             let opts = ops::linkfix::LinkfixOptions {
                 tree: tree.clone(),
                 dry_run: *dry_run,
-                verbose: *verbose,
                 methods,
                 report: report.clone(),
                 bitness: *bitness,
@@ -1238,9 +1310,52 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
             });
             Report::new(render::query::cache_refresh(&catalog), result)
         }
+        Cmd::Cache(CacheCmd::List { name }) => {
+            let contents = ops::query::cache_list(&env, name.as_deref())?;
+            Report::new(
+                render::query::cache_list(&contents, name.as_deref()),
+                &contents,
+            )
+        }
+        Cmd::Cache(CacheCmd::Remove { targets }) => {
+            let plan = ops::query::cache_remove_plan(&env, targets)?;
+            if !plan.needed_by_lock.is_empty() && !cli.yes {
+                let needed = render::query::cache_removal_needed(&plan.needed_by_lock);
+                if stdin_is_terminal() && !cli.json {
+                    let question = format!("{needed}\nremove anyway? [y/N] ");
+                    let stdin = std::io::stdin();
+                    if !read_yes(&mut stdin.lock(), &mut std::io::stderr(), &question)? {
+                        bail!("nothing was removed");
+                    }
+                } else {
+                    let why = match cli.json {
+                        true => "--json gives no terminal to ask in",
+                        false => "no terminal to ask in",
+                    };
+                    bail!("{needed}\n{why}\nnext: {rerun}");
+                }
+            }
+            let deleted = ops::query::cache_remove(&env, &plan.entries)?;
+            let result = json!({ "removed": plan.entries, "archives_deleted": deleted });
+            Report::new(render::query::cache_remove(&plan.entries, deleted), result)
+        }
+        Cmd::Cache(CacheCmd::Prune) => {
+            let deleted = ops::query::cache_prune(&env)?;
+            let result = json!({ "archives_deleted": deleted });
+            Report::new(render::query::cache_prune(deleted), result)
+        }
         Cmd::Cache(CacheCmd::Add { path }) => {
             let imports = ops::query::cache_add(&env, path)?;
-            Report::new(render::query::cache_add(&imports), &imports)
+            // No hint for a folder that held nothing to import.
+            let hint = if imports.is_empty() {
+                None
+            } else {
+                ops::query::cache_add_source_hint(&env, path)
+            };
+            Report::new(
+                render::query::cache_add(&imports, hint.as_deref()),
+                &imports,
+            )
         }
         Cmd::Index(IndexCmd::Add {
             entries_dir,
@@ -1554,8 +1669,11 @@ fn cmd_build(env: &OpEnv, no_check: bool, app: bool, package: bool, json: bool) 
 }
 
 /// `sync` and a bare `install`: asks, goes ahead or refuses before it removes a
-/// package lvpm.lock does not keep (see [`on_removal`]). A dry run is never
-/// asked or refused: core puts the question only to a sync that would remove.
+/// package lvpm.lock does not keep (see [`on_removal`]). With no one to ask, a
+/// sync that would empty the destination is refused as well: core decides that
+/// (`SyncError::WouldEmpty`), and this words it with the command typed. A dry
+/// run is never asked or refused: core puts the question only to a sync that
+/// would remove.
 fn cmd_sync(env: &OpEnv, cli: &Cli, options: &SyncOptions, rerun: &str) -> Result<()> {
     let global = env.flags.global;
     let decision = on_removal(cli.yes, cli.json, stdin_is_terminal(), global);
@@ -1574,8 +1692,12 @@ fn cmd_sync(env: &OpEnv, cli: &Cli, options: &SyncOptions, rerun: &str) -> Resul
         || std::io::stdin().lock(),
         std::io::stderr(),
     );
-    ops::sync::sync_asking(env, options, &ask)
-        .map_err(|why| sync_failure(&why, options.headless_implied))
+    ops::sync::sync_asking(env, options, &ask).map_err(|why| match &why {
+        lvpm_core::errors::SyncError::WouldEmpty { removing } => {
+            anyhow!(render::sync::emptying_refusal(removing, cli.json, rerun))
+        }
+        _ => sync_failure(&why, options.headless_implied),
+    })
 }
 
 /// What `lvpm sync` prints of an error of core.
@@ -1622,7 +1744,11 @@ fn cmd_venv(env: &OpEnv, sub: &VenvCmd, under_json: bool, yes: bool) -> Result<R
         }
         VenvCmd::Status => {
             let status = ops::venv_cmd::status(env)?;
-            let text = render::venv::status(status.as_ref(), &env.cwd);
+            let log = status
+                .as_ref()
+                .map(|s| logfile::path(&env.config.log_dir, Some(&s.venv)))
+                .unwrap_or_default();
+            let text = render::venv::status(status.as_ref(), &env.cwd, &log);
             Report::new(
                 text,
                 json!({ "exists": status.is_some(), "status": status }),
@@ -1702,7 +1828,11 @@ fn stdin_is_terminal() -> bool {
 /// What `sync` does about the packages it would remove.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum OnRemoval {
-    GoAhead,
+    /// `--yes` answered in advance.
+    PreApproved,
+    /// Go ahead with no one to ask, unless the sync would empty the
+    /// destination: core decides that, see [`Answer::Unattended`].
+    Unattended,
     Ask,
     Refuse,
 }
@@ -1710,13 +1840,13 @@ enum OnRemoval {
 /// The flags half of the rule for a removal that asks. "No removal" and
 /// `--dry-run` are decided before this. `--yes` answers; a terminal (and not
 /// `--json`) is asked; with none, a `--global` target is refused and anything
-/// else goes ahead.
+/// else goes ahead unattended.
 fn on_removal(yes: bool, json: bool, terminal: bool, global: bool) -> OnRemoval {
     match (yes, terminal && !json, global) {
-        (true, _, _) => OnRemoval::GoAhead,
+        (true, _, _) => OnRemoval::PreApproved,
         (false, true, _) => OnRemoval::Ask,
         (false, false, true) => OnRemoval::Refuse,
-        (false, false, false) => OnRemoval::GoAhead,
+        (false, false, false) => OnRemoval::Unattended,
     }
 }
 
@@ -1758,8 +1888,10 @@ fn sync_ask<R: std::io::BufRead, W: std::io::Write>(
     );
     let output = RefCell::new(output);
     move |removals| {
-        if decision == OnRemoval::GoAhead {
-            return Ok(Answer::NotAsked);
+        match decision {
+            OnRemoval::PreApproved => return Ok(Answer::PreApproved),
+            OnRemoval::Unattended => return Ok(Answer::Unattended),
+            OnRemoval::Ask | OnRemoval::Refuse => {}
         }
         let removing = ops::sync::package_refs(removals);
         if decision == OnRemoval::Refuse {
@@ -2456,25 +2588,25 @@ mod tests {
 
     #[test]
     fn on_removal_decides_from_all_sixteen_flag_combinations() {
-        use OnRemoval::{Ask, GoAhead, Refuse};
+        use OnRemoval::{Ask, PreApproved, Refuse, Unattended};
         // (yes, json, terminal, global) -> what sync does
         let table = [
-            ((false, false, false, false), GoAhead),
+            ((false, false, false, false), Unattended),
             ((false, false, false, true), Refuse),
             ((false, false, true, false), Ask),
             ((false, false, true, true), Ask),
-            ((false, true, false, false), GoAhead),
+            ((false, true, false, false), Unattended),
             ((false, true, false, true), Refuse),
-            ((false, true, true, false), GoAhead),
+            ((false, true, true, false), Unattended),
             ((false, true, true, true), Refuse),
-            ((true, false, false, false), GoAhead),
-            ((true, false, false, true), GoAhead),
-            ((true, false, true, false), GoAhead),
-            ((true, false, true, true), GoAhead),
-            ((true, true, false, false), GoAhead),
-            ((true, true, false, true), GoAhead),
-            ((true, true, true, false), GoAhead),
-            ((true, true, true, true), GoAhead),
+            ((true, false, false, false), PreApproved),
+            ((true, false, false, true), PreApproved),
+            ((true, false, true, false), PreApproved),
+            ((true, false, true, true), PreApproved),
+            ((true, true, false, false), PreApproved),
+            ((true, true, false, true), PreApproved),
+            ((true, true, true, false), PreApproved),
+            ((true, true, true, true), PreApproved),
         ];
         for ((yes, json, terminal, global), expected) in table {
             assert_eq!(
@@ -2610,19 +2742,23 @@ mod tests {
     }
 
     #[test]
-    fn without_a_terminal_a_sync_that_is_not_global_goes_ahead_unasked_under_json_too() {
+    fn without_a_terminal_a_sync_that_is_not_global_answers_unattended_under_json_too() {
         // A venv, a headless LabVIEW without --global and a --prefix all have global false.
         let extra = [removal("extra", "1.0")];
         for json in [false, true] {
             let decision = on_removal(false, json, false, false);
             let (result, written) = put_from(decision, &context(json, None, ""), unread, &extra);
-            assert_eq!(result.unwrap(), Answer::NotAsked, "json={json}");
+            // Unattended: core still refuses a sync that would empty the destination (#95).
+            assert_eq!(result.unwrap(), Answer::Unattended, "json={json}");
             assert_eq!(written, "", "json={json}");
         }
         let global = context(false, Some(LABVIEW), "lvpm sync --global --yes");
         let decision = on_removal(true, false, true, true);
         let (result, written) = put_from(decision, &global, unread, &extra);
-        assert_eq!((result.unwrap(), written.as_str()), (Answer::NotAsked, ""));
+        assert_eq!(
+            (result.unwrap(), written.as_str()),
+            (Answer::PreApproved, "")
+        );
     }
 
     #[test]

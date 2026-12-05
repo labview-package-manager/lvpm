@@ -150,6 +150,7 @@ async fn a_plan_built_by_hand(world: &mut CliWorld, name: String, version: Strin
         source: String::new(),
         released: None,
         index_pin: None,
+        imported_from: None,
     };
     world.install = InstallState {
         plan: Some(InstallPlan {

@@ -12,9 +12,9 @@ use crate::cancel::CancelToken;
 use crate::errors::{Cancelled, ListingFailure, ListingFailures, ListingFault};
 use crate::events::{Event, EventSink, FeedOutcome};
 use crate::oci::{self, Access, Oci, Package, Reference, Repo, Target};
-use crate::project::{Feed, feed_url, folder_base, same_name};
+use crate::project::{Feed, PATH_ELSEWHERE, feed_url, folder_base, same_name};
 use crate::version::{Version, split_id};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use md5::{Digest, Md5};
 use reqwest::StatusCode;
 use reqwest::blocking::Client;
@@ -107,6 +107,10 @@ pub struct Entry {
     /// source.
     #[serde(skip)]
     pub index_pin: Option<IndexPin>,
+    /// The file an imported archive came from (`packages.source_ref`); `None`
+    /// for every other entry.
+    #[serde(skip)]
+    pub imported_from: Option<String>,
 }
 
 /// What a community index entry file says about one version, beyond what a
@@ -227,6 +231,7 @@ fn local_entry(entry: LocalEntry, url: String, md5: Option<String>) -> Entry {
         source: String::new(),
         released: None,
         index_pin: None,
+        imported_from: None,
     }
 }
 
@@ -369,6 +374,7 @@ pub(crate) fn entry_from_bytes(path: &Path, bytes: &[u8]) -> Result<Entry> {
         source: String::new(),
         released: None,
         index_pin: None,
+        imported_from: None,
     })
 }
 
@@ -564,6 +570,8 @@ pub fn split_sources(
         match feed {
             Feed::Hosted(folder) => remotes.push(Remote::Hosted(folder)),
             Feed::Index { owner, repo } => remotes.push(Remote::Index(IndexFeed { owner, repo })),
+            // Read from the project's folder: see `path_sources`.
+            Feed::Path(_) => {}
             Feed::Oci(url) => {
                 let pinned = (pins.iter())
                     .filter(|(_, source)| **source == name)
@@ -574,6 +582,52 @@ pub fn split_sources(
         }
     }
     (remotes, registries)
+}
+
+/// A `[sources]` folder inside the project, resolved against the folder of
+/// `lvpm.toml`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathSource {
+    /// What its entries' `source` holds: `path:<folder>`, as the lock's inputs
+    /// record it, and what a source pin is compared with.
+    pub label: String,
+    /// The folder, absolute, below `root`.
+    pub dir: PathBuf,
+    /// The project folder, canonical: an archive that resolves outside it is refused.
+    pub root: PathBuf,
+}
+
+/// The path sources of `feeds`, in order, each checked: a folder that exists,
+/// and inside `root` once links and junctions are followed.
+pub fn path_sources(feeds: &[(String, Feed)], root: &Path) -> Result<Vec<PathSource>> {
+    // An empty root (`lvpm.toml` in the current folder) is the current folder.
+    let root = match root.as_os_str().is_empty() {
+        true => Path::new("."),
+        false => root,
+    };
+    let inside = root
+        .canonicalize()
+        .with_context(|| format!("reading the project folder {}", root.display()))?;
+    let mut found = Vec::new();
+    for (name, feed) in feeds {
+        let Feed::Path(folder) = feed else { continue };
+        let dir = inside.join(folder);
+        let real = dir.canonicalize().with_context(|| {
+            format!("[sources] {name}: the folder {folder:?} of this path source is missing")
+        })?;
+        if !real.is_dir() {
+            bail!("[sources] {name}: path {folder:?} is not a folder; {PATH_ELSEWHERE}");
+        }
+        if !real.starts_with(&inside) {
+            bail!("[sources] {name}: path {folder:?} leads out of the project; {PATH_ELSEWHERE}");
+        }
+        found.push(PathSource {
+            label: feed.owner(),
+            dir,
+            root: inside.clone(),
+        });
+    }
+    Ok(found)
 }
 
 /// The OCI manifest an entry from an OCI source is fetched by, which is its
@@ -587,26 +641,6 @@ pub fn oci_reference(entry: &Entry) -> Option<Reference> {
 /// error naming the entry's `url` when it is not one.
 pub fn manifest_reference(entry: &Entry) -> Result<Reference> {
     oci_reference(entry).with_context(|| format!("{} is not an OCI manifest digest", entry.url))
-}
-
-/// Where an entry with this `url` came from: the index URL of the feed whose
-/// folder it sits in (the longest match when folders nest), or `local` for a
-/// package folder or an imported archive.
-pub(crate) fn source_of(url: &str, feeds: &[(String, String)]) -> String {
-    if is_local_url(url) {
-        return crate::lockfile::LOCAL_SOURCE.to_string();
-    }
-    // Parsed as the download parses it, so `team/x/../../y` is not credited to `team/`.
-    let parsed = |s: &str| reqwest::Url::parse(s).map_or_else(|_| s.to_string(), String::from);
-    let target = parsed(url);
-    feeds
-        .iter()
-        .map(|(index_url, base)| (index_url, parsed(base)))
-        .filter(|(_, base)| target.starts_with(base.as_str()))
-        // `rev`: of equal matches, the first feed read wins, as it did before parsing.
-        .rev()
-        .max_by_key(|(_, base)| base.len())
-        .map_or_else(|| url.to_string(), |(index_url, _)| index_url.clone())
 }
 
 /// Load public indexes, global local package folders, and hosted manifest sources.
@@ -642,6 +676,9 @@ pub struct SourceSet<'a> {
     /// `[sources]` lines: an earlier one wins a name, and all of them before
     /// the public indexes.
     pub extra: &'a [Remote],
+    /// Folders inside the project, in the order of their `[sources]` lines:
+    /// they rank before everything else (ADR 11, point 10).
+    pub paths: &'a [PathSource],
     /// Local package folders.
     pub local: &'a [PathBuf],
     /// Whether the public indexes are read too.
@@ -675,6 +712,7 @@ impl Default for SourceSet<'_> {
     fn default() -> Self {
         SourceSet {
             extra: &[],
+            paths: &[],
             local: &[],
             defaults: false,
             oci: &[],
@@ -729,6 +767,7 @@ fn read_each(
 ) -> Result<Loaded> {
     let SourceSet {
         extra,
+        paths,
         local,
         defaults,
         oci: oci_feeds,
@@ -736,16 +775,20 @@ fn read_each(
         index_fetch,
         index_parse,
     } = source_set;
-    // The rank of what a source lists: the cache and the local folders first,
-    // then each `extra` by its line, then the public indexes, then OCI. The
-    // entries are sorted by it (stably) once every source is read.
-    let (defaults_rank, oci_rank) = (extra.len() + 1, extra.len() + 2);
+    // The rank of what a source lists: the project's folders first, then the
+    // local folders, then each `extra` by its line, then the public indexes,
+    // then OCI. The entries are
+    // sorted by it (stably) once every source is read. Imports are read at
+    // LOCAL_RANK only so that sort keeps their newest-first order; they take
+    // no rank, and first_source_wins sets them apart (ADR 11).
+    let (defaults_rank, oci_rank) = (extra.len() + 2, extra.len() + 3);
     let mut entries: Vec<(usize, Entry)> = Vec::new();
     let mut sources = Vec::new();
     let cache = Cache::open(cache_dir)?;
     for package in cache.imported_packages()? {
         let entry = Entry {
             source: CACHE_SOURCE.to_string(),
+            imported_from: Some(package.source_ref),
             ..local_entry(
                 package.entry,
                 format!("cache:{}", package.sha256),
@@ -753,6 +796,20 @@ fn read_each(
             )
         };
         entries.push((LOCAL_RANK, entry));
+    }
+
+    for source in *paths {
+        let mut found = Vec::new();
+        let scanned = scan_local_repo(&cache, &source.dir, refresh, &mut found, sink)
+            .and_then(|()| keep_inside(&found, &source.root));
+        match scanned {
+            Ok(()) => {
+                label(&mut found, &source.label);
+                entries.extend(at_rank(PATH_RANK, found));
+            }
+            Err(error) => on_fail(&source.label, error)?,
+        }
+        sources.push(source.label.clone());
     }
 
     for dir in *local {
@@ -776,7 +833,7 @@ fn read_each(
     }
 
     let hosted: Vec<(usize, String)> = (extra.iter().enumerate())
-        .filter_map(|(line, remote)| Some((line + 1, remote.folder()?.to_string())))
+        .filter_map(|(line, remote)| Some((line + 2, remote.folder()?.to_string())))
         .collect();
     let folders: Vec<String> = hosted.iter().map(|(_, folder)| folder.clone()).collect();
     let feed_ranks = (hosted.iter().map(|(rank, _)| *rank)).chain(std::iter::repeat(defaults_rank));
@@ -804,7 +861,7 @@ fn read_each(
 
     let index_feeds: Vec<(usize, &IndexFeed)> = (extra.iter().enumerate())
         .filter_map(|(line, remote)| match remote {
-            Remote::Index(feed) => Some((line + 1, feed)),
+            Remote::Index(feed) => Some((line + 2, feed)),
             Remote::Hosted(_) => None,
         })
         .collect();
@@ -842,8 +899,23 @@ fn read_each(
     Ok(Loaded { index, sources })
 }
 
-/// The rank of the cache and the local folders: before every remote source.
-const LOCAL_RANK: usize = 0;
+/// Refuses a package file of a path source that is a link to a file outside
+/// the project.
+fn keep_inside(found: &[Entry], root: &Path) -> Result<()> {
+    for entry in found {
+        let real = Path::new(&entry.url).canonicalize()?;
+        if !real.starts_with(root) {
+            bail!("{} leads out of the project; {PATH_ELSEWHERE}", entry.url);
+        }
+    }
+    Ok(())
+}
+
+/// The rank of the project's folders: before every other source.
+const PATH_RANK: usize = 0;
+
+/// The rank of the local folders: after the project's, before every remote source.
+const LOCAL_RANK: usize = 1;
 
 fn at_rank(rank: usize, found: Vec<Entry>) -> impl Iterator<Item = (usize, Entry)> {
     found.into_iter().map(move |entry| (rank, entry))
@@ -1044,17 +1116,40 @@ fn oci_entry(feed: &OciFeed, repository: &str, package: &Package) -> Option<Entr
         source: feed.url.to_string(),
         released: note(oci::ANNOTATION_CREATED).and_then(crate::released::parse_rfc3339),
         index_pin: None,
+        imported_from: None,
     })
 }
 
 /// `entries` in source order, cut down to one source per name. A name in
 /// `owners` is source-pinned: it keeps only the entries whose `source` is its
-/// owner, so the cache, a local folder and every other feed lose it even when
+/// owner, so an import, a local folder and every other feed lose it even when
 /// they list it first. Any other name keeps the entries of the first source
 /// that lists it, and a later source never adds versions (ADR 4). The two
 /// public defaults count as one source (ADR 9): a name both list keeps the
 /// versions of both, and a version both list is kept once, from NI's.
+///
+/// An import is no source and takes no rank (ADR 11): it never decides which
+/// source wins. It adds a version of an unpinned name that the winning source
+/// does not list, and a name only imports list is taken from them. `entries`
+/// holds the imports newest first (`imported_packages`), so the first import
+/// of a version is the one kept.
 fn first_source_wins(entries: Vec<Entry>, owners: &Owners) -> Vec<Entry> {
+    let (imports, entries): (Vec<_>, Vec<_>) =
+        (entries.into_iter()).partition(|entry| entry.imported_from.is_some());
+    let mut kept = declared_first_source_wins(entries, owners);
+    for import in imports {
+        let key = crate::project::name_key(&import.name);
+        let held = |entry: &Entry| {
+            crate::project::name_key(&entry.name) == key && entry.version == import.version
+        };
+        if !owners.contains_key(&key) && !kept.iter().any(held) {
+            kept.push(import);
+        }
+    }
+    kept
+}
+
+fn declared_first_source_wins(entries: Vec<Entry>, owners: &Owners) -> Vec<Entry> {
     let mut first_listed: HashMap<String, String> = HashMap::new();
     // Compared as versions, so NI's `1.0` and JKI's `1.0.0` are one version.
     let mut public_versions: HashMap<String, Vec<Version>> = HashMap::new();
@@ -1087,7 +1182,7 @@ fn first_source_wins(entries: Vec<Entry>, owners: &Owners) -> Vec<Entry> {
 
 /// The group [`first_source_wins`] ranks `source` in: [`PUBLIC`] for either
 /// public default, else the source itself.
-fn source_group(source: &str) -> &str {
+pub(crate) fn source_group(source: &str) -> &str {
     match SOURCES.iter().any(|(index, _)| *index == source) {
         true => PUBLIC,
         false => source,
@@ -1204,8 +1299,8 @@ fn feed_body(
 }
 
 /// Whether `{base}{rel}`, parsed the way the download parses it, is still in
-/// the feed's folder. `source_of` names a feed by that folder, so an entry
-/// that leaves it would be credited to a feed it does not come from.
+/// the feed's folder: an entry that leaves it would be credited to a feed it
+/// does not come from.
 fn stays_in_folder(base: &str, rel: &str) -> bool {
     let lower = rel.to_ascii_lowercase();
     // Some servers decode these (twice, for `%25`), or drop `;` path parameters, and resolve what the client kept literal.
@@ -1256,6 +1351,7 @@ fn parse_into(body: &str, base_url: &str, out: &mut Vec<Entry>) {
                 .get("Package.Release Date")
                 .and_then(|s| crate::released::parse(s)),
             index_pin: None,
+            imported_from: None,
         });
     };
 
@@ -1361,6 +1457,7 @@ mod tests {
             released: None,
             source: github_source("o/r"),
             index_pin: None,
+            imported_from: None,
         };
         assert_eq!(entry.source, "github:o/r");
         assert_eq!(github_repo(&entry), Some("o/r"));
@@ -1894,28 +1991,6 @@ Package.Display Name=A Thing
     }
 
     #[test]
-    fn an_entry_whose_url_resolves_out_of_a_nested_feed_is_credited_to_the_outer_one() {
-        let feeds = [
-            ("outer-index".to_string(), "http://h/vipm/".to_string()),
-            ("team-index".to_string(), "http://h/vipm/team/".to_string()),
-        ];
-        assert_eq!(
-            source_of("http://h/vipm/team/x/../../y.vip", &feeds),
-            "outer-index"
-        );
-        assert_eq!(source_of("http://h/vipm/team/y.vip", &feeds), "team-index");
-    }
-
-    #[test]
-    fn of_two_feeds_whose_folders_parse_alike_the_first_read_is_credited() {
-        let feeds = [
-            ("first".to_string(), "http://H/feed/".to_string()),
-            ("second".to_string(), "http://h/feed/".to_string()),
-        ];
-        assert_eq!(source_of("http://h/feed/y.vip", &feeds), "first");
-    }
-
-    #[test]
     fn a_feed_entry_carries_its_release_date_and_none_when_it_has_none() {
         let feed = format!(
             "{SAMPLE}Package.Release Date=Thu, 19 May 2016 15:46:24 -0500\n\n\
@@ -1990,6 +2065,7 @@ Package.Display Name=A Thing
             source: String::new(),
             released: None,
             index_pin: None,
+            imported_from: None,
         }
     }
 
@@ -2042,40 +2118,6 @@ Package.Display Name=A Thing
         assert!(restored.requires[0].min_exclusive);
         assert_eq!(restored.requires[0].min.as_ref().unwrap().raw, "1.2");
         assert!(!restored.requires[1].min_exclusive);
-    }
-
-    #[test]
-    fn a_hosted_package_comes_from_the_feed_whose_folder_holds_it() {
-        let feeds = feeds(
-            &[
-                "http://h/feed".to_string(),
-                "http://h/feed/nested/".to_string(),
-            ],
-            false,
-        );
-        assert_eq!(feeds[0].0, "http://h/feed/index.vipr");
-        assert_eq!(
-            source_of("http://h/feed/packages/a-1.0.vip", &feeds),
-            "http://h/feed/index.vipr"
-        );
-        // The deeper folder is the source of what sits in it.
-        assert_eq!(
-            source_of("http://h/feed/nested/packages/a-1.0.vip", &feeds),
-            "http://h/feed/nested/index.vipr"
-        );
-    }
-
-    #[test]
-    fn a_package_folder_and_an_imported_archive_are_both_local() {
-        let feeds = feeds(&[], true);
-        assert_eq!(feeds.len(), SOURCES.len());
-        for url in [
-            r"C:\packages\a-1.0.vip",
-            "/packages/a-1.0.vip",
-            "cache:abcd",
-        ] {
-            assert_eq!(source_of(url, &feeds), "local", "{url}");
-        }
     }
 
     #[test]
@@ -2357,9 +2399,6 @@ Package.URL=bar-3.0.vip
         assert!(!is_local_url(&reference));
         assert!(!is_local_url("http://h/a.vip") && !is_local_url("https://h/a.vip"));
         assert!(is_local_url("C:/packages/a.vip") && is_local_url("cache:ab"));
-        // Not credited to a hosted feed, whatever folder it is compared with.
-        let feeds = [("http://h/index.vipr".to_string(), "http://h/".to_string())];
-        assert_eq!(source_of(&reference, &feeds), reference);
     }
 
     #[test]
@@ -2449,6 +2488,60 @@ Package.URL=bar-3.0.vip
     }
 
     #[test]
+    fn an_import_adds_a_version_and_hides_no_source() {
+        let listed = |version: &str, source: &str| Entry {
+            name: "alpha".into(),
+            version: Version::parse(version),
+            source: source.to_string(),
+            imported_from: (source == CACHE_SOURCE).then(|| "a.vip".to_string()),
+            ..Entry::default()
+        };
+        // The public default is the first source here, as it is for a project
+        // with no `[sources]`: the import must not take its name from it.
+        let public = SOURCES[0].0;
+        let kept = |entries: Vec<Entry>| -> Vec<(String, String)> {
+            first_source_wins(entries, &HashMap::new())
+                .iter()
+                .map(|e| (e.version.to_string(), e.source.clone()))
+                .collect()
+        };
+        let pair = |version: &str, source: &str| (version.to_string(), source.to_string());
+
+        // An import of a version the source lists is dropped; another is added.
+        assert_eq!(
+            kept(vec![
+                listed("1.0", CACHE_SOURCE),
+                listed("2.0", CACHE_SOURCE),
+                listed("2.0", public),
+                listed("3.0", public),
+            ]),
+            [
+                pair("2.0", public),
+                pair("3.0", public),
+                pair("1.0", CACHE_SOURCE)
+            ]
+        );
+        // The first import of a version (the newest, see `imported_packages`)
+        // is the one kept.
+        let from = |file: &str| Entry {
+            imported_from: Some(file.into()),
+            ..listed("1.0", CACHE_SOURCE)
+        };
+        let twice = first_source_wins(vec![from("newer.vip"), from("older.vip")], &HashMap::new());
+        let files: Vec<_> = twice.iter().map(|e| e.imported_from.as_deref()).collect();
+        assert_eq!(files, [Some("newer.vip")]);
+        // A name only imports list is taken from them.
+        assert_eq!(
+            kept(vec![listed("1.0", CACHE_SOURCE)]),
+            [pair("1.0", CACHE_SOURCE)]
+        );
+        // A pinned name ignores imports (ADR 11 point 6).
+        let pinned = HashMap::from([("alpha".to_string(), Some("first".to_string()))]);
+        let from_import = first_source_wins(vec![listed("1.0", CACHE_SOURCE)], &pinned);
+        assert!(from_import.is_empty());
+    }
+
+    #[test]
     fn a_source_pin_naming_an_unknown_source_matches_no_entry_and_does_not_fall_back() {
         let owners = owners(
             &[(
@@ -2483,7 +2576,7 @@ Package.URL=bar-3.0.vip
     }
 
     #[test]
-    fn an_imported_archive_wins_over_a_local_folder() {
+    fn an_imported_archive_adds_its_version_to_a_local_folders_name() {
         let (root, _cache) = test_cache("import-over-folder");
         let imports = root.join("imports");
         let folder = root.join("folder");
@@ -2515,9 +2608,14 @@ Package.URL=bar-3.0.vip
         // sync's archive lookup keeps every source, so a locked copy is found.
         let lookup = load(&root, false, &[], &folders, false, &NullSink).unwrap();
 
-        assert_eq!(resolved.entries.len(), 1);
-        assert_eq!(resolved.entries[0].version.to_string(), "1.0.0");
-        assert_eq!(resolved.entries[0].source, CACHE_SOURCE);
+        // The folder wins the name; the import adds the version it lacks.
+        let versions: Vec<(String, bool)> = (resolved.entries.iter())
+            .map(|entry| (entry.version.to_string(), entry.source == CACHE_SOURCE))
+            .collect();
+        assert_eq!(
+            versions,
+            [("2.0.0".to_string(), false), ("1.0.0".to_string(), true)]
+        );
         assert_eq!(lookup.entries.len(), 2);
         std::fs::remove_dir_all(root).ok();
     }
@@ -2541,5 +2639,97 @@ Package.URL=bar-3.0.vip
         };
         assert!(login.is_host_level());
         assert_eq!(fault_of(&login), ListingFault::Host(login.to_string()));
+    }
+}
+
+#[cfg(test)]
+mod path_source_tests {
+    use super::*;
+
+    #[test]
+    fn a_path_source_must_be_an_existing_folder_inside_the_project() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("deps")).unwrap();
+        std::fs::write(root.path().join("f.vip"), b"").unwrap();
+        let feeds = |folder: &str| vec![("v".to_string(), Feed::Path(folder.to_string()))];
+        let found = path_sources(&feeds("deps"), root.path()).unwrap();
+        assert_eq!(found[0].label, "path:deps");
+        for (folder, why) in [("gone", "missing"), ("f.vip", "not a folder")] {
+            let error = path_sources(&feeds(folder), root.path()).unwrap_err();
+            assert!(format!("{error:#}").contains(why), "{folder}: {error:#}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod path_source_link_tests {
+    use super::*;
+
+    #[test]
+    fn a_package_file_that_is_a_link_out_of_the_project_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("x.vip"), b"").unwrap();
+        let root_real = root.path().canonicalize().unwrap();
+        let link = root_real.join("x.vip");
+        // Making a link needs a privilege on some Windows setups: nothing to test there.
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(outside.path().join("x.vip"), &link).is_ok();
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(outside.path().join("x.vip"), &link).is_ok();
+        if !made {
+            return;
+        }
+        let entry = Entry {
+            url: link.to_string_lossy().into_owned(),
+            ..local_entry(
+                LocalEntry {
+                    name: "x".into(),
+                    version: "1.0".into(),
+                    display_name: None,
+                    requires: Vec::new(),
+                    lv_min: None,
+                },
+                String::new(),
+                None,
+            )
+        };
+        let error = keep_inside(&[entry], &root_real).unwrap_err();
+        assert!(error.to_string().contains("leads out of the project"));
+    }
+}
+
+#[cfg(test)]
+mod path_source_folder_link_tests {
+    use super::*;
+
+    /// A folder link at `link` to `target`: a junction on Windows, which needs
+    /// no privilege.
+    fn link_folder(target: &Path, link: &Path) {
+        #[cfg(windows)]
+        {
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(link)
+                .arg(target)
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_is_a_link_out_of_the_project_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        link_folder(outside.path(), &root.path().join("deps"));
+        let feeds = vec![("v".to_string(), Feed::Path("deps".to_string()))];
+        let error = path_sources(&feeds, root.path()).unwrap_err();
+        assert!(
+            error.to_string().contains("leads out of the project"),
+            "{error:#}"
+        );
     }
 }

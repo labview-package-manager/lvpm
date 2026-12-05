@@ -3,7 +3,7 @@
 
 use crate::progress;
 use crate::worker::Outcome;
-use lvpm_core::events::{Event, SkipReason};
+use lvpm_core::events::{Event, Level, SkipReason};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -77,6 +77,8 @@ pub fn line(event: &Event) -> Option<String> {
             )
         }
         Event::IndexesLoading | Event::PlannedWrites { .. } => return None,
+        // The detail the CLI shows only with `-v`, such as each linkfix file.
+        other if other.level() == Level::Debug => return None,
         // shortcut: the other events are logged as core names them; give
         // them words as the screens that cause them come.
         other => format!("{other:?}"),
@@ -125,6 +127,16 @@ pub fn timestamp(seconds: u64) -> String {
 mod tests {
     use super::*;
     use lvpm_core::events::HookKind;
+
+    #[test]
+    fn debug_events_are_not_logged_and_others_are() {
+        let file = Event::LinkfixFileSkipped {
+            path: "a.vi".into(),
+            error: "x".into(),
+        };
+        assert_eq!(line(&file), None);
+        assert!(line(&Event::LaunchHint).is_some());
+    }
 
     #[test]
     fn timestamps_are_rfc_3339_utc() {

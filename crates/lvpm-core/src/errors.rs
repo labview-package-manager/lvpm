@@ -7,7 +7,7 @@
 //! `docker login`, not an lvpm command) are the exception: their texts carry
 //! the hint, so every front end would word it the same.
 
-use crate::events::SyncStep;
+use crate::events::{PackageRef, SyncStep};
 use crate::github::TokenSource;
 use crate::lockfile::StaleReason;
 use crate::manifest_edit::DependencyTable;
@@ -402,6 +402,11 @@ pub enum SyncError {
     /// The operation's token was cancelled; nothing was changed.
     #[error("cancelled")]
     Cancelled,
+    /// With no one to ask and no `--yes`, the sync would have removed every
+    /// installed package and installed none; nothing was changed. `removing`
+    /// names them.
+    #[error("sync would remove every installed package and install none")]
+    WouldEmpty { removing: Vec<PackageRef> },
     /// Anything else that went wrong: its own text.
     #[error(transparent)]
     Other(#[from] anyhow::Error),
@@ -488,6 +493,16 @@ pub enum InitError {
     /// `why` leads with the file as typed.
     #[error("{why}")]
     BadSource { why: String },
+    /// `--extract-to` is not a folder inside the project; `dir` is as typed.
+    #[error("--extract-to {dir} is not a folder inside the project")]
+    ExtractOutside { dir: String },
+    /// A file of the `.vipc` already exists in the folder with other bytes;
+    /// `file` is `folder/name`.
+    #[error(
+        "{file} already exists with other bytes than the .vipc holds; \
+         move it away (lvpm import can choose another folder with --extract-to)"
+    )]
+    ExtractConflict { file: String },
     /// Anything else that went wrong: its own text.
     #[error(transparent)]
     Other(#[from] anyhow::Error),

@@ -10,9 +10,10 @@ each hook VI's link table and diagram strings (`tools/linkfix/linkobjs.py`,
 [lvkit](https://github.com/Freddd13/lvkit) `describe`) and running the hooks
 that matter in a LabVIEW installation.
 
-A venv install runs no install hook, and nothing allows one there
-([Hooks](labview-integration.md#hooks)); `lvpm run-hooks` runs a kept one by
-hand. "Hook not needed" below means the package works without it.
+A venv install runs PostInstall only, and only for a package its
+allowlist names (the root `lvpm.toml` in a project; the user config with `--no-project` or
+outside one), or with `--hooks` ([Hooks](labview-integration.md#hooks));
+`lvpm run-hooks` runs a kept one by hand. "Hook not needed" below means the package works without it.
 
 | Package | Checked | Status |
 | ------- | ------- | ------ |
@@ -48,12 +49,13 @@ of them.
   ([Keeping the LabVIEW installation clean](venvs.md#keeping-the-labview-installation-clean)).
 - **Hooks that set something up.** Install hooks were written for VIPM
   installing into LabVIEW: many edit palette files in `menus/`, write
-  LabVIEW's ini or run installers. A venv runs none of them, so setup that a
-  package does only in its hook is missing
+  LabVIEW's ini or run installers. A venv runs only an allowed PostInstall, so
+  setup that a package does only in another hook, or that is not allowed, is
+  missing
   (see [AsciiDoc for LabVIEW](#wovalab_lib_asciidoc_for_labview)).
 - **.NET invoke nodes built against another assembly build.** Only a load
   and save in LabVIEW re-resolves them: set
-  [`relink = true`](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/manifest.md#relinking-a-package-in-labview).
+  [`relink = true`](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#relinking-a-package-in-labview).
 - **Call Library wildcards removed at build time.** VI Package Builder can
   replace `name*.*` with one bitness's DLL. Linkfix's
   [`clfn-wildcard`](linkfix.md#call-library-wildcards) restores them, so the
@@ -103,9 +105,11 @@ DQMH Framework: Palette. Checked: 7.1.2.1547.
   `functions_Delacor_lib_QMH.mnu` into the palette's `dir.mnu` under the
   LabVIEW installation, not the venv. A venv not running it keeps that
   installation as it was.
-- **The DQMH install marker.** Each Delacor package's PreInstall creates
-  `DQMH Install In Progress.txt` and its PostInstall deletes it. A venv runs
-  neither, so the marker never exists.
+- **The DQMH install marker (unverified).** Each Delacor package's PreInstall
+  appears to create `DQMH Install In Progress.txt` and its PostInstall to
+  delete it; no run here has confirmed it. A venv never
+  runs the PreInstall, so the marker is never created. How the PostInstall
+  behaves without it has not been checked with a real run.
 
 ### `ni_lib_advanced_http_client_api`
 
@@ -144,7 +148,7 @@ WebView2. Checked: 2.1.1.2.
 
 - **Needs `relink = true`.** Its .NET invoke nodes are built against another
   build of the assembly; only a load and save in LabVIEW fixes them (see
-  [Relinking a package in LabVIEW](https://github.com/ThatsTheEnd/lvpm/blob/main/docs/manifest.md#relinking-a-package-in-labview)).
+  [Relinking a package in LabVIEW](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#relinking-a-package-in-labview)).
 
 ### `wovalab_lib_antidoc`
 
@@ -159,7 +163,7 @@ Antidoc. Checked: 3.3.2.887.
 
 AsciiDoc for LabVIEW. Checked: 1.12.1.492.
 
-- **Its PostInstall hook must run, and a venv install does not run it.** The hook
+- **Its PostInstall hook must run, and a venv install runs it only when allowed.** The hook
   checks for the Asciidoctor toolchain (Ruby) and installs or updates it.
   Windows only; takes about 40 s. Without it, the toolkit, and Antidoc on top
   of it, cannot render HTML or PDF.
@@ -168,10 +172,8 @@ AsciiDoc for LabVIEW. Checked: 1.12.1.492.
   venv and LabVIEW installation of that user, and removing the venv leaves it
   behind.
 - **Run it once by hand.** In the project, `lvpm run-hooks
-  wovalab_lib_asciidoc_for_labview` runs the PostInstall the venv kept. It
-  runs in the LabVIEW installation the venv is bound to, not in the venv's
-  own LabVIEW, which is fine here: what it installs is per user, not per
-  LabVIEW.
+  wovalab_lib_asciidoc_for_labview` runs the PostInstall the venv kept, in a
+  LabVIEW started on the venv.
 
 ## Adding an entry
 

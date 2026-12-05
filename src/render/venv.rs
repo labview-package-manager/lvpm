@@ -42,7 +42,7 @@ pub fn created(v: &Venv, manifest: Option<&Path>) -> String {
 }
 
 /// What `lvpm venv status` prints. `searched_from` is where it looked for a venv.
-pub fn status(status: Option<&VenvStatus>, searched_from: &Path) -> String {
+pub fn status(status: Option<&VenvStatus>, searched_from: &Path, log: &Path) -> String {
     let Some(status) = status else {
         return format!(
             "no venv at or above {} — `lvpm venv create` makes one\n",
@@ -61,12 +61,13 @@ pub fn status(status: Option<&VenvStatus>, searched_from: &Path) -> String {
         n => format!("{n} also in LabVIEW {year} (below)"),
     };
     format!(
-        "{}\n  project        {}\n{}  packages       {} installed, {} not yet relinked\n  LabVIEW        {running}\n  shadowed       {shadowed}\n{}",
+        "{}\n  project        {}\n{}  packages       {} installed, {} not yet relinked\n  LabVIEW        {running}\n  shadowed       {shadowed}\n  log            {}\n{}",
         v.dir.display(),
         v.repo.display(),
         binding(v),
         status.installed,
         status.not_relinked,
+        log.display(),
         shadow_warning(year, &status.shadowed),
     )
 }
@@ -189,14 +190,14 @@ mod tests {
             shadowed: Vec::new(),
         };
         assert_eq!(
-            status(Some(&found), Path::new("proj")),
+            status(Some(&found), Path::new("proj"), Path::new("logs/proj.log")),
             format!(
-                "{}\n  project        proj\n  bound to       LabVIEW 2026 (64-bit)  v26.3  (LabVIEW 2026)\n  VI Server port 3412\n  packages       3 installed, 1 not yet relinked\n  LabVIEW        running on this venv\n  shadowed       none: LabVIEW has no copy of its own of any of them\n",
+                "{}\n  project        proj\n  bound to       LabVIEW 2026 (64-bit)  v26.3  (LabVIEW 2026)\n  VI Server port 3412\n  packages       3 installed, 1 not yet relinked\n  LabVIEW        running on this venv\n  shadowed       none: LabVIEW has no copy of its own of any of them\n  log            logs/proj.log\n",
                 v.dir.display()
             )
         );
         assert_eq!(
-            status(None, Path::new("proj")),
+            status(None, Path::new("proj"), Path::new("")),
             "no venv at or above proj — `lvpm venv create` makes one\n"
         );
     }

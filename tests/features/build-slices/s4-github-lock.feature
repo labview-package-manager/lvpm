@@ -4,7 +4,7 @@ Feature: lvpm locks a package from its GitHub repo
     Given the pilot B project
     When I run "lvpm lock"
     Then the command succeeds
-    And lvpm.lock takes "labview_open_source_lib_serializer" at version "1.2.1.16" from "https://github.com/LabVIEW-Open-Source/Serializer" with the .vip's SHA-256
+    And lvpm.lock takes "labview_open_source_lib_serializer" at version "1.2.1.16" with the .vip's SHA-256
     And lvpm.lock takes "labview_open_source_lib_data_manipulation" from the [sources] feed
     And lvpm.lock has github "LabVIEW-Open-Source/Serializer" for "labview_open_source_lib_serializer" in [inputs.github]
     And stderr names "listing releases of github.com/LabVIEW-Open-Source/Serializer"
@@ -55,7 +55,7 @@ Feature: lvpm locks a package from its GitHub repo
     Given the pilot B project
     And the [sources] feed also lists "labview_open_source_lib_serializer" 9.0
     When I run "lvpm lock"
-    Then lvpm.lock takes "labview_open_source_lib_serializer" at version "1.2.1.16" from "https://github.com/LabVIEW-Open-Source/Serializer"
+    Then lvpm.lock takes "labview_open_source_lib_serializer" at version "1.2.1.16" with the .vip's SHA-256
 
   Scenario: a release whose file is not named for the package fails naming the pattern
     Given the repo "o/r" has release "v1.0" with "Pkg_Release.lvpkg"
@@ -154,7 +154,7 @@ Feature: lvpm locks a package from its GitHub repo
     And I run "lvpm lock"
     Then the command succeeds
     And stderr names "listing releases of github.com/LabVIEW-Open-Source/Serializer (cached)"
-    And lvpm.lock takes "labview_open_source_lib_serializer" at version "1.2.1.16" from "https://github.com/LabVIEW-Open-Source/Serializer" with the .vip's SHA-256
+    And lvpm.lock takes "labview_open_source_lib_serializer" at version "1.2.1.16" with the .vip's SHA-256
 
   Scenario Outline: a change to github in the manifest makes the lock stale
     Given the pilot B project with a current lvpm.lock

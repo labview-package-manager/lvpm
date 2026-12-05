@@ -5,7 +5,7 @@
 //! in core's serialiser cannot hide behind a matching fault in its parser.
 
 use crate::CliWorld;
-use crate::support::feed::{PROJECT_FEED_DIR, archive_path, index_path};
+use crate::support::feed::{PROJECT_FEED_DIR, archive_path};
 use crate::support::fixtures::{
     BETA_NEEDING_A_MISSING_PACKAGE, CONFLICTING_PACKAGES, FixturePackage, LOCK_PACKAGES,
 };
@@ -742,10 +742,50 @@ async fn each_entry_has_the_archives_hash(world: &mut CliWorld) {
     }
 }
 
-#[then(r#"each entry has source "local", because the fixture folder is a local source"#)]
-async fn each_entry_is_local(world: &mut CliWorld) {
+/// A lock as lvpm 0.3 wrote it: format 2, a `source` on every package.
+#[given("lvpm.lock is rewritten as format 2, with a source on every package")]
+async fn the_lock_is_rewritten_as_format_2(world: &mut CliWorld) {
+    let text = String::from_utf8(world.lock_bytes().expect("a lock")).expect("text");
+    assert!(text.contains("version = 3"), "{text}");
+    let mut old = text.replace("version = 3", "version = 2");
+    old = old.replace(
+        "
+sha256 = ",
+        "
+source = \"http://gone.example/index.vipr\"
+sha256 = ",
+    );
+    std::fs::write(world.lock_path(), &old).expect("write the lock");
+    world.lock.before = world.lock_bytes();
+}
+
+#[then("lvpm.lock is format 3 and no package has a source")]
+async fn the_lock_is_format_3(world: &mut CliWorld) {
+    assert_eq!(
+        world.lock_table()["version"].as_integer(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&world.lock_bytes().unwrap())
+    );
     for package in world.locked_packages() {
-        assert_eq!(package["source"].as_str(), Some("local"), "{package:?}");
+        assert!(!package.contains_key("source"), "{package:?}");
+    }
+}
+
+#[then("lvpm.lock names no folder of this machine")]
+async fn the_lock_names_no_folder(world: &mut CliWorld) {
+    let text = String::from_utf8(world.lock_bytes().expect("a lock")).expect("text");
+    let root = world.sandbox.root().to_string_lossy().replace('\\', "/");
+    assert!(!text.replace('\\', "/").contains(&root), "{text}");
+    assert!(!text.contains("local"), "{text}");
+}
+
+#[then("no entry has a source")]
+async fn no_entry_has_a_source(world: &mut CliWorld) {
+    let packages = world.locked_packages();
+    assert!(!packages.is_empty(), "the lock holds no package");
+    for package in packages {
+        assert!(!package.contains_key("source"), "{package:?}");
     }
 }
 
@@ -785,15 +825,7 @@ async fn the_lock_records_an_unresolved_requirement(world: &mut CliWorld, name: 
     );
 }
 
-#[then(r#"the "gamma" entry has the loopback feed's index URL as its source"#)]
-async fn gamma_comes_from_the_feed(world: &mut CliWorld) {
-    let index_url = format!(
-        "http://{}{}",
-        world.sandbox.feed().origin(),
-        index_path(PROJECT_FEED_DIR)
-    );
-    assert_eq!(
-        world.locked_package("gamma")["source"].as_str(),
-        Some(index_url.as_str())
-    );
+#[then(r#"the "gamma" entry has no source"#)]
+async fn gamma_has_no_source(world: &mut CliWorld) {
+    assert!(!world.locked_package("gamma").contains_key("source"));
 }

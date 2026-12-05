@@ -267,6 +267,7 @@ mod tests {
                     source: String::new(),
                     released: None,
                     index_pin: None,
+                    imported_from: None,
                 },
                 expected_sha256: None,
             }],

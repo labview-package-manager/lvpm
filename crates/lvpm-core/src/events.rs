@@ -37,6 +37,14 @@ pub enum Event {
         bytes: u64,
         elapsed: Duration,
     },
+    /// A download failed in a way that may pass, and is tried again after
+    /// `wait`. `error` is the cause's own text.
+    DownloadRetrying {
+        name: String,
+        version: String,
+        error: String,
+        wait: Duration,
+    },
     /// A local package that could not be read, and so is not in the index.
     /// `error` is the underlying error's own text, as the error reported it.
     LocalPackageIgnored { path: PathBuf, error: String },
@@ -198,7 +206,14 @@ pub enum Event {
     MissingFromArchive { entry: String },
     /// Hooks a package declares that this install did not run, as `Name=path`.
     HooksNotRun { hooks: Vec<String> },
-    /// A package's install hooks were not run on a LabVIEW installation, for
+    /// A venv install is done, and these packages declare a PostInstall hook
+    /// that was held back because nothing allowed it (a headless hold is not counted). Never empty. One event
+    /// for the install, not one for each package.
+    VenvHooksNotRun { packages: Vec<String> },
+    /// An install record in the destination cannot be read, is not valid JSON
+    /// or is not a record, so the package it describes is not listed. `error` is the cause's text.
+    InstallRecordIgnored { path: PathBuf, error: String },
+    /// A package's install hooks were not run on a LabVIEW installation or a venv, for
     /// `reason`; or, with [`SkipReason::AlreadyInstalled`], were not run when
     /// it was installed, and may be now. A dry run says what it would skip.
     /// `run_now`: `lvpm run-hooks` can run its PostInstall at once. `allow` is
@@ -217,9 +232,20 @@ pub enum Event {
     /// `resave_failed` names the venv packages that landed without a resave.
     InstallDone {
         files: usize,
+        /// How long the install took after the downloads: writing the files, and any
+        /// resave. A dry run walks the same steps and reports its own time.
+        took: Duration,
         dry_run: bool,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         resave_failed: Vec<String>,
+    },
+    /// The whole install command is over, after `took`. `failed`: it stopped
+    /// with an error. A command refused while choosing what to do (the route)
+    /// is not timed. Said by the front end, not by core.
+    InstallTook {
+        took: Duration,
+        dry_run: bool,
+        failed: bool,
     },
     /// A phase of the operation begins. Resolve begins once; Download and
     /// Unpack begin once for each package; Relink, Hooks and Refresh begin
@@ -320,7 +346,16 @@ pub enum Event {
     /// Linkfix could not run over an install's files. Not fatal: the files
     /// are installed as copied.
     LinkfixFailed { error: String },
-    /// What linkfix changed, file by file.
+    /// Linkfix changed this file. One event per changed file, before
+    /// [`Event::LinkfixDone`].
+    LinkfixFileChanged {
+        path: PathBuf,
+        changes: crate::linkfix::Changes,
+    },
+    /// Linkfix could not read or rewrite this file, for `error`. One event per
+    /// such file, before [`Event::LinkfixDone`].
+    LinkfixFileSkipped { path: PathBuf, error: String },
+    /// What linkfix did, in totals. The files are in the events before it.
     LinkfixDone { report: LinkfixReport },
     /// `lvpm linkfix --report` wrote its JSON report here.
     LinkfixReportWritten { path: PathBuf },
@@ -445,6 +480,14 @@ pub enum Event {
     /// A requirement of a locked package that no source lists; the lock
     /// records it as unresolved and goes on.
     RequirementUnresolved { name: String, required_by: String },
+    /// `name` `version` is locked from an archive imported with `lvpm cache add`
+    /// from `file`, which no source lists: another machine can sync it only
+    /// with that file (ADR 11).
+    ImportLocked {
+        name: String,
+        version: String,
+        file: String,
+    },
     /// A newer version of `name` than the `chosen` one was kept out by
     /// `[sources] min-age-days`: `released` (Unix seconds) is when `version`
     /// came out, and `eligible` when `min_age_days` days after that has
@@ -588,12 +631,14 @@ pub enum Event {
         added: Vec<AddedDependency>,
         skipped: usize,
     },
-    /// `init` put the archive of `name` `version` that `from` (as typed) carries
-    /// into the cache.
-    InitPackageImported {
-        name: String,
-        version: String,
+    /// `init` or `import` put the archives that `from` (as typed) carries into
+    /// `folder` of the project (`files`, as `folder/name`), and `source` is the
+    /// `[sources]` entry for it. `from` is no longer needed.
+    InitArchivesExtracted {
         from: String,
+        source: String,
+        folder: String,
+        files: Vec<String>,
     },
     /// `from` marks `name` `version` as included and holds no archive for it.
     /// The dependency is added all the same.
@@ -601,13 +646,6 @@ pub enum Event {
         name: String,
         version: String,
         from: String,
-    },
-    /// The archive of `name` `version` could not be put into the cache, for
-    /// `why`, once the manifest was written.
-    InitPackageImportFailed {
-        name: String,
-        version: String,
-        why: String,
     },
     /// `init` wrote a `.gitignore` at `path`, or `failed` to; one that was
     /// already there is left alone and says nothing.
@@ -659,6 +697,198 @@ pub enum Event {
     IndexNeedsReview { review: NeedsReview },
     /// The PR changes nothing `lvpm index check` has a rule for.
     IndexNothingToCheck,
+}
+
+/// How much a reader needs an event. Ordered: `Debug` is the least.
+///
+/// The console shows `Info` and above; `-v` adds `Debug`. The run log keeps
+/// every event whatever its level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    /// Detail for someone chasing a problem: one line per file, and the like.
+    Debug,
+    /// What lvpm did.
+    Info,
+    /// Something is not as it should be, and the command went on.
+    Warning,
+    /// Something failed.
+    Error,
+}
+
+impl Level {
+    /// The word the run log writes.
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::Debug => "debug",
+            Level::Info => "info",
+            Level::Warning => "warning",
+            Level::Error => "error",
+        }
+    }
+}
+
+impl Event {
+    /// How much a reader needs this event. A front end shows what its
+    /// verbosity admits; no wildcard here, so a new event has to choose.
+    pub fn level(&self) -> Level {
+        use Level::{Debug, Error, Info, Warning};
+        match self {
+            Event::PhaseStarted { .. }
+            | Event::LinkfixFileChanged { .. }
+            | Event::LinkfixFileSkipped { .. } => Debug,
+            // linkfix is the default, so skipping LabVIEW's relink is not news.
+            Event::PhaseSkipped {
+                phase: Phase::Relink,
+                reason: SkipReason::Declined,
+                ..
+            } => Debug,
+            Event::HookFailed { .. }
+            | Event::RerunHookFailed { .. }
+            | Event::UninstallFailed { .. }
+            | Event::IndexRefused { .. } => Error,
+            Event::LocalPackageIgnored { .. }
+            | Event::RelinkDoneNotClearable { .. }
+            | Event::RelinkProgressUnreadable { .. }
+            | Event::VenvPortMoved { .. }
+            | Event::VenvWindowsWarning { .. }
+            | Event::VenvShadowed { .. }
+            | Event::DependencyUnresolved { .. }
+            | Event::NipmNotInstalled { .. }
+            | Event::PackageNotDowngraded { .. }
+            | Event::MissingFromArchive { .. }
+            | Event::HooksNotRun { .. }
+            | Event::HooksSkipped { .. }
+            | Event::HookRecordNotUpdated { .. }
+            | Event::DownloadRetrying { .. }
+            | Event::InstallRecordIgnored { .. }
+            | Event::ResaveFailed { .. }
+            | Event::ResaveStartFailed { .. }
+            | Event::ResaveRecap { .. }
+            | Event::LinkfixFailed { .. }
+            | Event::RelinkFolderFailed { .. }
+            | Event::RerunHookViGone { .. }
+            | Event::RefreshStepFailed { .. }
+            | Event::RefreshUnavailable { .. }
+            | Event::UninstallDeclaredInProject { .. }
+            | Event::UninstallRequiredBy { .. }
+            | Event::PostUninstallNotStaged { .. }
+            | Event::UninstallHooksNotRun { .. }
+            | Event::RequirementUnresolved { .. }
+            | Event::ImportLocked { .. }
+            | Event::AttestationsNotChecked { .. }
+            | Event::UninstalledStillListed { .. }
+            | Event::SyncUnresolved { .. }
+            | Event::SyncMigration { .. }
+            | Event::InitNoLabview
+            | Event::InitPackageNotEmbedded { .. }
+            | Event::OciSourceUnpinned { .. }
+            | Event::LabviewBareYear { .. }
+            | Event::OldFormGroup { .. }
+            | Event::LoadCheckBroken { .. }
+            | Event::LoadCheckIncomplete { .. }
+            | Event::IndexNeedsReview { .. } => Warning,
+            Event::InstallDone { resave_failed, .. } if !resave_failed.is_empty() => Warning,
+            Event::InitGitignore {
+                failed: Some(_), ..
+            } => Warning,
+            Event::InitGit {
+                outcome: GitOutcome::GitMissing | GitOutcome::Failed { .. },
+            } => Warning,
+            Event::FeedCheckStart { .. }
+            | Event::FeedChecked { .. }
+            | Event::RelinkProgress { .. }
+            | Event::VenvManifestWritten { .. }
+            | Event::VenvRemoved { .. }
+            | Event::VenvLabviewStarting { .. }
+            | Event::VenvLabviewStillStarting { .. }
+            | Event::PortInTimeWait { .. }
+            | Event::LabviewStarting { .. }
+            | Event::VenvSelected { .. }
+            | Event::VenvCreated { .. }
+            | Event::VenvWouldBeCreated { .. }
+            | Event::HeadlessInstallationChosen { .. }
+            | Event::VipmManifestConverted { .. }
+            | Event::PalettesMerged { .. }
+            | Event::ManifestInUse { .. }
+            | Event::InstallTarget { .. }
+            | Event::IndexesLoading
+            | Event::IndexesLoaded { .. }
+            | Event::DependencySatisfied { .. }
+            | Event::Resolved { .. }
+            | Event::PackageAlreadyInstalled { .. }
+            | Event::PackageReplacing { .. }
+            | Event::PackageStart { .. }
+            | Event::PackageDone { .. }
+            | Event::PlannedWrites { .. }
+            | Event::FilesKept { .. }
+            | Event::GroupSkipped { .. }
+            | Event::InstallDone { .. }
+            | Event::InstallTook { .. }
+            | Event::VenvHooksNotRun { .. }
+            | Event::PhaseSkipped { .. }
+            | Event::HookStarting { .. }
+            | Event::HookRan { .. }
+            | Event::PostInstallHooksStarted { .. }
+            | Event::LaunchHint
+            | Event::StagingLeftoverRemoved { .. }
+            | Event::UnrecordedFolderReplaced { .. }
+            | Event::ResaveStarting
+            | Event::ResaveStarted { .. }
+            | Event::ResaveDone { .. }
+            | Event::ResaveSkipped { .. }
+            | Event::ResavePlanned { .. }
+            | Event::LinkfixStarted { .. }
+            | Event::LinkfixPreparing
+            | Event::LinkfixPlanned { .. }
+            | Event::LinkfixDone { .. }
+            | Event::LinkfixReportWritten { .. }
+            | Event::RelinkStarted { .. }
+            | Event::RelinkFolderStarted { .. }
+            | Event::RelinkFolderDone { .. }
+            | Event::RelinkPlanned { .. }
+            | Event::VenvLabviewLeftOpen { .. }
+            | Event::NothingToRelink { .. }
+            | Event::RerunHooksNothingToDo
+            | Event::RerunHookStarting { .. }
+            | Event::RerunHookRan { .. }
+            | Event::RefreshStarted
+            | Event::RefreshStepDone { .. }
+            | Event::PackageRemoved { .. }
+            | Event::DependencyKept { .. }
+            | Event::LockHashing { .. }
+            | Event::GitHubListed { .. }
+            | Event::HeldBack { .. }
+            | Event::LockChanged { .. }
+            | Event::LockWritten { .. }
+            | Event::AttestationChecking { .. }
+            | Event::ManifestUpdated { .. }
+            | Event::ManifestEdited { .. }
+            | Event::InstallAddsToProject { .. }
+            | Event::LockUpToDate { .. }
+            | Event::LockNothingNewer { .. }
+            | Event::LockWouldChange { .. }
+            | Event::HeadlessImpliesLocked
+            | Event::SyncLockMissing { .. }
+            | Event::SyncPlanned { .. }
+            | Event::SyncNothingToDo
+            | Event::InitManifestWritten { .. }
+            | Event::InitDependenciesAdded { .. }
+            | Event::InitArchivesExtracted { .. }
+            | Event::InitGitignore { .. }
+            | Event::InitGit { .. }
+            | Event::AppBuildStarting { .. }
+            | Event::ArchiveFetching { .. }
+            | Event::OciUploading { .. }
+            | Event::IndexEntryAdded { .. }
+            | Event::IndexVersionAccepted { .. }
+            | Event::GroupsNotSelected { .. }
+            | Event::LoadCheckStarting { .. }
+            | Event::LoadCheckDone { .. }
+            | Event::SyncDeclined { .. }
+            | Event::UninstallRemovesFromProject { .. }
+            | Event::IndexNothingToCheck => Info,
+        }
+    }
 }
 
 /// A Unix time (seconds) as an RFC 3339 string.
@@ -839,23 +1069,22 @@ pub enum Phase {
     Refresh,
 }
 
-/// What one linkfix run did, summed and per file.
+/// What one linkfix run did, summed. Each changed and skipped file has its own
+/// event ([`Event::LinkfixFileChanged`], [`Event::LinkfixFileSkipped`]).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LinkfixReport {
     pub dry_run: bool,
-    /// Name every changed and every skipped file, not only the totals.
-    pub verbose: bool,
     pub looked_at: usize,
+    /// How long the run took.
+    pub took: Duration,
     pub changed: usize,
     pub clean: usize,
+    /// Files linkfix could not read or rewrite.
+    pub skipped: usize,
     pub totals: crate::linkfix::Changes,
     /// Files that kept their embedded compiled code, with the reason. Always
     /// named: LabVIEW may still ask to save them.
     pub not_separated: Vec<(PathBuf, String)>,
-    /// Every changed file and what changed in it.
-    pub changed_files: Vec<(PathBuf, crate::linkfix::Changes)>,
-    /// Every file linkfix could not read or rewrite, and why.
-    pub skipped_files: Vec<(PathBuf, String)>,
 }
 
 /// Why uninstall keeps a dependency of the package it removes.
@@ -967,4 +1196,87 @@ pub(crate) struct NullSink;
 
 impl EventSink for NullSink {
     fn emit(&self, _event: Event) {}
+}
+
+#[cfg(test)]
+mod level_tests {
+    use super::*;
+
+    #[test]
+    fn levels_are_ordered_and_named_for_the_log() {
+        assert!(Level::Debug < Level::Info && Level::Info < Level::Warning);
+        assert!(Level::Warning < Level::Error);
+        let names: Vec<_> = [Level::Debug, Level::Info, Level::Warning, Level::Error]
+            .iter()
+            .map(|level| level.name())
+            .collect();
+        assert_eq!(names, ["debug", "info", "warning", "error"]);
+    }
+
+    #[test]
+    fn the_conditional_levels_follow_their_data() {
+        let done = |resave_failed: Vec<String>| Event::InstallDone {
+            files: 1,
+            took: Duration::ZERO,
+            dry_run: false,
+            resave_failed,
+        };
+        assert_eq!(done(vec![]).level(), Level::Info);
+        assert_eq!(done(vec!["a".into()]).level(), Level::Warning);
+        assert_eq!(
+            Event::InitGit {
+                outcome: GitOutcome::Initialized
+            }
+            .level(),
+            Level::Info
+        );
+        assert_eq!(
+            Event::InitGit {
+                outcome: GitOutcome::GitMissing
+            }
+            .level(),
+            Level::Warning
+        );
+        assert_eq!(
+            Event::InitGit {
+                outcome: GitOutcome::Failed { why: "x".into() }
+            }
+            .level(),
+            Level::Warning
+        );
+    }
+
+    #[test]
+    fn per_file_linkfix_detail_and_the_default_relink_skip_are_debug() {
+        let skip = |phase, reason| Event::PhaseSkipped {
+            phase,
+            reason,
+            skipped: 1,
+        };
+        assert_eq!(
+            skip(Phase::Relink, SkipReason::Declined).level(),
+            Level::Debug
+        );
+        // Only the default's relink is quiet; a headless skip says what to do.
+        assert_eq!(
+            skip(Phase::Relink, SkipReason::Headless).level(),
+            Level::Info
+        );
+        let file = Event::LinkfixFileSkipped {
+            path: "a.vi".into(),
+            error: "x".into(),
+        };
+        assert_eq!(file.level(), Level::Debug);
+    }
+
+    #[test]
+    fn a_failed_hook_is_an_error_and_a_launch_hint_is_info() {
+        let failed = Event::HookFailed {
+            package: "p".into(),
+            hook: HookKind::PostInstall,
+            error: "x".into(),
+        };
+        assert_eq!(failed.level(), Level::Error);
+        assert_eq!(Event::LaunchHint.level(), Level::Info);
+    }
 }

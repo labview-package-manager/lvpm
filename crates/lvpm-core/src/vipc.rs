@@ -233,8 +233,7 @@ impl Vipc {
 
     /// Add to `seed` the package archives the `.vipc` at `path` holds for the
     /// packages init adds that it marks `Included`. A `Dependency` one is left
-    /// to the feeds: an import shadows every feed's versions of that name in
-    /// the shared cache, so only what lvpm.toml lists may be planted. A package
+    /// to the feeds: a private folder source would otherwise hide every feed's versions of that name, so only what lvpm.toml lists is extracted. A package
     /// init adds and marks `Included` with no archive inside goes to
     /// `not_embedded`; an archive that cannot be taken is an error, and `seed`
     /// is then not to be used.
@@ -272,7 +271,7 @@ impl Vipc {
                     seed.embedded.push(Embedded {
                         name,
                         version,
-                        // The resolved path, so two `p.vipc` in different folders stay apart in the cache.
+                        // The resolved path, so two `p.vipc` in different folders stay apart in the label.
                         label: format!("{}!/{entry}", path.display()),
                         bytes,
                     });
