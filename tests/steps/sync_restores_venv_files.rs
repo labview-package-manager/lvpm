@@ -41,15 +41,3 @@ async fn all_files_exist(world: &mut CliWorld, name: String) {
         assert!(file.is_file(), "{} is missing", file.display());
     }
 }
-
-#[given(regex = r#"^"(lvpm [^"]+)" has failed$"#)]
-async fn has_failed(world: &mut CliWorld, command_line: String) {
-    world.run(&command_line, None);
-    let out = world.last_output.as_ref().expect("a command was run");
-    assert_ne!(out.exit_code, 0, "{out:?}");
-}
-
-#[then(regex = r#"^"(lvpm [^"]+)" succeeds$"#)]
-async fn command_succeeds(world: &mut CliWorld, command_line: String) {
-    super::run::run_ok(world, &command_line);
-}
