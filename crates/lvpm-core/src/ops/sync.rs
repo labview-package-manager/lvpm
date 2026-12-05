@@ -711,6 +711,8 @@ impl SyncPlan {
 /// the wanted set, and is taken out when installed, unless it keeps what is
 /// listed. An installed package with a recorded file gone is replaced, so this
 /// reads the disk: see [`plan_sync_with`].
+// shortcut: a record made with a relative `--prefix` holds cwd-relative paths, so
+// sync must run from the same directory; make the prefix absolute to lift it.
 pub fn plan_sync(lock: &Lockfile, installed: &[Manifest], selection: &Selection) -> SyncPlan {
     plan_sync_with(lock, installed, selection, |p| p.exists())
 }
@@ -718,7 +720,7 @@ pub fn plan_sync(lock: &Lockfile, installed: &[Manifest], selection: &Selection)
 /// [`plan_sync`] with the file check given. A package with a recorded file gone
 /// is reinstalled, which is what `lvpm launch` sends the user to sync for;
 /// `|_| true` leaves that check to the caller.
-pub fn plan_sync_with(
+pub(super) fn plan_sync_with(
     lock: &Lockfile,
     installed: &[Manifest],
     selection: &Selection,
@@ -831,9 +833,9 @@ fn unselected(package: &LockedPackage) -> (RemoveReason, Vec<String>) {
 }
 
 /// The same version, from the same archive, with every recorded file still on
-/// disk. A manifest written before the
-/// archive's SHA-256 was recorded has none, so nothing shows it is the locked
-/// archive: it is replaced from the verified one.
+/// disk. A manifest written before the archive's SHA-256 was recorded has none,
+/// so nothing shows it is the locked archive: it is replaced from the verified
+/// one.
 fn is_the_locked_one(
     installed: &Manifest,
     locked: &LockedPackage,
@@ -1484,8 +1486,8 @@ mod tests {
         alpha.files = vec!["kept.vi".to_string(), "gone.vi".to_string()];
         let here = [alpha, installed("beta", "1.0")];
         let lock = alpha_and_beta();
-        let all_there = plan_sync_with(&lock, &here, &Selection::default(), |_| true);
-        assert!(all_there.is_empty(), "{all_there:?}");
+        let unchanged = plan_sync_with(&lock, &here, &Selection::default(), |_| true);
+        assert!(unchanged.is_empty(), "{unchanged:?}");
         let plan = plan_sync_with(&lock, &here, &Selection::default(), |p| {
             p != Path::new("gone.vi")
         });
@@ -1496,13 +1498,13 @@ mod tests {
 
     #[test]
     fn plan_sync_looks_for_the_recorded_files_on_disk() {
-        let here_file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        let existing_file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
         let mut alpha = installed("alpha", "2.0");
-        alpha.files = vec![here_file.to_string()];
+        alpha.files = vec![existing_file.to_string()];
         let mut here = [alpha, installed("beta", "1.0")];
         let lock = alpha_and_beta();
         assert!(plan_sync(&lock, &here, &Selection::default()).is_empty());
-        here[0].files = vec![format!("{here_file}.gone")];
+        here[0].files = vec![format!("{existing_file}.gone")];
         let plan = plan_sync(&lock, &here, &Selection::default());
         assert_eq!(plan.steps, [replace("alpha", "2.0", "2.0")]);
     }

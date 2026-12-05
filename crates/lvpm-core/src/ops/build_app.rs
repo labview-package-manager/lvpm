@@ -529,9 +529,20 @@ build-spec = "Demo App"
 
         /// The record an install of `name` leaves in the venv.
         pub(crate) fn install(&self, name: &str, version: &str, sha256: &str) {
+            self.install_with_files(name, version, sha256, &[]);
+        }
+
+        /// An install whose record lists `files`, which need not exist.
+        pub(crate) fn install_with_files(
+            &self,
+            name: &str,
+            version: &str,
+            sha256: &str,
+            files: &[PathBuf],
+        ) {
             let record = serde_json::json!({
                 "name": name, "version": version, "installed_at": 0, "target": "",
-                "files": [], "skipped_hooks": [], "archive_sha256": sha256,
+                "files": files, "skipped_hooks": [], "archive_sha256": sha256,
             });
             let path = self.venv.store().store_dir().join(format!("{name}.json"));
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -803,7 +814,7 @@ mod tests {
         type Break = fn(&Folder);
         type Variant = fn(&AppRefusal) -> bool;
         let differs: Variant = |r| matches!(r, AppRefusal::VenvDiffers(_));
-        let cases: [(&str, Break, Variant, &str); 8] = [
+        let cases: [(&str, Break, Variant, &str); 9] = [
             (
                 "no lock",
                 |f| f.remove_lock(),
@@ -848,6 +859,12 @@ mod tests {
             (
                 "venv has another archive",
                 |f| f.install("alpha", "1.0", &"cd".repeat(32)),
+                differs,
+                "the venv differs from lvpm.lock",
+            ),
+            (
+                "venv has a recorded file gone",
+                |f| f.install_with_files("alpha", "1.0", &sha(), &[f.root.join("gone.vi")]),
                 differs,
                 "the venv differs from lvpm.lock",
             ),
