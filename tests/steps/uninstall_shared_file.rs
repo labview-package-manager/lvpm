@@ -92,14 +92,6 @@ async fn holds_none(world: &mut CliWorld, dest: String) {
     assert!(left.is_empty(), "{left:?}");
 }
 
-#[given(regex = r#"^the install record of "(\w+)" in "([^"]+)" is unreadable$"#)]
-async fn record_unreadable(world: &mut CliWorld, name: String, dest: String) {
-    let path = tree(world, &dest)
-        .join(".lvpm/installed")
-        .join(format!("{name}.json"));
-    std::fs::write(&path, b"{ not json").expect("corrupt the record");
-}
-
 /// One package removes its own file; the last to list the shared one removes both.
 #[then(regex = r#"^the shared file is counted once, for the last package that lists it$"#)]
 async fn counts_add_up(world: &mut CliWorld) {

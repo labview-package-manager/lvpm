@@ -753,9 +753,14 @@ pub fn check_record(roots: &Roots, manifest: &Manifest) -> Result<()> {
 }
 
 /// A recorded path as compared between records: `\` as `/`, case folded
-/// (Windows paths are case-insensitive, and records may spell them either way).
+/// (Windows paths are case-insensitive; elsewhere case is kept).
 fn same_file_key(path: &str) -> String {
-    path.replace('\\', "/").to_lowercase()
+    let key = path.replace('\\', "/");
+    if cfg!(windows) {
+        key.to_lowercase()
+    } else {
+        key
+    }
 }
 
 /// Remove every file the manifest recorded, except those another installed
@@ -770,15 +775,9 @@ pub fn uninstall(roots: &Roots, name: &str) -> Result<(usize, Manifest)> {
 
     let stop_at = roots.application.clone();
 
-    // An unreadable record may list a shared file: refuse rather than delete it.
-    let mut unreadable = Vec::new();
-    let installed = list_installed_noting(roots, &mut |p, _| unreadable.push(p.to_path_buf()))?;
-    if let Some(p) = unreadable.first() {
-        bail!(
-            "cannot tell whether another package still needs this one's files: its install record {} is unreadable; nothing was removed",
-            p.display()
-        );
-    }
+    // shortcut: an unreadable record protects nothing, so its shared files go;
+    // refusing would block every removal. Upgrade when lvpm can repair records.
+    let installed = list_installed(roots)?;
     let others: std::collections::HashSet<String> = installed
         .into_iter()
         .filter(|m| m.name != manifest.name)

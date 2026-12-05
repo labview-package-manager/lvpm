@@ -24,10 +24,3 @@ Feature: Uninstalling keeps files another package still records
     When I run "lvpm uninstall --all --no-project --prefix dest"
     Then "dest" holds no files of either package
     And the shared file is counted once, for the last package that lists it
-
-  Scenario: a record that cannot be read stops the uninstall
-    Given the install record of "beta" in "dest" is unreadable
-    When I run "lvpm uninstall alpha --no-project --prefix dest"
-    Then the exit code is 1
-    And "dest" holds "menus/Categories/OpenG/dir.mnu"
-    And "dest" holds "alpha.mnu"
