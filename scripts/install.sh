@@ -78,6 +78,8 @@ if [ -n "$archive" ] || [ "$build_local" -eq 1 ]; then
     [ -z "$version" ] && [ "$prerelease" -eq 0 ] && [ "$stable" -eq 0 ] ||
         die "--archive and --build-local cannot be combined with --version, --prerelease or --stable"
 fi
+[ "$prerelease" -eq 1 ] && [ "$stable" -eq 1 ] &&
+    die "--prerelease cannot be combined with --stable"
 [ "$build_local" -eq 1 ] && [ -n "$archive$sha256" ] &&
     die "--build-local cannot be combined with --archive or --sha256"
 [ -n "$archive" ] && [ -z "$sha256" ] && die "--archive requires --sha256"
@@ -175,7 +177,7 @@ else
             /^ *"prerelease":/ { pre = $0 ~ /true/ }
             function ok() { return !draft && !(pre && !prerelease) }
             END { if (tag != "" && ok()) print tag }' | head -n 1)
-        [ -n "$version" ] || die "no release found in $repo$( [ "$prerelease" -eq 0 ] && printf ' (every release is a pre-release; pass --prerelease)')"
+        [ -n "$version" ] || die "no release found in $repo$( [ "$prerelease" -eq 0 ] && printf ' (no stable release among the newest 30; pass --prerelease to let pre-releases count)')"
     fi
     tag=$version
     release=$(api_get "releases/tags/$tag") || die "no release $tag in $repo"

@@ -11,7 +11,7 @@ come with the same release, so keep them together.
 
 ## Upgrading lvpm
 
-Rerun the installation script to install the newest release, or download and run
+Rerun the installation script to install the newest stable release, or download and run
 the newer MSI on Windows. The MSI upgrades the existing installation in place.
 For a manual installation, replace both the executable and `relink-package.vi`
 with the files from the same release.

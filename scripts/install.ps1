@@ -107,6 +107,9 @@ $ProgressPreference = 'SilentlyContinue'
 if (($BuildLocal -or $Archive) -and ($Version -or $Prerelease -or $Stable -or $PSBoundParameters.ContainsKey('Repo'))) {
     throw 'Local installation cannot be combined with -Version, -Prerelease, -Stable, or -Repo.'
 }
+if ($Prerelease -and $Stable) {
+    throw '-Prerelease cannot be combined with -Stable.'
+}
 if ($BuildLocal -and ($Archive -or $Sha256)) {
     throw '-BuildLocal cannot be combined with -Archive or -Sha256.'
 }
@@ -190,7 +193,7 @@ if ($Archive) {
         Where-Object { -not $_.draft -and ($Prerelease -or -not $_.prerelease) } |
         Select-Object -First 1
     if (-not $release) {
-        throw "no release found in $Repo" + $(if (-not $Prerelease) { ' (every release is a pre-release; pass -Prerelease)' })
+        throw "no release found in $Repo" + $(if (-not $Prerelease) { ' (no stable release among the newest 30; pass -Prerelease to let pre-releases count)' })
     }
 }
 
