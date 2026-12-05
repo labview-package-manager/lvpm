@@ -5,7 +5,7 @@
 
 use super::env::{Destination, OpEnv};
 use super::hook_policy::{HookAllow, HookContext, Verdict};
-use super::sync::{Selection, plan_sync};
+use super::sync::{Selection, plan_sync_with};
 use crate::events::{Event, SyncStep};
 use crate::install::{self, Manifest, PostInstallState};
 use crate::launch;
@@ -232,20 +232,23 @@ fn problems(
         keep_listed: true,
         ..Selection::default()
     };
-    let mut found: Vec<String> = (plan_sync(lock, installed, &main_only).steps.iter())
-        .filter_map(|step| match step {
-            SyncStep::Install { name, version } => {
-                Some(format!("{name}: not installed (lock: {version})"))
-            }
-            SyncStep::Replace { name, from, to } if from == to => Some(format!(
-                "{name}: {from} installed from another archive than the lock's"
-            )),
-            SyncStep::Replace { name, from, to } => {
-                Some(format!("{name}: {from} installed, lock: {to}"))
-            }
-            SyncStep::Remove { .. } => None,
-        })
-        .collect();
+    // Files are checked below, with the caller's `exists`, in their own line.
+    let mut found: Vec<String> = (plan_sync_with(lock, installed, &main_only, |_| true)
+        .steps
+        .iter())
+    .filter_map(|step| match step {
+        SyncStep::Install { name, version } => {
+            Some(format!("{name}: not installed (lock: {version})"))
+        }
+        SyncStep::Replace { name, from, to } if from == to => Some(format!(
+            "{name}: {from} installed from another archive than the lock's"
+        )),
+        SyncStep::Replace { name, from, to } => {
+            Some(format!("{name}: {from} installed, lock: {to}"))
+        }
+        SyncStep::Remove { .. } => None,
+    })
+    .collect();
     let locked = |name: &str| (lock.packages.iter()).any(|p| same_name(&p.name, name));
     for m in installed.iter().filter(|m| locked(&m.name)) {
         let missing: Vec<&String> = (m.files.iter())

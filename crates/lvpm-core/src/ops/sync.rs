@@ -709,6 +709,18 @@ impl SyncPlan {
 /// the wanted set, and is taken out when installed, unless it keeps what is
 /// listed.
 pub fn plan_sync(lock: &Lockfile, installed: &[Manifest], selection: &Selection) -> SyncPlan {
+    plan_sync_with(lock, installed, selection, |p| p.exists())
+}
+
+/// [`plan_sync`] with the file check given. A package with a recorded file gone
+/// is reinstalled, which is what `lvpm launch` sends the user to sync for;
+/// `|_| true` leaves that check to the caller.
+pub fn plan_sync_with(
+    lock: &Lockfile,
+    installed: &[Manifest],
+    selection: &Selection,
+    exists: impl Fn(&Path) -> bool,
+) -> SyncPlan {
     let locked: HashMap<String, &LockedPackage> = lock
         .packages
         .iter()
@@ -766,7 +778,7 @@ pub fn plan_sync(lock: &Lockfile, installed: &[Manifest], selection: &Selection)
                 name: package.name.clone(),
                 version: package.version.clone(),
             },
-            Some(installed) if is_the_locked_one(installed, package) => continue,
+            Some(installed) if is_the_locked_one(installed, package, &exists) => continue,
             Some(installed) => SyncStep::Replace {
                 name: package.name.clone(),
                 from: installed.version.clone(),
@@ -818,8 +830,13 @@ fn unselected(package: &LockedPackage) -> (RemoveReason, Vec<String>) {
 /// The same version, from the same archive. A manifest written before the
 /// archive's SHA-256 was recorded has none, so nothing shows it is the locked
 /// archive: it is replaced from the verified one.
-fn is_the_locked_one(installed: &Manifest, locked: &LockedPackage) -> bool {
+fn is_the_locked_one(
+    installed: &Manifest,
+    locked: &LockedPackage,
+    exists: &impl Fn(&Path) -> bool,
+) -> bool {
     Version::parse(&installed.version) == Version::parse(&locked.version)
+        && installed.files.iter().all(|f| exists(Path::new(f)))
         && installed
             .archive_sha256
             .as_deref()
@@ -1455,6 +1472,21 @@ mod tests {
         let plan = plan_sync(&alpha_and_beta(), &here, &Selection::default());
         assert!(plan.is_empty(), "{plan:?}");
         assert!(plan.wanted.is_empty());
+    }
+
+    #[test]
+    fn a_package_with_a_recorded_file_gone_is_reinstalled_at_the_same_version() {
+        let mut alpha = installed("alpha", "2.0");
+        alpha.files = vec!["kept.vi".to_string(), "gone.vi".to_string()];
+        let here = [alpha, installed("beta", "1.0")];
+        let lock = alpha_and_beta();
+        let all_there = plan_sync_with(&lock, &here, &Selection::default(), |_| true);
+        assert!(all_there.is_empty(), "{all_there:?}");
+        let plan = plan_sync_with(&lock, &here, &Selection::default(), |p| {
+            p != Path::new("gone.vi")
+        });
+        assert_eq!(plan.steps, [replace("alpha", "2.0", "2.0")]);
+        assert_eq!(plan.wanted.len(), 1);
     }
 
     #[test]
