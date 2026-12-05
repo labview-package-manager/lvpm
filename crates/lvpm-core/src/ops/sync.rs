@@ -195,7 +195,7 @@ pub enum Answer {
 /// archive fails the sync with the destination, and `lvpm.lock`, as they were:
 /// a lock made here is written once the archives are in hand. A dry run reports
 /// the plan, and changes nothing. In a project with no venv it says only that it
-/// would create one, and checks nothing else. A sync that creates the venv and then
+/// would create one, and checks neither the lock nor the archives. A sync that creates the venv and then
 /// fails (a stale `--locked` lock, a missing archive) leaves that empty venv.
 pub fn sync(env: &OpEnv, opts: &SyncOptions) -> Result<(), SyncError> {
     sync_asking(env, opts, &|_| Ok(Answer::NotAsked))

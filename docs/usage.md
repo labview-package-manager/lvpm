@@ -730,8 +730,9 @@ on the machine. [`lvpm init`](#starting-a-project) makes one when it can;
 A project that has an `lvpm.toml` and no venv (a hand-written one, or init said
 `no venv:`) gets one from `lvpm sync`, as `uv sync` makes `.venv`. `lvpm venv
 create` makes one with options (`--labview-version`, `--manifest`) or after
-`lvpm venv remove`. On a headless machine, with `--global` or with `--prefix`,
-sync makes none and installs into the LabVIEW installation.
+`lvpm venv remove`. On a headless machine (without `--project`) or with `--global`,
+sync makes none and installs into the LabVIEW installation; with `--prefix` it
+makes none and installs into that scratch tree.
 
 ```console
 $ cd C:\Git\MyProject
@@ -762,7 +763,7 @@ $ lvpm launch MyProject.lvproj    # a LabVIEW that sees the venv
   `--labview-version`). A sync that creates the venv and then fails, on a stale
   `--locked` lock or a missing archive, leaves the empty venv.
   A second sync says nothing about a venv. `--dry-run` says `would create venv`,
-  checks nothing else and changes nothing. Only `sync` (and so a bare `install`) creates one on its own; `list`,
+  checks neither the lock nor the archives, and changes nothing. Only `sync` (and so a bare `install`) creates one on its own; `list`,
   `launch` and the other commands fail and name `lvpm sync`.
 - No activation step. Like cargo or npm, any `lvpm` command run at or below a
   directory holding a venv uses that venv. `--project <DIR>` names one from
