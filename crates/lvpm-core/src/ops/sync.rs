@@ -231,6 +231,20 @@ pub fn sync_asking(
     if opts.lock == LockPolicy::Update {
         project.labview.as_deref().ok_or(LockError::NoLabview)?;
     }
+    // Like `uv sync` making `.venv`: the one command that creates a venv.
+    if let Some(repo) = env.project_needing_a_venv() {
+        if opts.install.dry_run {
+            env.sink.emit(Event::VenvWouldBeCreated {
+                dir: repo.join(&env.config.venv_dir),
+            });
+            return Ok(());
+        }
+        let created = super::venv_cmd::create(env, None)?;
+        env.sink.emit(Event::VenvCreated {
+            dir: created.dir,
+            labview: created.target.label(),
+        });
+    }
     let dest = env.destination()?;
     let store = dest.store();
     env.sink.emit(Event::ManifestInUse {
@@ -4053,8 +4067,7 @@ beta = \"*\"
     }
 
     #[test]
-    fn a_sync_at_a_labview_version_alone_in_a_project_with_no_venv_is_refused_saying_no_venv_and_changes_nothing()
-     {
+    fn a_dry_run_sync_in_a_project_with_no_venv_says_it_would_create_one_and_changes_nothing() {
         use crate::ops::testing::{FakeInstallation, Recorded, env_on, scratch_dir, snapshot};
         let dir = scratch_dir("sync-needs-global");
         let fake = FakeInstallation::new(&dir);
@@ -4065,9 +4078,18 @@ beta = \"*\"
         let mut env = env_on(&sink, &dir);
         fake.place(&mut env);
         env.flags.labview_version = Some("2099".into());
-        let why = format!("{:#}", sync(&env, &SyncOptions::default()).unwrap_err());
-        // A manifest is a project, so its refusal comes before the one for `--labview-version` alone.
-        assert!(why.contains("but no venv"), "{why}");
+        let opts = SyncOptions {
+            install: InstallOptions {
+                dry_run: true,
+                ..InstallOptions::default()
+            },
+            ..SyncOptions::default()
+        };
+        sync(&env, &opts).unwrap();
+        assert!(matches!(
+            sink.events().as_slice(),
+            [.., Event::VenvWouldBeCreated { dir: d }] if d == &dir.join(".lv-venv")
+        ));
         assert_eq!(snapshot(&dir), before);
         let _ = std::fs::remove_dir_all(&dir);
     }

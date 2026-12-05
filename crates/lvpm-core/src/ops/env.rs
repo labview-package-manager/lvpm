@@ -410,6 +410,22 @@ impl<'a> OpEnv<'a> {
         Ok(self.labview_roots(&t))
     }
 
+    /// The project `lvpm sync` must give a venv first: it has an `lvpm.toml`
+    /// and no venv, and no flag or headless machine sends the sync elsewhere.
+    pub(super) fn project_needing_a_venv(&self) -> Option<PathBuf> {
+        if self.flags.prefix.is_some() || self.flags.global || self.headless {
+            return None;
+        }
+        let start = paths::clean(&match &self.flags.project {
+            Some(project) => self.cwd.join(project),
+            None => self.cwd.clone(),
+        });
+        match venv::probe(&start, &self.config.venv_dir) {
+            venv::Found::ManifestOnly(repo) => Some(repo),
+            _ => None,
+        }
+    }
+
     /// The venv a command means, if any: `--project` names the repo outright,
     /// otherwise it is looked up from `cwd`.
     pub fn find_venv(&self) -> Result<Option<Venv>> {

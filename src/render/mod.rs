@@ -192,7 +192,9 @@ impl Renderer {
             | Event::VenvLabviewStillStarting { .. }
             | Event::PortInTimeWait { .. } => launch::render(self, event),
             Event::LabviewStarting { .. } => viserver::render(self, event),
-            Event::VenvSelected { .. } => env::render(self, event),
+            Event::VenvSelected { .. }
+            | Event::VenvCreated { .. }
+            | Event::VenvWouldBeCreated { .. } => env::render(self, event),
             Event::HeadlessInstallationChosen { .. } | Event::HeadlessImpliesLocked => {
                 headless::render(self, event)
             }

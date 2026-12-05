@@ -9,6 +9,14 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
             Stream::Err,
             &format!("venv: {}  [{labview}]", dir.display()),
         ),
+        Event::VenvCreated { dir, labview } => r.line(
+            Stream::Err,
+            &format!("created venv: {}  [{labview}]", dir.display()),
+        ),
+        Event::VenvWouldBeCreated { dir } => r.line(
+            Stream::Err,
+            &format!("would create venv: {}", dir.display()),
+        ),
         _ => unreachable!("routed here by Renderer::render: {event:?}"),
     }
 }

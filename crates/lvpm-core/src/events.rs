@@ -90,6 +90,10 @@ pub enum Event {
     /// A command that named no destination found a venv and uses it, so an
     /// implicit lookup is never silent about what it found.
     VenvSelected { dir: PathBuf, labview: String },
+    /// `lvpm sync` made the venv a project did not have yet.
+    VenvCreated { dir: PathBuf, labview: String },
+    /// A dry-run `lvpm sync` of a project with no venv: one would be made at `dir`.
+    VenvWouldBeCreated { dir: PathBuf },
     /// A headless machine's project has a manifest and no venv, so the
     /// installation itself is used. `repo` is the project's directory.
     HeadlessInstallationChosen { repo: PathBuf, labview: String },

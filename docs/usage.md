@@ -10,7 +10,7 @@
 | `lvpm import <file>`                                 | Write the packages of a `.vipc` or `vipm.toml` into an existing (or new) `lvpm.toml`; installs nothing ([Importing into a project](#importing-into-a-project)) |
 | `lvpm install <name>[@<version>]`                    | In a project: add the package to `lvpm.toml`, lock and sync ([Adding and removing dependencies](#adding-and-removing-dependencies)). Outside a project, or with `--no-project`: resolve the package and its dependencies, download, verify MD5, unpack, run linkfix, run the hooks of packages you allowed ([Install hooks](#install-hooks)), and leave `lvpm.toml` and `lvpm.lock` as they are. Into a LabVIEW installation itself, only with `--global` |
 | `lvpm install`                                       | Inside a project: the same as `lvpm sync`                                                                                                    |
-| `lvpm sync`                                          | Make the destination hold exactly what `lvpm.lock` lists, one plan with one linkfix pass ([The lock file](#the-lock-file))                    |
+| `lvpm sync`                                          | Make the destination hold exactly what `lvpm.lock` lists, one plan with one linkfix pass ([The lock file](#the-lock-file)); creates the project's venv first when it has none |
 | `lvpm install <name>[@<constraint>]` / `--dev` / `--group <name>` / `--index <NAME>` | In a project: add a dependency to `lvpm.toml`, lock and sync                                                                  |
 | `lvpm lock` / `--check` / `--upgrade`                | Write `lvpm.lock`, check it, or move packages to newer versions                                                                              |
 | `lvpm uninstall <name>` / `--dev` / `--group <name>`  | In a project: remove a dependency from `lvpm.toml`, lock and sync; a package another one requires is refused ([Adding and removing dependencies](#adding-and-removing-dependencies)) |
@@ -727,12 +727,18 @@ fails a policy that requires one.
 A project can keep its packages to itself, the way a Python virtualenv or
 `node_modules` does, instead of sharing one `vi.lib` with every other project
 on the machine. [`lvpm init`](#starting-a-project) makes one when it can;
-`lvpm venv create` is for a project that has none (a hand-written `lvpm.toml`,
-or init said `no venv:`) or after `lvpm venv remove`.
+A project that has an `lvpm.toml` and no venv (a hand-written one, or init said
+`no venv:`) gets one from `lvpm sync`, as `uv sync` makes `.venv`; no other
+command creates one. `lvpm venv create` makes one with options (`--labview-version`,
+`--manifest`) or after `lvpm venv remove`.
 
 ```console
 $ cd C:\Git\MyProject
-$ lvpm venv create --labview-version 2026
+$ lvpm sync                       # no venv yet: creates it, then installs
+created venv: C:\Git\MyProject\.lv-venv  [LabVIEW 2026 (64-bit)  v26.3]
+...
+
+$ lvpm venv create --labview-version 2026   # or make it yourself, with options
 created C:\Git\MyProject\.lv-venv
   bound to       LabVIEW 2026 (64-bit)  v26.3
   VI Server port 3735
@@ -748,10 +754,16 @@ $ lvpm launch MyProject.lvproj    # a LabVIEW that sees the venv
   refused. The venv directory ignores itself in git; the manifest is what you
   commit. `lvpm venv status` shows the binding, `lvpm venv remove` deletes
   the venv and everything in it.
+- `lvpm sync` takes the LabVIEW from the manifest's `labview` as `venv create`
+  does, and fails the same way when none is installed or the manifest names
+  none (the error names `--labview-version`), leaving no `.lv-venv` behind.
+  A second sync says nothing about a venv. `--dry-run` says `would create venv`
+  and changes nothing. Only `sync` (and so a bare `install`) creates; `list`,
+  `launch` and the other commands fail and name `lvpm sync`.
 - No activation step. Like cargo or npm, any `lvpm` command run at or below a
   directory holding a venv uses that venv. `--project <DIR>` names one from
   outside; `--global` says the installation itself is meant. An `lvpm.toml`
-  with no venv beside it is an error, never a silent global install, except
+  with no venv beside it is an error for every command but `sync`, never a silent global install, except
   on a headless machine (see [CI in a container](ci-docker.md)).
   Every venv-mode command prints which venv it resolved to.
 - `lvpm launch [<lvproj>]` starts a LabVIEW on the venv: a copy of the

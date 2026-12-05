@@ -204,7 +204,7 @@ pub(crate) fn locate(cwd: &Path, venv_dir: &Path) -> Result<Option<PathBuf>> {
         Found::Venv(dir) => Ok(Some(dir)),
         Found::ManifestOnly(dir) => bail!(
             "{} has a {} but no venv\n\
-             `lvpm venv create` makes one; --global installs into the LabVIEW installation itself",
+             `lvpm sync` creates one and installs into it, `lvpm venv create` makes one with options; --global installs into the LabVIEW installation itself",
             dir.display(),
             project::FILE_NAME
         ),
@@ -443,36 +443,46 @@ pub fn create(
         });
     }
 
-    std::fs::create_dir_all(dir.join("packages"))
-        .with_context(|| format!("creating {}", dir.display()))?;
-    // The payload is disposable and machine-bound: the manifests inside hold
-    // absolute paths. Self-ignoring, the way cargo's `target/` is.
-    std::fs::write(dir.join(".gitignore"), "*\n")?;
-    let port = free_port(&dir)?;
-    let b = Binding {
-        target_key: target.key(),
-        target_path: target.path.to_string_lossy().into_owned(),
-        version: target.version,
-        bitness: target.bitness,
-        port,
-        created_at: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0),
-        manifest: manifest.clone(),
+    // A failure below must not leave a half-made venv for the next run to trip on.
+    let made_here = !dir.exists();
+    let dir_for_cleanup = dir.clone();
+    let write = || -> Result<Venv> {
+        std::fs::create_dir_all(dir.join("packages"))
+            .with_context(|| format!("creating {}", dir.display()))?;
+        // The payload is disposable and machine-bound: the manifests inside hold
+        // absolute paths. Self-ignoring, the way cargo's `target/` is.
+        std::fs::write(dir.join(".gitignore"), "*\n")?;
+        let port = free_port(&dir)?;
+        let b = Binding {
+            target_key: target.key(),
+            target_path: target.path.to_string_lossy().into_owned(),
+            version: target.version,
+            bitness: target.bitness,
+            port,
+            created_at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+            manifest: manifest.clone(),
+        };
+        let v = Venv {
+            repo,
+            dir,
+            target,
+            port,
+            manifest,
+        };
+        // The venv's own ini is copied from the target's at its first LabVIEW
+        // start (`launch::write_ini`), not here, so a venv can be bound to an
+        // installation whose ini nobody has written yet.
+        std::fs::write(binding_path(&v.dir), serde_json::to_string_pretty(&b)?)?;
+        Ok(v)
     };
-    let v = Venv {
-        repo,
-        dir,
-        target,
-        port,
-        manifest,
-    };
-    // The venv's own ini is copied from the target's at its first LabVIEW
-    // start (`launch::write_ini`), not here, so a venv can be bound to an
-    // installation whose ini nobody has written yet.
-    std::fs::write(binding_path(&v.dir), serde_json::to_string_pretty(&b)?)?;
-    Ok(v)
+    write().inspect_err(|_| {
+        if made_here {
+            let _ = std::fs::remove_dir_all(&dir_for_cleanup);
+        }
+    })
 }
 
 /// Delete the venv — payload, store, binding, all of it.
