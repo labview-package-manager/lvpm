@@ -182,6 +182,10 @@ value now fails with a message pointing to `unset`.
 
 ### 9. Confirmation
 
+`sync` creates the project's venv when it has an `lvpm.toml` and none, as
+`venv create` would, unless `--global`, `--prefix` or a headless machine (without `--project`) sends
+the sync elsewhere. `--dry-run` only says it would create one; a sync that fails
+after creating it leaves the empty venv.
 `venv remove` asks unless `-y`; `sync` asks in a terminal before it removes a
 package `lvpm.lock` does not list, unless `-y`; `cache remove` asks before it
 removes an import `lvpm.lock` lists when no downloaded copy of it would stay

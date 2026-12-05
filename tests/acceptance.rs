@@ -118,6 +118,7 @@ const FEATURE_FILES: &[&str] = &[
     "tests/features/fork-adoption/98-cache-list.feature",
     "tests/features/fork-adoption/98-cache-remove.feature",
     "tests/features/fork-adoption/98-cache-prune.feature",
+    "tests/features/fork-adoption/135-sync-creates-venv.feature",
 ];
 const TEST_LABVIEW_ENV_VAR: &str = "LVPM_TEST_LABVIEW";
 const ONLY_LABVIEW_ENV_VAR: &str = "LVPM_TEST_ONLY_LABVIEW";
