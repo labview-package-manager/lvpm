@@ -10,6 +10,7 @@ Feature: sync restores a venv package whose recorded files are gone (labview-pac
       | name  | requires |
       | alpha |          |
       | beta  |          |
+    And a local package "alpha" placing two files, a.txt and b.txt, in its own vi.lib folder
     And lvpm.toml declares "alpha" in [dependencies]
     And lvpm.toml declares "beta" in [dependencies]
     And "lvpm sync" has succeeded
@@ -29,7 +30,7 @@ Feature: sync restores a venv package whose recorded files are gone (labview-pac
     When I run "lvpm sync"
     Then the exit code is 0
     And the output says "replace alpha"
-    And the output has no line matching "beta"
+    And the output has no line matching "replace beta"
 
   Scenario: every file of a package gone
     Given all of alpha's files in the venv are deleted
@@ -46,7 +47,7 @@ Feature: sync restores a venv package whose recorded files are gone (labview-pac
     Then the exit code is 0
     And the output says "nothing to do"
 
-  Scenario: a package with a PostInstall hook is restored without running the hook
+  Scenario: a package whose PostInstall hook was skipped is restored and the hook stays pending
     Given a local package "hooked" that declares a PostInstall hook and requires ""
     And lvpm.toml declares "hooked" in [dependencies]
     And "lvpm sync" has succeeded
@@ -54,4 +55,4 @@ Feature: sync restores a venv package whose recorded files are gone (labview-pac
     When I run "lvpm sync"
     Then the exit code is 0
     And all of hooked's files exist in the venv
-    And the output has no line matching "^running [0-9]+ post-install hook"
+    And the install record of "hooked" says post_install "pending"

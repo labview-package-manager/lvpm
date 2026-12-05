@@ -1,25 +1,35 @@
 //! Steps of the sync-restores-missing-files scenarios (#134): damage a venv
 //! package's recorded files, and check that they are back.
 
+use super::direct_uninstall::read_record;
 use crate::CliWorld;
+use crate::support::e2e_packages::write_vip;
 use cucumber::{given, then};
 use std::path::PathBuf;
 
 /// The files `name`'s install record lists, as paths from where lvpm ran.
 fn recorded_files(world: &CliWorld, name: &str) -> Vec<PathBuf> {
-    let record = world
-        .sandbox
-        .venv_dir()
-        .join("installed")
-        .join(format!("{name}.json"));
-    let text = std::fs::read(&record).unwrap_or_else(|e| panic!("{}: {e}", record.display()));
-    let data: serde_json::Value = serde_json::from_slice(&text).expect("a record is JSON");
-    let files: Vec<PathBuf> = (data["files"].as_array().expect("files"))
+    let record = read_record(world, name);
+    let files: Vec<PathBuf> = (record["files"].as_array().expect("files"))
         .iter()
         .map(|f| world.sandbox.work_dir().join(f.as_str().expect("a path")))
         .collect();
     assert!(!files.is_empty(), "{name}'s record lists no files");
     files
+}
+
+#[given(
+    regex = r#"^a local package "([^"]+)" placing two files, a\.txt and b\.txt, in its own vi\.lib folder$"#
+)]
+async fn two_file_package(world: &mut CliWorld, name: String) {
+    let target = format!("<vi.lib>/{name}");
+    write_vip(
+        &world.sandbox,
+        &name,
+        "",
+        &target,
+        &[("a.txt", b"a"), ("b.txt", b"b")],
+    );
 }
 
 #[given(regex = r"^one of (\w+)'s files in the venv is deleted$")]

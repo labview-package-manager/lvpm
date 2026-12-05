@@ -113,13 +113,13 @@ const FEATURE_FILES: &[&str] = &[
     "tests/features/fork-adoption/100-imports-hide-no-source.feature",
     "tests/features/fork-adoption/101-path-source.feature",
     "tests/features/fork-adoption/134-sync-restores-missing-files.feature",
+    "tests/features/fork-adoption/134-sync-restores-venv-files.feature",
     "tests/features/fork-adoption/101-import-extracts-vipc.feature",
     "tests/features/fork-adoption/101-cache-add-suggests-a-source.feature",
     "tests/features/fork-adoption/100-hidden-version-names-the-later-source.feature",
     "tests/features/fork-adoption/98-cache-list.feature",
     "tests/features/fork-adoption/98-cache-remove.feature",
     "tests/features/fork-adoption/98-cache-prune.feature",
-    "tests/features/fork-adoption/134-sync-restores-venv-files.feature",
     "tests/features/fork-adoption/135-sync-creates-venv.feature",
 ];
 const TEST_LABVIEW_ENV_VAR: &str = "LVPM_TEST_LABVIEW";
