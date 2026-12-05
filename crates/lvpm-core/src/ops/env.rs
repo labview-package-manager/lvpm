@@ -413,7 +413,9 @@ impl<'a> OpEnv<'a> {
     /// The project `lvpm sync` must give a venv first: it has an `lvpm.toml`
     /// and no venv, and no flag or headless machine sends the sync elsewhere.
     pub(super) fn project_needing_a_venv(&self) -> Option<PathBuf> {
-        if self.flags.prefix.is_some() || self.flags.global || self.headless {
+        // Same test as `resolve`: headless sends only a sync without --project to the installation.
+        let headless_installation = self.headless && self.flags.project.is_none();
+        if self.flags.prefix.is_some() || self.flags.global || headless_installation {
             return None;
         }
         let start = paths::clean(&match &self.flags.project {

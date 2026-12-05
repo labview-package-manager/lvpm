@@ -194,7 +194,9 @@ pub enum Answer {
 /// Every archive is in hand before the first change, so a missing or altered
 /// archive fails the sync with the destination, and `lvpm.lock`, as they were:
 /// a lock made here is written once the archives are in hand. A dry run reports
-/// the plan, and changes nothing.
+/// the plan, and changes nothing. In a project with no venv it says only that it
+/// would create one, and checks nothing else. A sync that creates the venv and then
+/// fails (a stale `--locked` lock, a missing archive) leaves that empty venv.
 pub fn sync(env: &OpEnv, opts: &SyncOptions) -> Result<(), SyncError> {
     sync_asking(env, opts, &|_| Ok(Answer::NotAsked))
 }
@@ -231,7 +233,7 @@ pub fn sync_asking(
     if opts.lock == LockPolicy::Update {
         project.labview.as_deref().ok_or(LockError::NoLabview)?;
     }
-    // Like `uv sync` making `.venv`: the one command that creates a venv.
+    // Like `uv sync` making `.venv`: the one command that creates a missing venv on its own.
     if let Some(repo) = env.project_needing_a_venv() {
         if opts.install.dry_run {
             env.sink.emit(Event::VenvWouldBeCreated {

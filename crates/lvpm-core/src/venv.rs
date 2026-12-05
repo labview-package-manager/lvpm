@@ -444,7 +444,8 @@ pub fn create(
     }
 
     // A failure below must not leave a half-made venv for the next run to trip on.
-    let made_here = !dir.exists();
+    // symlink_metadata: a dangling link is still something that was there before.
+    let made_here = std::fs::symlink_metadata(&dir).is_err();
     let dir_for_cleanup = dir.clone();
     let write = || -> Result<Venv> {
         std::fs::create_dir_all(dir.join("packages"))

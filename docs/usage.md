@@ -728,9 +728,10 @@ A project can keep its packages to itself, the way a Python virtualenv or
 `node_modules` does, instead of sharing one `vi.lib` with every other project
 on the machine. [`lvpm init`](#starting-a-project) makes one when it can;
 A project that has an `lvpm.toml` and no venv (a hand-written one, or init said
-`no venv:`) gets one from `lvpm sync`, as `uv sync` makes `.venv`; no other
-command creates one. `lvpm venv create` makes one with options (`--labview-version`,
-`--manifest`) or after `lvpm venv remove`.
+`no venv:`) gets one from `lvpm sync`, as `uv sync` makes `.venv`. `lvpm venv
+create` makes one with options (`--labview-version`, `--manifest`) or after
+`lvpm venv remove`. On a headless machine, with `--global` or with `--prefix`,
+sync makes none and installs into the LabVIEW installation.
 
 ```console
 $ cd C:\Git\MyProject
@@ -755,10 +756,13 @@ $ lvpm launch MyProject.lvproj    # a LabVIEW that sees the venv
   commit. `lvpm venv status` shows the binding, `lvpm venv remove` deletes
   the venv and everything in it.
 - `lvpm sync` takes the LabVIEW from the manifest's `labview` as `venv create`
-  does, and fails the same way when none is installed or the manifest names
-  none (the error names `--labview-version`), leaving no `.lv-venv` behind.
-  A second sync says nothing about a venv. `--dry-run` says `would create venv`
-  and changes nothing. Only `sync` (and so a bare `install`) creates; `list`,
+  does. It fails when none is installed, leaving no `.lv-venv` behind; a
+  manifest with no `labview` fails with `lvpm.toml has no labview`
+  (`--locked` and `--frozen` get `venv create`'s error naming
+  `--labview-version`). A sync that creates the venv and then fails, on a stale
+  `--locked` lock or a missing archive, leaves the empty venv.
+  A second sync says nothing about a venv. `--dry-run` says `would create venv`,
+  checks nothing else and changes nothing. Only `sync` (and so a bare `install`) creates one on its own; `list`,
   `launch` and the other commands fail and name `lvpm sync`.
 - No activation step. Like cargo or npm, any `lvpm` command run at or below a
   directory holding a venv uses that venv. `--project <DIR>` names one from

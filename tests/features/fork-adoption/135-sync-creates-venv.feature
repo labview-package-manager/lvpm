@@ -1,8 +1,7 @@
 Feature: sync creates the venv for a project that has none (#135)
   A project with an lvpm.toml and no venv gets one from "lvpm sync", as "uv
   sync" makes .venv: one command takes a hand-written manifest to a ready
-  venv. No other command creates one, and "lvpm venv create" stays for
-  creating one with options. The venv is on a stand-in LabVIEW, so these run
+  venv. "lvpm venv create" stays for creating one with options. The venv is on a stand-in LabVIEW, so these run
   on every cargo test.
 
   Background:

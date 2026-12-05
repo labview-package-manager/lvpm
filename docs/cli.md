@@ -182,8 +182,9 @@ value now fails with a message pointing to `unset`.
 
 ### 9. Confirmation
 
-`sync` creates the project's venv when it has an `lvpm.toml` and none (as
-`venv create` would; nothing else creates one), and `--dry-run` only says so.
+`sync` creates the project's venv when it has an `lvpm.toml` and none, as
+`venv create` would, unless `--global`, `--prefix` or a headless machine says
+the installation is meant. `--dry-run` only says so.
 `venv remove` asks unless `-y`; `sync` asks in a terminal before it removes a
 package `lvpm.lock` does not list, unless `-y`; `uninstall --all` removes
 everything without asking.
