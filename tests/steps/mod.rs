@@ -46,6 +46,7 @@ pub mod staleness;
 pub mod sync;
 pub mod sync_asks;
 pub mod sync_creates_venv;
+pub mod sync_restores_venv_files;
 pub mod upgrade;
 pub mod venv;
 pub mod venv_overlay;

@@ -36,7 +36,7 @@ fn record(world: &CliWorld, name: &str) -> PathBuf {
         .join(format!("{name}.json"))
 }
 
-fn read_record(world: &CliWorld, name: &str) -> serde_json::Value {
+pub(super) fn read_record(world: &CliWorld, name: &str) -> serde_json::Value {
     let path = record(world, name);
     let text = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     serde_json::from_slice(&text).expect("an install record is JSON")
