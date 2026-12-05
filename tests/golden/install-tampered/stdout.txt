@@ -1,0 +1,6 @@
+
+resolved 1 package:
+  tampered 1.0
+
+
+install stopped after <DUR>
