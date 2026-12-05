@@ -29,11 +29,15 @@
     SmartScreen and LabVIEW do not treat them as untrusted.
 
 .PARAMETER Version
-    Release tag to install, e.g. v0.2.0. Default: the newest release.
+    Release tag to install, e.g. v0.2.0. Default: the newest stable release.
+
+.PARAMETER Prerelease
+    Let pre-releases count when picking the newest release, to try a
+    release candidate.
 
 .PARAMETER Stable
-    Skip pre-releases when picking the newest release. By default
-    pre-releases count, because lvpm is still in alpha.
+    Only stable releases count. This is the default; the switch is kept so
+    older commands still work.
 
 .PARAMETER InstallDir
     Where lvpm.exe goes. Default: %LOCALAPPDATA%\lvpm\bin. Giving it
@@ -83,6 +87,7 @@
 [CmdletBinding()]
 param(
     [string]$Version,
+    [switch]$Prerelease,
     [switch]$Stable,
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'lvpm\bin'),
     [ValidatePattern('^$|^[0-9a-fA-F]{64}$')]
@@ -99,8 +104,11 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-if (($BuildLocal -or $Archive) -and ($Version -or $Stable -or $PSBoundParameters.ContainsKey('Repo'))) {
-    throw 'Local installation cannot be combined with -Version, -Stable, or -Repo.'
+if (($BuildLocal -or $Archive) -and ($Version -or $Prerelease -or $Stable -or $PSBoundParameters.ContainsKey('Repo'))) {
+    throw 'Local installation cannot be combined with -Version, -Prerelease, -Stable, or -Repo.'
+}
+if ($Prerelease -and $Stable) {
+    throw '-Prerelease cannot be combined with -Stable.'
 }
 if ($BuildLocal -and ($Archive -or $Sha256)) {
     throw '-BuildLocal cannot be combined with -Archive or -Sha256.'
@@ -182,10 +190,10 @@ if ($Archive) {
     # variable first; piping a variable enumerates it.
     $releases = Invoke-GitHubApi 'releases?per_page=30'
     $release = @($releases) |
-        Where-Object { -not $_.draft -and (-not $Stable -or -not $_.prerelease) } |
+        Where-Object { -not $_.draft -and ($Prerelease -or -not $_.prerelease) } |
         Select-Object -First 1
     if (-not $release) {
-        throw "no release found in $Repo" + $(if ($Stable) { ' (every release is a pre-release; drop -Stable)' })
+        throw "no release found in $Repo" + $(if (-not $Prerelease) { ' (no stable release among the newest 30; pass -Prerelease to let pre-releases count)' })
     }
 }
 

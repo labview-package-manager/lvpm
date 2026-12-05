@@ -41,7 +41,7 @@ protocol is described in [vi-server-protocol.md](vi-server-protocol.md).
 | `version.rs`                   | Package version ordering: OGPT `version-release`, VIPM's four-part form; not semver                                     |
 | `vipm_interop.rs`              | Reading VIPM's `vipm.toml` and `.vipc` files for `lvpm import`                                                          |
 | `src/lv-src/relink-package.vi` | The relink VI, shipped next to the executable; `build.rs` records its hash (LabVIEW 2020)                               |
-| `scripts/install.ps1`          | Download, verify and install the latest release (the MSI, or the zip with `-Portable`)                                 |
+| `scripts/install.ps1`          | Download, verify and install the newest stable release (the MSI, or the zip with `-Portable`)                           |
 | `scripts/install.sh`           | The same for Linux x64, from the static tarball                                                                         |
 | `dist-workspace.toml`, `wix/`  | Releases: dist builds the archives and the per-user MSI when a version tag is pushed (`release.yml`)                    |
 | `e2e/`                         | `lvpm-e2e`: end-to-end checks against LabVIEW for Linux and for Windows in NI's container images, with local test packages and with public ones (the LabVIEW tree must come out of install and uninstall unchanged) |
