@@ -47,6 +47,7 @@ pub mod sync;
 pub mod sync_asks;
 pub mod sync_creates_venv;
 pub mod sync_restores_venv_files;
+pub mod uninstall_shared_file;
 pub mod upgrade;
 pub mod venv;
 pub mod venv_overlay;
