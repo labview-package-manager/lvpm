@@ -1,5 +1,78 @@
 # Changelog
 
+## 0.4.0-rc.5 (2026-12-06)
+
+Fifth release candidate of 0.4.0. The notes for 0.3.1 users are under 0.4.0-rc.1.
+
+### Bug Fixes
+
+* **uninstall:** keep a file another installed package still records ([#141](https://github.com/labview-package-manager/lvpm/pull/141)) ([bfb35fd](https://github.com/labview-package-manager/lvpm/commit/bfb35fd))
+
+## 0.4.0-rc.4 (2026-12-05)
+
+Fourth release candidate of 0.4.0. The notes for 0.3.1 users are under 0.4.0-rc.1.
+
+### ⚠ BREAKING CHANGES
+
+* **cache:** an import hides no other source and is never a source ([#121](https://github.com/labview-package-manager/lvpm/pull/121)) ([82f12c2](https://github.com/labview-package-manager/lvpm/commit/82f12c218d901d31cb173082195474d76a45910b))
+* **lock:** lvpm.lock records no package source (format 3) ([#118](https://github.com/labview-package-manager/lvpm/pull/118)) ([f57dcd8](https://github.com/labview-package-manager/lvpm/commit/f57dcd888fe17db18dd54f29f7166751d917cc2c))
+
+### Features
+
+* **sync:** lvpm sync creates the venv for a project that has none ([#136](https://github.com/labview-package-manager/lvpm/pull/136)) ([32ed61b](https://github.com/labview-package-manager/lvpm/commit/32ed61be2b360e2208f5065df2392f0fc5d5f2d3))
+* **cache:** cache add prints the [sources] line for a folder inside the project ([#133](https://github.com/labview-package-manager/lvpm/pull/133)) ([d058027](https://github.com/labview-package-manager/lvpm/commit/d058027b3ac71986bce945a45fefc333a6597a77))
+* **import:** lvpm import extracts a .vipc into a project folder ([#130](https://github.com/labview-package-manager/lvpm/pull/130)) ([8df38cf](https://github.com/labview-package-manager/lvpm/commit/8df38cf382f72e0ee8d3570349246c12d92aba36))
+* **cache:** lvpm cache prune removes the archives no entry refers to ([#127](https://github.com/labview-package-manager/lvpm/pull/127)) ([ac5c7a1](https://github.com/labview-package-manager/lvpm/commit/ac5c7a1b1be20c1d4add6846a25af40ade0c1d0d))
+* **hooks:** the install record keeps post_install and launch refuses a pending one ([#129](https://github.com/labview-package-manager/lvpm/pull/129)) ([256493e](https://github.com/labview-package-manager/lvpm/commit/256493e43a82b487f162fa9ebf9e0ae45dc7a445))
+* **sources:** a [sources] entry can be a folder inside the project ([#128](https://github.com/labview-package-manager/lvpm/pull/128)) ([332fff6](https://github.com/labview-package-manager/lvpm/commit/332fff62e101941afd5b6b91d225d7ec0a595f4d))
+* **lock:** a hidden version's error names the later source ([#124](https://github.com/labview-package-manager/lvpm/pull/124)) ([e38754e](https://github.com/labview-package-manager/lvpm/commit/e38754ed077e995fec5250504e933368a9d0321b))
+* **cache:** lvpm cache remove takes packages out of the cache ([#123](https://github.com/labview-package-manager/lvpm/pull/123)) ([262af79](https://github.com/labview-package-manager/lvpm/commit/262af79c8e18828090cb71467de9b7884fde20e7))
+* **hooks:** hooks are off by default everywhere ([#122](https://github.com/labview-package-manager/lvpm/pull/122)) ([d99bf4e](https://github.com/labview-package-manager/lvpm/commit/d99bf4e76de31ee2f820f26e2137ba25040ce69b))
+* **cache:** lvpm cache list shows what the cache holds ([#120](https://github.com/labview-package-manager/lvpm/pull/120)) ([46f58a6](https://github.com/labview-package-manager/lvpm/commit/46f58a6bfb62c5495d8ffe8cfa1b3e4b5d563968))
+* **cli:** event levels, -v, colour and 0.3.1's shorter install output ([#112](https://github.com/labview-package-manager/lvpm/pull/112)) ([f2e7469](https://github.com/labview-package-manager/lvpm/commit/f2e74693defe481b1a53ccfa96b3d883e9cef33b))
+
+### Bug Fixes
+
+* **sync:** sync reinstalls a package whose recorded files are missing ([#137](https://github.com/labview-package-manager/lvpm/pull/137)) ([03a9768](https://github.com/labview-package-manager/lvpm/commit/03a9768b69d48df22983271bbdf36106ddb6fd32))
+* **sync:** an empty selection does not empty a destination unasked ([#96](https://github.com/labview-package-manager/lvpm/pull/96)) ([f207364](https://github.com/labview-package-manager/lvpm/commit/f207364f3e6c160626db1fc8af6000840c392526))
+
+## 0.4.0-rc.3 (2026-12-02)
+
+Third release candidate of 0.4.0. The notes for 0.3.1 users are under 0.4.0-rc.1.
+
+### ⚠ BREAKING CHANGES
+
+* **install:** the load check is opt-in. A venv install no longer starts the venv's LabVIEW after linkfix to open each VI linkfix made source-only; pass `--load-check` to `install`, `sync` or `add` to run it ([#105](https://github.com/labview-package-manager/lvpm/pull/105)) ([f977e20](https://github.com/labview-package-manager/lvpm/commit/f977e2011649f3d91c5d3bb8e33f221bff8ba5d7))
+
+### Bug Fixes
+
+* **lock:** gate packages by LabVIEW year, not release, so a package for `LabVIEW>=25.3` locks in a project with `labview = ">=2025"` ([#104](https://github.com/labview-package-manager/lvpm/pull/104)) ([7e64f55](https://github.com/labview-package-manager/lvpm/commit/7e64f55ce02cf46f0cd47c1178707bb6e6000bcf))
+
+## 0.4.0-rc.2 (2026-11-29)
+
+Second release candidate of 0.4.0. The notes for 0.3.1 users are under 0.4.0-rc.1.
+
+### Bug Fixes
+
+* **install:** resolve OGPM's `<OpenG.lib>` Target Dir token, so OpenG packages such as `oglib_lvzip` install ([#92](https://github.com/labview-package-manager/lvpm/pull/92)) ([30e6c8e](https://github.com/labview-package-manager/lvpm/commit/30e6c8e7ce409aee8535da4a104e0eb016c092c6))
+
+## 0.4.0-rc.1 (2026-11-29)
+
+Release candidate of 0.4.0, the first release of the merged project: this
+repository's lvpm 0.3.1 and the ThatsTheEnd/lvpm fork (0.27.0). The fork's
+changes are listed under 0.27.0 and earlier.
+
+### What changes for 0.3.1 users
+
+* `lvpm install` and `lvpm uninstall` by name now also lock and sync, and install writes `>=x` into `lvpm.toml`.
+* `lvpm sync` removes installed packages that are not in the lock, after asking.
+* A project without a lock needs one `lvpm sync`.
+* Hooks are off by default.
+* `install --no-hooks`, `--no-save` and `--manifest` are gone.
+* `labview` is required in `lvpm.toml`.
+* The first source wins.
+* venv logs are JSON events.
+
 ## [0.27.0](https://github.com/ThatsTheEnd/lvpm/compare/v0.26.0...v0.27.0) (2026-11-12)
 
 
