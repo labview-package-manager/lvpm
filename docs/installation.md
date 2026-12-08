@@ -11,7 +11,7 @@ come with the same release, so keep them together.
 
 ## Upgrading lvpm
 
-Rerun the installation script to install the newest release, or download and run
+Rerun the installation script to install the newest stable release, or download and run
 the newer MSI on Windows. The MSI upgrades the existing installation in place.
 For a manual installation, replace both the executable and `relink-package.vi`
 with the files from the same release.
@@ -31,8 +31,8 @@ newer MSI upgrades it in place.
 
 ## With the install script
 
-[scripts/install.ps1](../scripts/install.ps1) fetches the latest release's
-MSI, verifies its SHA-256 against the digest GitHub records for it (and
+[scripts/install.ps1](../scripts/install.ps1) fetches the newest stable
+release's MSI, verifies its SHA-256 against the digest GitHub records for it (and
 against the release's checksum files), and runs it quietly: the same
 per-user install as above, without the dialogs. The only things it runs are
 msiexec on the verified MSI and `lvpm --version` at the end. Read it first;
@@ -50,12 +50,12 @@ to. `Access to the path 'C:\WINDOWS\system32\install.ps1' is denied` means
 you are in a directory that is not yours, not that anything is wrong with
 the download. lvpm installs per-user and needs no elevation.
 
-Options: `-Version v0.2.0` pins a release, `-Portable` copies the files from
-the zip instead (no uninstall entry; implied by `-InstallDir <DIR>`, and used
-for releases before v0.3.1, which have no MSI), `-NoPath` leaves your `PATH`
-alone, `-Sha256 <hash>` adds a hash you obtained
-elsewhere as a further check, `-Stable` skips pre-releases. If PowerShell
-refuses to run scripts:
+Options: `-Version v0.2.0` pins a release, `-Prerelease` lets release
+candidates count, `-Portable` copies the files from the zip instead (no
+uninstall entry; implied by `-InstallDir <DIR>`, and used for releases
+before v0.3.1, which have no MSI), `-NoPath` leaves your `PATH` alone,
+`-Sha256 <hash>` adds a hash you obtained elsewhere as a further check. If
+PowerShell refuses to run scripts:
 `powershell -ExecutionPolicy Bypass -File .\install.ps1`.
 
 ## By hand
@@ -78,7 +78,8 @@ curl -fsSLO https://raw.githubusercontent.com/labview-package-manager/lvpm/main/
 sh install.sh
 ```
 
-Options: `--version v0.3.1`, `--stable`, `--install-dir <dir>`,
+It installs the newest stable release. Options: `--version v0.3.1`,
+`--prerelease` to let release candidates count, `--install-dir <dir>`,
 `--sha256 <hash>`, `--archive <file>` with `--sha256` for a local tarball,
 and `--build-local` to build and install this checkout. It does not edit
 your shell profile; it says so when the folder is not on `PATH`.

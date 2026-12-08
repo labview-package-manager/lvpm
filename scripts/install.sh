@@ -21,8 +21,9 @@
 #   sh install.sh
 #
 # Options:
-#   --version <tag>      release to install, e.g. v0.3.1 (default: the newest)
-#   --stable             skip pre-releases when picking the newest
+#   --version <tag>      release to install, e.g. v0.3.1 (default: the newest stable)
+#   --prerelease         let pre-releases count when picking the newest
+#   --stable             only stable releases count (the default; kept for old commands)
 #   --install-dir <dir>  default: /usr/local/bin as root, else ~/.local/bin
 #   --sha256 <hash>      expected SHA-256 of the tarball, obtained out of band
 #   --repo <owner/name>  default: labview-package-manager/lvpm
@@ -35,6 +36,7 @@ set -eu
 
 repo='labview-package-manager/lvpm'
 version=''
+prerelease=0
 stable=0
 install_dir=''
 sha256=''
@@ -50,6 +52,7 @@ usage() { sed -n '2,/^$/{s/^# \{0,1\}//;p}' "$0"; exit 0; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --version) version=${2:?--version needs a tag}; shift ;;
+        --prerelease) prerelease=1 ;;
         --stable) stable=1 ;;
         --install-dir) install_dir=${2:?--install-dir needs a directory}; shift ;;
         --sha256) sha256=${2:?--sha256 needs a hash}; shift ;;
@@ -72,9 +75,11 @@ case "$repo" in
     *) die "--repo must be owner/name" ;;
 esac
 if [ -n "$archive" ] || [ "$build_local" -eq 1 ]; then
-    [ -z "$version" ] && [ "$stable" -eq 0 ] ||
-        die "--archive and --build-local cannot be combined with --version or --stable"
+    [ -z "$version" ] && [ "$prerelease" -eq 0 ] && [ "$stable" -eq 0 ] ||
+        die "--archive and --build-local cannot be combined with --version, --prerelease or --stable"
 fi
+[ "$prerelease" -eq 1 ] && [ "$stable" -eq 1 ] &&
+    die "--prerelease cannot be combined with --stable"
 [ "$build_local" -eq 1 ] && [ -n "$archive$sha256" ] &&
     die "--build-local cannot be combined with --archive or --sha256"
 [ -n "$archive" ] && [ -z "$sha256" ] && die "--archive requires --sha256"
@@ -163,16 +168,16 @@ if [ -n "$archive" ]; then
     cp "$archive" "$work/$asset"
 else
     if [ -z "$version" ]; then
-        # The newest release that is not a draft (and, with --stable, not a
+        # The newest release that is not a draft (and, unless --prerelease, not a
         # pre-release). tag_name, draft and prerelease are release-level keys;
         # assets carry none of them.
-        version=$(api_get 'releases?per_page=30' | awk -v stable="$stable" '
+        version=$(api_get 'releases?per_page=30' | awk -v prerelease="$prerelease" '
             /^ *"tag_name":/ { if (tag != "" && ok()) { print tag; exit } ; tag = $0; sub(/^ *"tag_name": *"/, "", tag); sub(/".*/, "", tag); draft = pre = "" }
             /^ *"draft":/ { draft = $0 ~ /true/ }
             /^ *"prerelease":/ { pre = $0 ~ /true/ }
-            function ok() { return !draft && !(stable && pre) }
+            function ok() { return !draft && !(pre && !prerelease) }
             END { if (tag != "" && ok()) print tag }' | head -n 1)
-        [ -n "$version" ] || die "no release found in $repo$( [ "$stable" -eq 1 ] && printf ' (every release is a pre-release; drop --stable)')"
+        [ -n "$version" ] || die "no release found in $repo$( [ "$prerelease" -eq 0 ] && printf ' (no stable release among the newest 30; pass --prerelease to let pre-releases count)')"
     fi
     tag=$version
     release=$(api_get "releases/tags/$tag") || die "no release $tag in $repo"
