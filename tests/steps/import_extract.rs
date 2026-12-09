@@ -1,5 +1,5 @@
-//! Steps of the `lvpm import` scenarios of #101: a `.vipc` whose archives are
-//! extracted into a folder of the project, and the `[sources]` entry for it.
+//! Steps of the `lvpm import` scenarios: `.vipc` extraction and a VIPM
+//! `labview-version` carried into the project minimum.
 
 use super::init::vipc_with_archives;
 use super::sources::fixture;
@@ -34,6 +34,100 @@ impl CliWorld {
             .filter_map(|entry| entry.get("path")?.as_str().map(String::from))
             .collect()
     }
+
+    fn write_vipm_toml(&self, text: &str) {
+        std::fs::write(self.project_path("vipm.toml"), text).expect("write vipm.toml");
+    }
+
+    fn write_existing_manifest(&self, labview: Option<&str>) {
+        let labview = labview
+            .map(|value| format!("labview = \"{value}\"\n"))
+            .unwrap_or_default();
+        let text = format!(
+            "[project]\nname = \"existing\"\nversion = \"0.1.0\"\n{labview}\n[dependencies]\n"
+        );
+        std::fs::write(self.project_path("lvpm.toml"), text).expect("write lvpm.toml");
+    }
+
+    fn write_manifest_without_project(&self) {
+        std::fs::write(self.project_path("lvpm.toml"), "[dependencies]\n")
+            .expect("write lvpm.toml");
+    }
+}
+
+#[given(regex = r#"^a vipm\.toml with LabVIEW version "([^"]+)"$"#)]
+async fn vipm_toml_with_labview(world: &mut CliWorld, version: String) {
+    world.write_vipm_toml(&format!(
+        "[project]\nname = \"example\"\nlabview-version = \"{version}\"\n"
+    ));
+}
+
+#[given("a vipm.toml with no LabVIEW version")]
+async fn vipm_toml_without_labview(world: &mut CliWorld) {
+    world.write_vipm_toml("[project]\nname = \"example\"\n");
+}
+
+#[given(regex = r#"^a vipm\.toml with invalid LabVIEW version "([^"]+)"$"#)]
+async fn vipm_toml_with_invalid_labview(world: &mut CliWorld, version: String) {
+    world.write_vipm_toml(&format!(
+        "[project]\nname = \"example\"\nlabview-version = \"{version}\"\n"
+    ));
+}
+
+#[given("an existing lvpm.toml without a LabVIEW minimum")]
+async fn existing_manifest_without_labview(world: &mut CliWorld) {
+    world.write_existing_manifest(None);
+}
+
+#[given("an existing lvpm.toml without a project table")]
+async fn existing_manifest_without_project(world: &mut CliWorld) {
+    world.write_manifest_without_project();
+}
+
+#[given(regex = r#"^an existing lvpm\.toml with LabVIEW minimum "([^"]+)"$"#)]
+async fn existing_manifest_with_labview(world: &mut CliWorld, labview: String) {
+    world.write_existing_manifest(Some(&labview));
+}
+
+#[then(regex = r#"^the imported manifest has LabVIEW minimum "([^"]+)"$"#)]
+async fn imported_manifest_has_labview(world: &mut CliWorld, labview: String) {
+    let manifest: toml::Table = world.manifest_text().parse().expect("lvpm.toml is TOML");
+    assert_eq!(
+        manifest
+            .get("project")
+            .and_then(toml::Value::as_table)
+            .and_then(|project| project.get("labview"))
+            .and_then(toml::Value::as_str),
+        Some(labview.as_str()),
+        "{manifest:?}"
+    );
+}
+
+#[then("the imported manifest has no LabVIEW minimum")]
+async fn imported_manifest_has_no_labview(world: &mut CliWorld) {
+    let manifest: toml::Table = world.manifest_text().parse().expect("lvpm.toml is TOML");
+    assert!(
+        manifest
+            .get("project")
+            .and_then(toml::Value::as_table)
+            .and_then(|project| project.get("labview"))
+            .is_none(),
+        "{manifest:?}"
+    );
+}
+
+#[then(regex = r#"^the dry run reports LabVIEW minimum "([^"]+)"$"#)]
+async fn dry_run_reports_labview(world: &mut CliWorld, labview: String) {
+    let output = world.printed();
+    assert!(
+        output.contains(&format!("would set labview = \"{labview}\"")),
+        "{output}"
+    );
+}
+
+#[then("no lvpm.toml was written")]
+async fn no_manifest_was_written(world: &mut CliWorld) {
+    assert!(!world.project_path("lvpm.toml").exists());
 }
 
 #[given(regex = r#"^the project file "([^"]+)" holds "([^"]+)" (\S+)$"#)]

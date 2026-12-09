@@ -46,7 +46,8 @@ pub struct VenvSkip {
 pub struct Seed {
     pub name: Option<String>,
     pub version: Option<String>,
-    /// The year of the LabVIEW the source file targets; reported, never used.
+    /// The source file's LabVIEW year, used by `init` for its report and by
+    /// `import` from `vipm.toml` as a minimum when the manifest has none.
     pub source_labview: Option<u32>,
     /// `[dependencies]`: name, constraint as `lvpm.toml` writes it.
     pub deps: Vec<(String, String)>,
@@ -264,7 +265,7 @@ fn read_vipm_toml(path: &Path, file: &str) -> anyhow::Result<Seed> {
     let refused = |why: String| anyhow!("{file}: {}", why.trim_end());
     let Converted { project, unused } =
         vipm_interop::parse_toml(&text).map_err(|why| refused(format!("{why:#}")))?;
-    // Only reported, never used: a value that is no year is not reported.
+    // A value that is not a year is not reported or used.
     let source_labview = project
         .labview
         .as_deref()
@@ -485,6 +486,9 @@ pub struct Imported {
     /// There was no `lvpm.toml`: the import makes it.
     pub created: bool,
     pub dry_run: bool,
+    /// The VIPM LabVIEW pin to write as the project's minimum, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub labview: Option<String>,
     /// Every package of the file, in the table it went to.
     pub saved: Vec<ImportedEntry>,
     /// `[nipm.dependencies]` entries added; one already there is kept.
@@ -509,7 +513,8 @@ pub struct ImportedEntry {
 
 /// `lvpm import FILE`: the packages a VIPM `.vipc` or `vipm.toml` chose, read
 /// as `init --from` reads them, written into the project's `lvpm.toml` (made
-/// when there is none) once. A package goes to `group` when given, else to
+/// when there is none) once. A VIPM LabVIEW year fills a missing minimum.
+/// A package goes to `group` when given, else to
 /// the table that already declares it, else `[dependencies]` (a vipm.toml's
 /// dev-dependencies to `[dev-dependencies]`). `all` also takes a `.vipc`'s
 /// packages VIPM lists only as another's dependency. The archives a `.vipc`
@@ -546,7 +551,7 @@ pub fn import(
     }
     let manifest = root.join(project::FILE_NAME);
     let created = !manifest.is_file();
-    let (mut seed, _) = read_source(&env.cwd, file, all)?;
+    let (mut seed, source_kind) = read_source(&env.cwd, file, all)?;
     let plan = plan_extraction(
         env,
         &root,
@@ -563,14 +568,26 @@ pub fn import(
             (Some(text), Some(existing))
         }
     };
+    let labview_year = match source_kind {
+        SourceKind::VipmToml => seed.source_labview,
+        _ => None,
+    }
+    .filter(|_| {
+        existing
+            .as_ref()
+            .is_none_or(|project| project.labview.is_none())
+    });
     let mut text = before.clone().unwrap_or_else(|| {
         let name = seed
             .name
             .clone()
             .unwrap_or_else(|| manifest_edit::folder_name(&root));
         let version = seed.version.as_deref().unwrap_or(FIRST_VERSION);
-        manifest_edit::skeleton(&name, Some(version), None)
+        manifest_edit::skeleton(&name, Some(version), labview_year)
     });
+    if !created && let Some(year) = labview_year {
+        text = manifest_edit::set_project_labview(&text, &format!(">={year}"))?;
+    }
     let asked = group.map(|g| DependencyTable::from_flags(false, Some(g)));
     let mut saved = Vec::new();
     for (default, entries) in [
@@ -635,6 +652,7 @@ pub fn import(
         manifest,
         created,
         dry_run,
+        labview: labview_year.map(|year| format!(">={year}")),
         saved,
         nipm_added,
         skipped: seed.skipped,
