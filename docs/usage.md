@@ -241,8 +241,9 @@ initialized a git repository
 
 `lvpm import <file>` reads a `.vipc` or `vipm.toml` the way `init --from` does
 and writes its packages into the project's `lvpm.toml`, which it makes when
-there is none. Everything else in the manifest stays as it was, and nothing is
-installed: `lvpm sync` does that.
+there is none. For a `vipm.toml`, its valid `labview-version` is written as the
+project's minimum `labview` only when that field is missing; an existing value
+is kept. Nothing is installed: `lvpm sync` does that.
 
 ```console
 $ lvpm import project.vipc

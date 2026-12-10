@@ -646,14 +646,16 @@ To move a `vipm.toml` project over instead, `lvpm init --from vipm.toml`
 writes an `lvpm.toml` from it ([usage.md](usage.md#from-a-vipmtoml)) and leaves
 the `vipm.toml` as it is: `name`, `version`, `[dependencies]` and
 `[dev-dependencies]` are converted (exact versions stay exact), with the latter
-written as `[dependencies.dev]`; `[nipm.dependencies]` is copied as written,
-`labview-version` is reported and not used for `labview`,
-and the rest is named as not used, as above.
+written as `[dependencies.dev]`; `[nipm.dependencies]` is copied as written.
+`init --from` reports `labview-version` without using it for `labview`. For
+`lvpm import`, a valid `labview-version` sets the minimum only when the target
+manifest has none; an existing value is preserved. The rest is named as not
+used, as above.
 
 | `vipm.toml` content                                  | lvpm                                                                                             |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `[project] name`, `version`                          | Read.                                                                                            |
-| `[project] labview-version = "2024"`                 | `venv create --manifest` reads it as `labview`: VIPM's pinned year becomes lvpm's minimum. `init --from` only reports it. |
+| `[project] labview-version = "2024"`                 | `venv create --manifest` reads it as `labview`; `init --from` only reports it; `import` sets the minimum only if the target has none. |
 | `[project] labview-bitness`                          | Not used. lvpm takes bitness from the selected LabVIEW installation.                            |
 | `[project] description`, `authors`, `license`, ...   | Not used.                                                                                        |
 | `[dependencies] name = "1.2.3.4"`                    | Read as an exact pin. Empty versions and operators (`>=`, `*`, ...) are rejected: VIPM documents exact versions only. |

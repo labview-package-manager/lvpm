@@ -76,6 +76,19 @@ pub fn skeleton(name: &str, version: Option<&str>, labview_year: Option<u32>) ->
     doc.to_string()
 }
 
+/// `text` with `[project].labview` set, preserving the rest of the manifest.
+/// Returns an error when `[project]` is not a table.
+pub fn set_project_labview(text: &str, labview: &str) -> Result<String> {
+    let mut doc = parse(text)?;
+    let project = doc
+        .entry("project")
+        .or_insert_with(|| Item::Table(Table::new()))
+        .as_table_like_mut()
+        .context("[project] is not a table")?;
+    project.insert("labview", Item::Value(labview.into()));
+    Ok(render(text, &doc))
+}
+
 /// The name of the project in `root`: its folder's name, or `project` for a
 /// path that ends in none (a drive root, or `..`).
 pub fn folder_name(root: &Path) -> String {
