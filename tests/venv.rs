@@ -372,7 +372,7 @@ tester = \"*\"
     lab.ok(&["venv", "create"]);
 
     let installed = lab.ok(&["install"]);
-    has(&installed, "is read as a group: write [dependencies.test]");
+    has(&installed, "groups not selected: test");
     for (name, there) in [("app", true), ("lib", true), ("tester", false)] {
         assert_eq!(lab.record(name).is_file(), there, "{name}");
     }

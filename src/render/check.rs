@@ -404,7 +404,7 @@ mod tests {
             listing(&checked(3, findings)),
             "A.vi: <vilib>/Check Fixture/Dep.vi is in dep, which is not in [dependencies]\n\
              B.vi: <vilib>/Check Fixture/Dep.vi is in dev, which is only in [dependencies.dev]\n\
-             C.vi: <vilib>/Check Fixture/Dep.vi is in dev, which is only in [dependencies.ci]?next: x\n\
+             C.vi: <vilib>/Check Fixture/Dep.vi is in dev, which is only in [dependencies.ci?next: x]\n\
              next: add dep to [dependencies] in lvpm.toml\n\
              next: add dev to [dependencies] in lvpm.toml\n\
              VIs checked: 3, problems: 3, links not checked: 0\n"

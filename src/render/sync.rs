@@ -844,7 +844,7 @@ mod tests {
         assert_eq!(
             said(&["--group"], false),
             format!(
-                "--group {refusal}next: drop --group, or run this in a project, where installing a package adds it to lvpm.toml"
+                "--group {refusal}next: drop --group (with no package it installs that group), or run this in a project, where installing a package adds it to lvpm.toml"
             )
         );
         assert_eq!(
@@ -865,11 +865,6 @@ mod tests {
         };
         // clap refuses --group and --index with --no-project, so these two are
         // only ever met outside a project.
-        assert_eq!(
-            said(&["--group", "--index"]),
-            "--group and --index can only be used when installing a package into a project, which saves it in lvpm.toml\n\
-             next: drop --group and --index, or run this in a project, where installing a package adds it to lvpm.toml"
-        );
         assert_eq!(
             said(&["--group", "--index"]),
             "--group and --index can only be used when installing a package into a project, which saves it in lvpm.toml\n\

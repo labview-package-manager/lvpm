@@ -31,8 +31,8 @@ Feature: sync asks before it removes packages
 
   Scenario: the next step is the command as typed, with --yes
     Given the project has no lvpm.lock
-    And lvpm.toml has [dependencies.dev] empty
     And dest has "alpha" 1.0 and "extra" 1.0 installed
+    And lvpm.toml has [dependencies.dev] empty
     When I run "lvpm sync --prefix dest --group dev" in a terminal and answer "n"
     Then the output says "next: add it to lvpm.toml with lvpm add extra, or run lvpm sync --prefix dest --group dev --yes"
 

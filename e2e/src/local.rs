@@ -698,7 +698,7 @@ fn install_saves_to_manifest() -> Check {
         )?;
         contains(
             &removed,
-            r#"lvpm\.toml: removed lvpm_e2e_other = ".*" \[dependency-groups\.test\]"#,
+            r#"lvpm\.toml: removed lvpm_e2e_other = ".*" \[dependencies\.test\]"#,
         )?;
         let manifest = std::fs::read_to_string(&path).map_err(fail)?;
         ensure(!manifest.contains("lvpm_e2e_other"), || {

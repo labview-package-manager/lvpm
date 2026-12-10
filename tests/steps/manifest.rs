@@ -473,6 +473,56 @@ async fn the_lock_has_no_github_inputs(world: &mut CliWorld) {
 static ENTRY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"^"([^"]+)" "([^"]*)"$"#).expect("the pattern"));
 
+fn split_table_entries(entries: &str) -> Vec<&str> {
+    let (mut quote, mut escaped, mut nested, mut start) = (false, false, 0usize, 0usize);
+    let mut parts = Vec::new();
+    for (index, ch) in entries.char_indices() {
+        if quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                quote = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => quote = true,
+            '[' | '{' => nested += 1,
+            ']' | '}' => nested = nested.saturating_sub(1),
+            ',' if nested == 0 => {
+                parts.push(entries[start..index].trim());
+                start = index + ch.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    parts.push(entries[start..].trim());
+    parts
+}
+
+fn append_group_line(world: &CliWorld, group: &str, line: &str) {
+    let header = format!("[dependencies.{group}]");
+    let text = world.manifest_text();
+    let mut lines: Vec<&str> = text.lines().collect();
+    let Some(header_index) = lines.iter().position(|existing| existing.trim() == header) else {
+        let separator = if text.ends_with('\n') { "\n" } else { "\n\n" };
+        std::fs::write(
+            world.manifest_path(),
+            format!("{text}{separator}{header}\n{line}\n"),
+        )
+        .expect("write the group line");
+        return;
+    };
+    let insert_at = lines[header_index + 1..]
+        .iter()
+        .position(|existing| existing.starts_with('['))
+        .map_or(lines.len(), |offset| header_index + 1 + offset);
+    lines.insert(insert_at, line);
+    std::fs::write(world.manifest_path(), lines.join("\n") + "\n").expect("write the group line");
+}
+
 #[given(
     r#"fixture packages "alpha" 1.0, "beta" 1.0, "caraya" 1.0 requiring "delta" >= 1.0, "delta" 1.0, "ci_tools" 1.0 and 2.0 requiring "alpha" >= 1.0"#
 )]
@@ -517,9 +567,8 @@ async fn the_group_project(world: &mut CliWorld) {
 async fn the_manifest_has_tables(world: &mut CliWorld, tables: String, then_locked: String) {
     for table in tables.split(';').map(str::trim) {
         let (header, entries) = table.split_once(' ').expect("a header and its entries");
-        let lines: Vec<&str> = entries
-            .split(',')
-            .map(str::trim)
+        let lines: Vec<&str> = split_table_entries(entries)
+            .into_iter()
             .filter(|line| *line != "empty")
             .collect();
         let merged = if header == "[dependencies]" {
@@ -562,8 +611,13 @@ async fn the_manifest_has_tables(world: &mut CliWorld, tables: String, then_lock
             }
         }
         for line in &lines {
-            let entry = ENTRY.captures(line).expect("a name and a constraint");
-            world.depend(merged.clone(), &entry[1], &entry[2]);
+            if let Some(entry) = ENTRY.captures(line) {
+                world.depend(merged.clone(), &entry[1], &entry[2]);
+            } else if let DependencyTable::Group(group) = &merged {
+                append_group_line(world, group, line);
+            } else {
+                panic!("a name and a constraint: {line}");
+            }
         }
     }
 
