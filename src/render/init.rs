@@ -197,6 +197,12 @@ pub fn imported(done: &Imported) -> String {
         done.manifest.display(),
         if done.created { " (new)" } else { "" }
     );
+    if let Some(labview) = &done.labview {
+        out.push_str(&format!(
+            "  {} labview = \"{labview}\" [project]\n",
+            if done.dry_run { "would set" } else { "set" }
+        ));
+    }
     for e in &done.saved {
         let line = match e.was.as_deref() {
             Some(was) if was == e.constraint => {
