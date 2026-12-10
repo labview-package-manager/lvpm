@@ -16,12 +16,15 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
     match event {
         Event::ManifestEdited {
             edit,
-            dev,
             group,
             created_table,
             dry_run,
         } => {
-            let table = DependencyTable::from_flags(*dev, group.as_deref());
+            let table = group
+                .as_ref()
+                .map_or(DependencyTable::Dependencies, |name| {
+                    DependencyTable::Group(name.clone())
+                });
             r.line(Stream::Out, &edit_line(edit, &table, *dry_run));
             if *created_table {
                 let verb = if *dry_run { "would create" } else { "created" };
@@ -73,11 +76,14 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
         }
         Event::UninstalledStillListed {
             name,
-            dev,
             group,
             destination,
         } => {
-            let table = DependencyTable::from_flags(*dev, group.as_deref());
+            let table = group
+                .as_ref()
+                .map_or(DependencyTable::Dependencies, |name| {
+                    DependencyTable::Group(name.clone())
+                });
             r.line(
                 Stream::Out,
                 &format!(
@@ -106,7 +112,6 @@ fn destination_note(flag: &str, change: &str, verb: &str) -> String {
 fn flag_for(table: &DependencyTable) -> String {
     match table {
         DependencyTable::Dependencies => String::new(),
-        DependencyTable::DevDependencies => "--dev".to_string(),
         DependencyTable::Group(group) => format!("--group {}", shell_word(group)),
     }
 }
@@ -345,7 +350,7 @@ pub fn error(error: &EditError, typed: &Typed) -> String {
         } => format!("{error}\nnext: check the name"),
         EditError::NotInGroup { name, group } => format!(
             "{error}\n\
-             next: name a package that [dependency-groups.{group}] lists, or add it with `{}`",
+             next: name a package that [dependencies.{group}] lists, or add it with `{}`",
             command_for(
                 "install",
                 name,
@@ -462,10 +467,10 @@ mod tests {
     #[test]
     fn an_edit_is_a_line_on_stdout_and_a_dry_run_says_it_is_only_a_plan() {
         let (mut renderer, out, err) = renderer();
-        for (edit, dev, dry_run) in [
-            (added(), false, false),
-            (added(), true, false),
-            (added(), false, true),
+        for (edit, group, dry_run) in [
+            (added(), None, false),
+            (added(), Some("dev".to_string()), false),
+            (added(), None, true),
             (
                 ManifestEdit::Updated {
                     name: "beta".into(),
@@ -473,7 +478,7 @@ mod tests {
                     to: ">=0.5".into(),
                     index: None,
                 },
-                false,
+                None,
                 false,
             ),
             (
@@ -481,14 +486,13 @@ mod tests {
                     name: "gamma".into(),
                     constraint: ">=1.0".into(),
                 },
-                true,
+                Some("dev".to_string()),
                 true,
             ),
         ] {
             renderer.render(&Event::ManifestEdited {
                 edit,
-                dev,
-                group: None,
+                group,
                 created_table: false,
                 dry_run,
             });
@@ -496,10 +500,10 @@ mod tests {
         assert_eq!(
             out.text(),
             "lvpm.toml: added gamma = \">=1.0\" to [dependencies]\n\
-             lvpm.toml: added gamma = \">=1.0\" to [dev-dependencies]\n\
+             lvpm.toml: added gamma = \">=1.0\" to [dependencies.dev]\n\
              lvpm.toml would get: gamma = \">=1.0\"\n\
              lvpm.toml was updated: beta \">=1.0\" -> \">=0.5\"\n\
-             lvpm.toml would lose: gamma = \">=1.0\" [dev-dependencies]\n"
+             lvpm.toml would lose: gamma = \">=1.0\" [dependencies.dev]\n"
         );
         assert_eq!(err.text(), "");
     }
@@ -509,7 +513,6 @@ mod tests {
         let (mut renderer, out, _) = renderer();
         let pinned = |edit: ManifestEdit, dry_run: bool| Event::ManifestEdited {
             edit,
-            dev: false,
             group: Some("ci".into()),
             created_table: false,
             dry_run,
@@ -535,10 +538,10 @@ mod tests {
         }
         assert_eq!(
             out.text(),
-            "lvpm.toml: added gamma = \">=1.0\" to [dependency-groups.ci] (from second)\n\
-             lvpm.toml would get: gamma = \">=1.0\" [dependency-groups.ci] (from second)\n\
-             lvpm.toml was updated: gamma \"*\" -> \">=1.0\" [dependency-groups.ci] (from second)\n\
-             lvpm.toml would be updated: gamma \"*\" -> \">=1.0\" [dependency-groups.ci] (from second)\n"
+            "lvpm.toml: added gamma = \">=1.0\" to [dependencies.ci] (from second)\n\
+             lvpm.toml would get: gamma = \">=1.0\" [dependencies.ci] (from second)\n\
+             lvpm.toml was updated: gamma \"*\" -> \">=1.0\" [dependencies.ci] (from second)\n\
+             lvpm.toml would be updated: gamma \"*\" -> \">=1.0\" [dependencies.ci] (from second)\n"
         );
     }
 
@@ -694,16 +697,15 @@ mod tests {
     #[test]
     fn an_uninstalled_package_that_the_manifest_still_lists_says_how_to_remove_it_for_good() {
         let (mut renderer, out, err) = renderer();
-        for (dev, destination) in [
-            (false, None),
-            (true, None),
-            (true, Some("--prefix dest".to_string())),
-            (false, Some("--global".to_string())),
+        for (group, destination) in [
+            (None, None),
+            (Some("dev".to_string()), None),
+            (Some("dev".to_string()), Some("--prefix dest".to_string())),
+            (None, Some("--global".to_string())),
         ] {
             renderer.render(&Event::UninstalledStillListed {
                 name: "caraya".into(),
-                dev,
-                group: None,
+                group,
                 destination,
             });
         }
@@ -711,9 +713,9 @@ mod tests {
             out.text(),
             "note: caraya is still in lvpm.toml; `lvpm uninstall caraya` removes it for good (a sync \
              would install it again)\n\
-             note: caraya is still in lvpm.toml; `lvpm uninstall caraya --dev` removes it for good \
+             note: caraya is still in lvpm.toml; `lvpm uninstall caraya --group dev` removes it for good \
              (a sync would install it again)\n\
-             note: caraya is still in lvpm.toml; `lvpm uninstall caraya --dev --prefix dest` removes \
+             note: caraya is still in lvpm.toml; `lvpm uninstall caraya --group dev --prefix dest` removes \
              it for good (a sync would install it again)\n\
              note: caraya is still in lvpm.toml; `lvpm uninstall caraya --global` removes it for \
              good (a sync would install it again)\n"
@@ -731,7 +733,6 @@ mod tests {
         for (created_table, dry_run) in [(true, false), (false, false), (true, true)] {
             renderer.render(&Event::ManifestEdited {
                 edit: added(),
-                dev: false,
                 group: Some("ci".into()),
                 created_table,
                 dry_run,
@@ -742,19 +743,18 @@ mod tests {
                 name: "gamma".into(),
                 constraint: ">=1.0".into(),
             },
-            dev: false,
             group: Some("ci".into()),
             created_table: false,
             dry_run: false,
         });
         assert_eq!(
             out.text(),
-            "lvpm.toml: added gamma = \">=1.0\" to [dependency-groups.ci]\n\
-             created [dependency-groups.ci], a new group\n\
-             lvpm.toml: added gamma = \">=1.0\" to [dependency-groups.ci]\n\
-             lvpm.toml would get: gamma = \">=1.0\" [dependency-groups.ci]\n\
-             would create [dependency-groups.ci], a new group\n\
-             lvpm.toml: removed gamma = \">=1.0\" [dependency-groups.ci]\n"
+            "lvpm.toml: added gamma = \">=1.0\" to [dependencies.ci]\n\
+             created [dependencies.ci], a new group\n\
+             lvpm.toml: added gamma = \">=1.0\" to [dependencies.ci]\n\
+             lvpm.toml would get: gamma = \">=1.0\" [dependencies.ci]\n\
+             would create [dependencies.ci], a new group\n\
+             lvpm.toml: removed gamma = \">=1.0\" [dependencies.ci]\n"
         );
         assert_eq!(err.text(), "");
     }
@@ -764,7 +764,6 @@ mod tests {
         let (mut renderer, out, _) = renderer();
         renderer.render(&Event::UninstalledStillListed {
             name: "ci_tools".into(),
-            dev: false,
             group: Some("ci".into()),
             destination: None,
         });
@@ -783,22 +782,22 @@ mod tests {
         });
         assert_eq!(
             in_group,
-            "beta is in [dependency-groups.ci]\nnext: use --group ci: `lvpm uninstall beta --group ci`"
+            "beta is in [dependencies.ci]\nnext: use --group ci: `lvpm uninstall beta --group ci`"
         );
         let in_several = written(&EditError::InOtherTable {
             name: "beta".into(),
             found_in: vec![
                 DependencyTable::Dependencies,
-                DependencyTable::DevDependencies,
+                DependencyTable::Group("dev".to_string()),
                 group("ci"),
             ],
         });
         assert_eq!(
             in_several,
-            "beta is in [dependencies], [dev-dependencies] and [dependency-groups.ci]\n\
+            "beta is in [dependencies], [dependencies.dev] and [dependencies.ci]\n\
              next: `lvpm uninstall beta` removes it from [dependencies]\n\
-             next: `lvpm uninstall beta --dev` removes it from [dev-dependencies]\n\
-             next: `lvpm uninstall beta --group ci` removes it from [dependency-groups.ci]"
+             next: `lvpm uninstall beta --group dev` removes it from [dependencies.dev]\n\
+             next: `lvpm uninstall beta --group ci` removes it from [dependencies.ci]"
         );
     }
 
@@ -810,8 +809,8 @@ mod tests {
         });
         assert_eq!(
             text,
-            "beta is not in [dependency-groups.ci]\n\
-             next: name a package that [dependency-groups.ci] lists, or add it with \
+            "beta is not in [dependencies.ci]\n\
+             next: name a package that [dependencies.ci] lists, or add it with \
              `lvpm install beta --group ci`"
         );
     }
@@ -876,12 +875,12 @@ mod tests {
         );
         assert_eq!(
             next(
-                &DependencyTable::DevDependencies,
+                &DependencyTable::Group("dev".to_string()),
                 Some("second"),
                 Some("--prefix dest")
             ),
             "next: pick a version that runs on LabVIEW 2024 with \
-             `lvpm install omega@VERSION --dev --index second --prefix dest`, \
+             `lvpm install omega@VERSION --group dev --index second --prefix dest`, \
              or raise labview in lvpm.toml"
         );
         assert_eq!(
@@ -915,14 +914,14 @@ mod tests {
             &error,
             "install",
             "gamma@",
-            &DependencyTable::DevDependencies,
+            &DependencyTable::Group("dev".to_string()),
             Some("second"),
             Some("--prefix dest"),
         );
         assert_eq!(
             said.lines().last().unwrap(),
-            "next: run `lvpm install 'gamma@>=0.5' --dev --index second --prefix dest` with the \
-             constraint you mean, or `lvpm install gamma --dev --index second --prefix dest` \
+            "next: run `lvpm install 'gamma@>=0.5' --group dev --index second --prefix dest` with the \
+             constraint you mean, or `lvpm install gamma --group dev --index second --prefix dest` \
              for the newest version"
         );
     }
@@ -931,11 +930,11 @@ mod tests {
     fn a_name_in_the_other_table_is_told_which_flag_to_change() {
         let in_dev = written(&EditError::InOtherTable {
             name: "caraya".into(),
-            found_in: vec![DependencyTable::DevDependencies],
+            found_in: vec![DependencyTable::Group("dev".to_string())],
         });
         assert_eq!(
             in_dev,
-            "caraya is in [dev-dependencies]\nnext: use --dev: `lvpm uninstall caraya --dev`"
+            "caraya is in [dependencies.dev]\nnext: use --group dev: `lvpm uninstall caraya --group dev`"
         );
         let in_normal = written(&EditError::InOtherTable {
             name: "beta".into(),
@@ -951,18 +950,18 @@ mod tests {
     fn the_hint_for_another_table_is_always_an_uninstall_on_the_target_the_user_picked() {
         let in_dev = EditError::InOtherTable {
             name: "caraya".into(),
-            found_in: vec![DependencyTable::DevDependencies],
+            found_in: vec![DependencyTable::Group("dev".to_string())],
         };
         let said = |destination| written_on(&in_dev, destination);
         assert_eq!(
             said(Some("--prefix dest")),
-            "caraya is in [dev-dependencies]\n\
-             next: use --dev: `lvpm uninstall caraya --dev --prefix dest`"
+            "caraya is in [dependencies.dev]\n\
+             next: use --group dev: `lvpm uninstall caraya --group dev --prefix dest`"
         );
         assert_eq!(
             said(Some("--labview-version 2026")),
-            "caraya is in [dev-dependencies]\n\
-             next: use --dev: `lvpm uninstall caraya --dev --labview-version 2026`"
+            "caraya is in [dependencies.dev]\n\
+             next: use --group dev: `lvpm uninstall caraya --group dev --labview-version 2026`"
         );
         let in_normal = EditError::InOtherTable {
             name: "beta".into(),
@@ -970,9 +969,9 @@ mod tests {
         };
         assert_eq!(
             written_on(&in_normal, Some("--global")),
-            "beta is in [dependencies] and [dependency-groups.ci]\n\
+            "beta is in [dependencies] and [dependencies.ci]\n\
              next: `lvpm uninstall beta --global` removes it from [dependencies]\n\
-             next: `lvpm uninstall beta --group ci --global` removes it from [dependency-groups.ci]"
+             next: `lvpm uninstall beta --group ci --global` removes it from [dependencies.ci]"
         );
     }
 
@@ -1109,14 +1108,14 @@ mod tests {
             &EditError::Cancelled,
             "uninstall",
             "caraya",
-            &DependencyTable::DevDependencies,
+            &DependencyTable::Group("dev".to_string()),
             None,
             Some("--prefix dest"),
         );
         assert_eq!(
             text,
             "cancelled; lvpm.toml and lvpm.lock are unchanged\n\
-             next: run `lvpm uninstall caraya --dev --prefix dest` again"
+             next: run `lvpm uninstall caraya --group dev --prefix dest` again"
         );
     }
 
@@ -1167,12 +1166,15 @@ mod tests {
             required_by: vec!["tool".into(), "tests".into(), "app".into()],
             roots: vec![
                 ("app".into(), vec![DependencyTable::Dependencies]),
-                ("tool".into(), vec![DependencyTable::DevDependencies]),
+                (
+                    "tool".into(),
+                    vec![DependencyTable::Group("dev".to_string())],
+                ),
                 ("tests".into(), vec![DependencyTable::Group("ci".into())]),
                 (
                     "both".into(),
                     vec![
-                        DependencyTable::DevDependencies,
+                        DependencyTable::Group("dev".to_string()),
                         DependencyTable::Group("ci".into()),
                     ],
                 ),
@@ -1182,9 +1184,9 @@ mod tests {
             written_on(&error, Some("--prefix dest")),
             "lib is required by installed packages: tool, tests, app\n\
              next: run `lvpm uninstall app --prefix dest`, \
-             `lvpm uninstall tool --dev --prefix dest`, \
+             `lvpm uninstall tool --group dev --prefix dest`, \
              `lvpm uninstall tests --group ci --prefix dest`, \
-             `lvpm uninstall both --dev --prefix dest` \
+             `lvpm uninstall both --group dev --prefix dest` \
              and `lvpm uninstall both --group ci --prefix dest` first"
         );
     }
@@ -1285,7 +1287,7 @@ mod tests {
             let typed = Typed {
                 verb: "install",
                 package,
-                table: &DependencyTable::DevDependencies,
+                table: &DependencyTable::Group("dev".to_string()),
                 index: Some("second"),
                 destination: Some("--prefix dest"),
                 target: Some("--prefix dest"),
@@ -1300,7 +1302,7 @@ mod tests {
         // Typed with a constraint and in another case, it is still the package.
         assert!(
             typed("Omega@>=1.0", &error("omega"))
-                .contains("`lvpm install omega@VERSION --dev --index second --prefix dest`")
+                .contains("`lvpm install omega@VERSION --group dev --index second --prefix dest`")
         );
         // A dependency of what was typed is not saved where that was.
         let said = typed("omega", &error("lib"));
@@ -1309,7 +1311,7 @@ mod tests {
             "{said}"
         );
         assert!(
-            !said.contains("--dev") && !said.contains("--index"),
+            !said.contains("--group dev") && !said.contains("--index"),
             "{said}"
         );
     }
@@ -1439,7 +1441,7 @@ mod tests {
                 "x",
                 None
             ),
-            "next: name a package that [dependency-groups.g h] lists, or add it with \
+            "next: name a package that [dependencies.g h] lists, or add it with \
              `lvpm install 'a b' --group 'g h' --prefix 'a b'`"
         );
         assert_eq!(
@@ -1482,7 +1484,6 @@ mod tests {
         let (mut renderer, out, _) = renderer();
         renderer.render(&Event::UninstalledStillListed {
             name: "a b".into(),
-            dev: false,
             group: Some("g h".into()),
             destination: Some("--prefix 'a b'".into()),
         });

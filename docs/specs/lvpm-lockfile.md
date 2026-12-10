@@ -4,6 +4,11 @@
 **Format:** dev-team specs 14.0.1 · **Status:** gate passed · **Date:** 2026-10-24 ·
 **Depended on by:** [lvpm-tui.md](lvpm-tui.md) · **Builds on:** the `lvpm-core` split specified there
 
+> **Current group model (2026-12-10, #145):** all groups use
+> `[dependencies.<name>]`, including `dev`. They are opt-in and selected with
+> `--group`/`--with`; there are no `--dev` or `--no-dev` flags. The lock format
+> is 4, with inputs stored in `inputs.groups`. Prior formats are unreadable.
+
 ## Intent Description
 
 Today `lvpm.toml` is both what a developer asks for and the only record of
@@ -26,9 +31,9 @@ job instead of being resolved again quietly.
 To make locks correct, locking uses a real dependency solver instead of
 today's greedy "first resolution wins". The solver finds a set that satisfies
 every constraint, or it explains the conflict. The change also adds
-`lvpm add` / `lvpm remove` to edit the manifest, and
-`[dev-dependencies]` for test and CI tooling. The TUI spec builds its project
-mode on these operations. SBOM export is a later, separate spec.
+`lvpm add` / `lvpm remove` to edit the manifest, and named dependency groups
+under `[dependencies.<name>]` for opt-in dependencies. The TUI spec builds its
+project mode on these operations. SBOM export is a later, separate spec.
 
 ## Architecture Specification
 
@@ -43,24 +48,24 @@ this work.
 
 ### Files
 
-- **`lvpm.toml`** (user-owned) gains a `[dev-dependencies]` table with the
-  same syntax as `[dependencies]`. lvpm edits it only through `add` /
-  `remove` / an upgrade whose version a constraint excludes. Each edit
-  changes only the affected entry; comments, key order and formatting stay.
-  A TOML editor that preserves formatting (e.g. `toml_edit`) is used.
+- **`lvpm.toml`** (user-owned) gains named `[dependencies.<name>]` tables
+  with the same dependency syntax as `[dependencies]`. They are edited only
+  through `add` / `remove` / an upgrade whose version a constraint excludes.
+  Each edit changes only the affected entry; comments, key order and
+  formatting stay. A TOML editor that preserves formatting (e.g.
+  `toml_edit`) is used.
 - **`lvpm.lock`** (lvpm-owned, committed) sits beside `lvpm.toml`. It is TOML
   with a header comment saying it is generated and must not be edited. Its
   output is deterministic: packages are sorted by name, there are no
   timestamps, and the same input always gives the same bytes. It contains:
   - a lock-format version;
   - the manifest's `labview` minimum it was resolved for;
-  - the manifest inputs it was resolved from: the direct and dev constraints,
-    and the hosted `[sources]` / `defaults`, so that staleness can be
+  - the manifest inputs it was resolved from: the direct and named-group
+    constraints, and the hosted `[sources]` / `defaults`, so that staleness can be
     detected;
   - per package: name, exact version, SHA-256 (always), the feed MD5 when the
     feed has one, the source it was resolved from (feed URL, or `local`),
-    the package's requirement edges, and whether it is needed only through
-    dev dependencies.
+    the package's requirement edges, and which named groups need it.
 
 ### Resolution (locking)
 
@@ -94,7 +99,7 @@ this work.
 
 The lock is **stale** when it no longer represents the manifest:
 
-- a direct or dev dependency was added or removed;
+- a direct or named-group dependency was added or removed;
 - a constraint no longer admits the locked version;
 - `labview` changed;
 - hosted `[sources]` or `defaults` changed;
@@ -128,7 +133,8 @@ to the per-user `sources.local` do not affect staleness.
 - **Legacy install records:** a package installed before lvpm recorded the
   archive's SHA-256 has no hash to compare. Sync cannot show it is the locked
   archive, so it replaces it from the verified one, even at the same version.
-- **Dev dependencies** are synced by default and skipped with `--no-dev`.
+- **Named groups** are excluded by default and selected with `--group` or
+  `--with`, including `dev` when explicitly defined.
 - Relink, hooks and palette refresh follow today's install rules for the
   destination, including the headless defaults. Uninstalls follow today's
   uninstall rules, including uninstall hooks.
@@ -148,8 +154,8 @@ to the per-user `sources.local` do not affect staleness.
 | `lvpm install` (bare, in a project) | Same as `lvpm sync`, accepting the same flags (incl. `--dry-run`). |
 | `lvpm install <X>[@<c>]` in a project, no explicit destination flag | Same as `lvpm add <X>[@<c>]`. Prints one line saying so. |
 | `lvpm install <X>` with `--global`, `--prefix` or `--labview-version`, or outside a project | Today's additive install with the greedy resolver; no manifest or lock change. |
-| `lvpm add <X>[@<c>] [--dev]` | Write X to `[dependencies]` (or `[dev-dependencies]`). With no constraint, write `">=<resolved>"`, where `<resolved>` is the version the solver picks. Then lock and sync. If locking or syncing fails, `lvpm.toml` and `lvpm.lock` are restored byte for byte. |
-| `lvpm remove <X> [--dev]` | Remove X from the table, then lock and sync. If X is still required by another package, it stays in the lock as a transitive package, and the output says so. |
+| `lvpm add <X>[@<c>] [--group <name>]` | Write X to `[dependencies]` or `[dependencies.<name>]`. With no constraint, write `">=<resolved>"`, where `<resolved>` is the version the solver picks. Then lock and sync. If locking or syncing fails, `lvpm.toml` and `lvpm.lock` are restored byte for byte. |
+| `lvpm remove <X> [--group <name>]` | Remove X from the selected table, then lock and sync. If X is still required by another package, it stays in the lock as a transitive package, and the output says so. |
 | Upgrading as a user action | `lvpm lock --upgrade[-package …]` followed by `lvpm sync`. No separate `update` command. |
 
 `--json` (from the TUI spec) covers these commands too.
@@ -243,8 +249,8 @@ when given. An explicit `--no-locked` flag restores re-locking. `lock`,
 - AC-Y6: `lvpm sync --locked` fails when the lock is missing or stale, and
   changes nothing. `lvpm sync --frozen` syncs from a stale lock without
   re-locking, and fails when there is no lock.
-- AC-Y7: `--no-dev` skips packages needed only by dev dependencies, and
-  uninstalls such packages if they are installed.
+- AC-Y7: an unselected named group is excluded from sync, and its packages
+  are uninstalled if they are installed.
 - AC-Y8: Exact sync applies to the venv, to the headless global destination,
   and to `--global` on a workstation.
 - AC-Y9: Bare `lvpm install` in a project behaves exactly as `lvpm sync` with
@@ -265,8 +271,8 @@ when given. An explicit `--no-locked` flag restores re-locking. `lock`,
 **Manifest editing**
 
 - AC-M1: `lvpm add foo` writes `foo = ">=<resolved>"` to `[dependencies]`,
-  re-locks and syncs. `lvpm add foo@<c>` writes `<c>`. `--dev` targets
-  `[dev-dependencies]`.
+  re-locks and syncs. `lvpm add foo@<c>` writes `<c>`. `--group <name>`
+  targets `[dependencies.<name>]`.
 - AC-M2: `lvpm add` and `lvpm remove` change only the affected entry. Every
   other byte of `lvpm.toml`, comments included, is unchanged.
 - AC-M3: If locking or syncing fails during `add` or `remove`, `lvpm.toml`
@@ -294,10 +300,10 @@ when given. An explicit `--no-locked` flag restores re-locking. `lock`,
 
 | Term | Definition | Status | Source |
 |------|------------|--------|--------|
-| Manifest (`lvpm.toml`) | User-owned file holding the direct and dev dependencies with constraints | `verified` | Stakeholder (uv model) |
+| Manifest (`lvpm.toml`) | User-owned file holding direct dependencies and named groups with constraints | `verified` | Stakeholder (uv model) |
 | Lock (`lvpm.lock`) | lvpm-owned, committed file holding the complete resolved set: exact versions, SHA-256, sources | `verified` | Stakeholder |
 | Direct dependency | Entry in `[dependencies]` | `verified` | Stakeholder |
-| Dev dependency | Entry in `[dev-dependencies]`; synced by default, skipped with `--no-dev` | `unverified` | Roadmap (`docs/roadmap.md`) |
+| Named dependency group | Entry in `[dependencies.<name>]`; opt-in like every other group | `verified` | #145 |
 | Transitive package | Locked package that no manifest table lists | `verified` | Stakeholder |
 | Locking | Running the solver and writing the lock | `unverified` | uv convention |
 | Stale | The lock no longer represents the manifest (see Staleness) | `unverified` | uv convention |
@@ -328,7 +334,7 @@ lvpm's existing docs (see the log).
 | Where sync fetches from | `requires-stakeholder-input` | human | Cache or any configured source, by SHA-256 |
 | Locked local-only package missing elsewhere | `requires-stakeholder-input` | human | Fail with a hint (`cache add` / `sources.local`) |
 | Manifest without `labview` | `requires-stakeholder-input` | human | Refuse to lock |
-| Extras in scope | `requires-stakeholder-input` | human | `[dev-dependencies]` in; NIPM in the lock out; SBOM → own spec later |
+| Extras in scope | `resolved` | #145 | Named groups use `[dependencies.<name>]`; legacy `[dev-dependencies]` is rejected; NIPM is out of the lock |
 | SBOM scope split | `requires-stakeholder-input` | human | Own spec, later |
 | Requirement listed in no source | `requires-stakeholder-input` | human | Warn and lock without it (as installs do today); recorded as unresolved |
 | `sync --dry-run` | `inferable` | inference | Bare `install` = sync "accepting the same flags", and `install --dry-run` exists today. TUI AC-T9 needs a dry-run plan. |
@@ -336,13 +342,12 @@ lvpm's existing docs (see the log).
 | Constraint syntax and shells | `inferable` | inference | Keep `name@constraint`, as `install` already uses it. Document quoting (`"gamma@>=0.5"`) and fail clearly on an empty constraint after `@`. A new flag would be a second syntax for the same thing. |
 | Order relative to the TUI mock gate | `requires-stakeholder-input` | human | Lockfile first: the core extraction and the lockfile are built and merged before, and independently of, the TUI mock sign-off |
 | Lock file format | `inferable` | inference | TOML, deterministic, generated header, as in Cargo.lock and uv.lock. The alternative, JSON, is ruled out by lvpm's TOML-only conventions. |
-| Lock contents | `inferable` | inference | Follows from staleness detection (needs the inputs), "SHA-256 always", "fetch by hash" and `--no-dev` (needs the dev flag). |
+| Lock contents | `inferable` | inference | Follows from staleness detection, integrity checks, and generic group inputs. |
 | Staleness triggers | `inferable` | inference | uv's rules (verified against uv docs). `sources.local` is excluded because it is per user and is not in the manifest. |
 | Prefer locked versions on re-lock | `inferable` | inference | uv behavior. Without it, `--upgrade-package` could not keep other entries stable (AC-U2). |
 | `--no-locked` override name | `inferable` | inference | Every other headless default in lvpm has an explicit override. The name is final unless `/plan` finds a clash. |
 | `lock`/`add`/`remove` exempt from headless `--locked` | `inferable` | inference | They exist to change the lock. Applying `--locked` to them would make them unusable. |
 | Failed add/remove rollback | `inferable` | inference | Mirrors the "manifest unchanged on failure" rule from the TUI-spec answers. A half-applied edit would leave a stale lock in git. |
-| Dev deps default on, `--no-dev` | `inferable` | inference | Exactly as `docs/roadmap.md` specifies. |
 | Constraint kinds | `inferable` | inference | The parser supports exact, `>=` and `*` today. More operators are a separate roadmap item. |
 | Hooks/relink during sync | `inferable` | inference | Sync installs through the existing install path, so its rules (incl. headless) carry over. |
 | Migration of venvs without a lock | `inferable` | inference | The first `lvpm sync`/`install` locks and syncs; packages from earlier `install <x>` runs are listed and removed (exact sync). Headless CI needs the lock committed first, which follows from "locked by default". |

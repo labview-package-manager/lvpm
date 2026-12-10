@@ -50,7 +50,7 @@ pub struct Seed {
     pub source_labview: Option<u32>,
     /// `[dependencies]`: name, constraint as `lvpm.toml` writes it.
     pub deps: Vec<(String, String)>,
-    /// `[dev-dependencies]`.
+    /// `[dependencies.dev]`.
     pub dev_deps: Vec<(String, String)>,
     /// How many packages the source marks as another's dependency and so left out.
     pub skipped: usize,
@@ -283,7 +283,13 @@ fn read_vipm_toml(path: &Path, file: &str) -> anyhow::Result<Seed> {
         version: project.version,
         source_labview,
         deps: as_text(project.dependencies),
-        dev_deps: as_text(project.dev_dependencies),
+        dev_deps: as_text(
+            project
+                .groups
+                .iter()
+                .find(|(name, _)| name == "dev")
+                .map_or_else(Vec::new, |(_, entries)| entries.clone()),
+        ),
         nipm: doc
             .get("nipm")
             .and_then(|nipm| nipm.get("dependencies"))
@@ -443,7 +449,8 @@ fn report_extraction(
 
 /// The text of the new `lvpm.toml`: the skeleton (named and versioned as the seed
 /// says, else after the folder at the first version), then each of the seed's
-/// dependencies, its `[dev-dependencies]` and its `[nipm.dependencies]`.
+/// dependencies, VIPM dev dependencies as the `dev` group, and its
+/// `[nipm.dependencies]`.
 fn manifest_text(root: &Path, year: Option<u32>, seed: &Seed) -> Result<String, InitError> {
     let name = seed
         .name
@@ -451,13 +458,16 @@ fn manifest_text(root: &Path, year: Option<u32>, seed: &Seed) -> Result<String, 
         .unwrap_or_else(|| manifest_edit::folder_name(root));
     let version = seed.version.as_deref().unwrap_or(FIRST_VERSION);
     let mut text = manifest_edit::skeleton(&name, Some(version), year);
-    for (table, entries) in [
-        (DependencyTable::Dependencies, &seed.deps),
-        (DependencyTable::DevDependencies, &seed.dev_deps),
-    ] {
-        for (name, constraint) in entries {
-            text = manifest_edit::set(&text, &table, name, constraint)?;
-        }
+    for (name, constraint) in &seed.deps {
+        text = manifest_edit::set(&text, &DependencyTable::Dependencies, name, constraint)?;
+    }
+    for (name, constraint) in &seed.dev_deps {
+        text = manifest_edit::set(
+            &text,
+            &DependencyTable::Group("dev".to_string()),
+            name,
+            constraint,
+        )?;
     }
     match &seed.nipm {
         Some(nipm) => with_nipm_dependencies(&text, nipm),
@@ -499,7 +509,7 @@ pub struct Imported {
 /// One package as `import` left it in the manifest.
 #[derive(Debug, Clone, Serialize)]
 pub struct ImportedEntry {
-    /// The table, as between brackets: `dependencies`, `dependency-groups.test`.
+    /// The table, as between brackets: `dependencies`, `dependencies.test`.
     pub table: String,
     pub name: String,
     pub constraint: String,
@@ -510,8 +520,8 @@ pub struct ImportedEntry {
 /// `lvpm import FILE`: the packages a VIPM `.vipc` or `vipm.toml` chose, read
 /// as `init --from` reads them, written into the project's `lvpm.toml` (made
 /// when there is none) once. A package goes to `group` when given, else to
-/// the table that already declares it, else `[dependencies]` (a vipm.toml's
-/// dev-dependencies to `[dev-dependencies]`). `all` also takes a `.vipc`'s
+/// the table that already declares it, else `[dependencies]` (a
+/// `vipm.toml`'s dev dependencies to the `dev` group). `all` also takes a `.vipc`'s
 /// packages VIPM lists only as another's dependency. The archives a `.vipc`
 /// holds are extracted into a folder of the project (see [`plan_extraction`]),
 /// and `[sources]` gets a path entry for it. Nothing is installed; with
@@ -554,13 +564,13 @@ pub fn import(
         extract_to,
         std::mem::take(&mut seed.embedded),
     )?;
-    let (before, existing) = match created {
-        true => (None, None),
+    let before = match created {
+        true => None,
         false => {
             // A manifest lvpm cannot read is refused before any edit.
-            let existing = env.read_manifest(&manifest)?;
+            let _existing = env.read_manifest(&manifest)?;
             let text = std::fs::read_to_string(&manifest).map_err(anyhow::Error::from)?;
-            (Some(text), Some(existing))
+            Some(text)
         }
     };
     let mut text = before.clone().unwrap_or_else(|| {
@@ -571,11 +581,11 @@ pub fn import(
         let version = seed.version.as_deref().unwrap_or(FIRST_VERSION);
         manifest_edit::skeleton(&name, Some(version), None)
     });
-    let asked = group.map(|g| DependencyTable::from_flags(false, Some(g)));
+    let asked = group.map(|g| DependencyTable::Group(g.to_string()));
     let mut saved = Vec::new();
     for (default, entries) in [
         (DependencyTable::Dependencies, &seed.deps),
-        (DependencyTable::DevDependencies, &seed.dev_deps),
+        (DependencyTable::Group("dev".to_string()), &seed.dev_deps),
     ] {
         for (name, constraint) in entries {
             let declared = declared(&text, name)?;
@@ -584,9 +594,6 @@ pub fn import(
                 (_, Some((table, _, _))) => table.clone(),
                 _ => default.clone(),
             };
-            if let Some(existing) = &existing {
-                project::refuse_old_form_edit(existing, &table, name)?;
-            }
             // The manifest's own spelling, so a key differing only in case is
             // rewritten, not added beside it.
             let (key, was) = match declared {
@@ -2050,7 +2057,7 @@ build = "x"
             std::fs::read_to_string(&done.manifest).unwrap(),
             "[project]\nname = \"daq-tool\"\nversion = \"0.1.0\"\nlabview = \">=2023\"\n\n\
              [dependencies]\nlabview_open_source_lib_serializer = \"1.2.1.16\"\n\n\
-             [dev-dependencies]\njki_vi_tester = \"3.0.0.1\"\n\n\
+             [dependencies.dev]\njki_vi_tester = \"3.0.0.1\"\n\n\
              [nipm.dependencies]\nni-daqmx-labview-support = \"26.0\"\n"
         );
         assert_eq!(
@@ -2228,7 +2235,7 @@ build = "x"
         let manifest = root.join("lvpm.toml");
         std::fs::write(
             &manifest,
-            "[project]\nname = \"App\" # mine\n\n[dependencies]\nalpha = \"1.0\"\n\n[dependency-groups.test]\nbeta = \">=0.1\"\n",
+            "[project]\nname = \"App\" # mine\n\n[dependencies]\nalpha = \"1.0\"\n\n[dependencies.test]\nbeta = \">=0.1\"\n",
         )
         .unwrap();
         vipc_in(
@@ -2253,7 +2260,7 @@ build = "x"
         assert!(text.contains("alpha = \"2.0\""), "{text}");
         // beta stays in the group that declared it.
         assert!(
-            text.contains("[dependency-groups.test]\nbeta = \"0.2\""),
+            text.contains("[dependencies.test]\nbeta = \"0.2\""),
             "{text}"
         );
         assert!(!text.contains("dep_only"), "{text}");
@@ -2307,14 +2314,14 @@ Alpha = \"1.0\"
         let text = std::fs::read_to_string(&done.manifest).unwrap();
         assert!(text.starts_with("[project]\nname = \"App\""), "{text}");
         assert!(
-            text.contains("[dependency-groups.tools]\nalpha = \"2.0\"\ndep_only = \">=1.0\""),
+            text.contains("[dependencies.tools]\nalpha = \"2.0\"\ndep_only = \">=1.0\""),
             "{text}"
         );
         let _ = std::fs::remove_dir_all(&scratch);
     }
 
     #[test]
-    fn import_into_a_group_written_the_old_way_is_refused_and_writes_nothing() {
+    fn import_into_a_named_group_keeps_its_existing_entries() {
         let (scratch, root) = folder("import-old-group", "App");
         vipc_in(&root, "p.vipc", "23.0", &[("alpha-2.0", true, false)]);
         let manifest = root.join("lvpm.toml");
@@ -2323,43 +2330,46 @@ Alpha = \"1.0\"
         let sink = Recorded::default();
         let env = env_on(&sink, &root);
 
-        let error =
-            import(&env, Path::new("p.vipc"), false, Some("tools"), None, false).unwrap_err();
+        import(&env, Path::new("p.vipc"), false, Some("tools"), None, false).unwrap();
+        let after = project::read(&manifest).unwrap();
+        let group = after
+            .groups
+            .iter()
+            .find(|(name, _)| name == "tools")
+            .unwrap();
         assert_eq!(
-            error.to_string(),
-            "[dependencies.tools] is the lvpm 0.3 form of a group; \
-             rename the header to [dependency-groups.tools], then run this again"
+            group
+                .1
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>(),
+            ["beta", "alpha"]
+        );
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn import_cannot_replace_a_group_with_a_package_of_the_same_name() {
+        let (scratch, root) = folder("import-group-name-collision", "App");
+        vipc_in(&root, "p.vipc", "23.0", &[("tools-1.0", true, false)]);
+        let manifest = root.join("lvpm.toml");
+        let before = "[project]\nname = \"App\"\n\n[dependencies.tools]\nbeta = \"*\"\n";
+        std::fs::write(&manifest, before).unwrap();
+        let sink = Recorded::default();
+        let env = env_on(&sink, &root);
+
+        let error = import(&env, Path::new("p.vipc"), false, None, None, false).unwrap_err();
+        assert!(
+            error.to_string().contains("conflicts with group \"tools\""),
+            "{error:#}"
         );
         assert_eq!(std::fs::read_to_string(&manifest).unwrap(), before);
         let _ = std::fs::remove_dir_all(&scratch);
     }
 
     #[test]
-    fn import_of_a_package_named_like_an_old_form_group_is_refused_and_writes_nothing() {
-        for package in ["tools", "Tools"] {
-            let (scratch, root) = folder("import-old-group-name", "App");
-            let vipc_package = format!("{package}-1.0");
-            vipc_in(&root, "p.vipc", "23.0", &[(&vipc_package, true, false)]);
-            let manifest = root.join("lvpm.toml");
-            let before = "[project]\nname = \"App\"\n\n[dependencies.tools]\nbeta = \"*\"\n";
-            std::fs::write(&manifest, before).unwrap();
-            let sink = Recorded::default();
-            let env = env_on(&sink, &root);
-
-            let error = import(&env, Path::new("p.vipc"), false, None, None, false).unwrap_err();
-            assert_eq!(
-                error.to_string(),
-                "[dependencies.tools] is the lvpm 0.3 form of a group; \
-                 rename the header to [dependency-groups.tools], then run this again"
-            );
-            assert_eq!(std::fs::read_to_string(&manifest).unwrap(), before);
-            let _ = std::fs::remove_dir_all(&scratch);
-        }
-    }
-
-    #[test]
-    fn import_beside_a_group_written_the_old_way_warns_and_leaves_the_group() {
-        let (scratch, root) = folder("import-old-group-warns", "App");
+    fn import_beside_a_named_group_leaves_the_group() {
+        let (scratch, root) = folder("import-beside-group", "App");
         vipc_in(&root, "p.vipc", "23.0", &[("alpha-2.0", true, false)]);
         let manifest = root.join("lvpm.toml");
         let before = "[project]\nname = \"App\"\n\n[dependencies.tools]\nbeta = \"*\"\n";
@@ -2373,13 +2383,6 @@ Alpha = \"1.0\"
         assert_eq!(names, ["alpha"]);
         let beta = ("beta".to_string(), project::Constraint::Any);
         assert_eq!(after.groups, vec![("tools".to_string(), vec![beta])]);
-        let warned: Vec<_> = (sink.events().into_iter())
-            .filter_map(|e| match e {
-                Event::OldFormGroup { group, .. } => Some(group),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(warned, vec!["tools".to_string()]);
         let _ = std::fs::remove_dir_all(&scratch);
     }
 
@@ -2417,7 +2420,7 @@ Alpha = \"1.0\"
             "{:#}",
             import(&env, Path::new("p.vipc"), false, None, None, false).unwrap_err()
         );
-        assert!(err.contains("lvpm 0.3 form of a group"), "{err}");
+        assert!(err.contains("conflicts with group \"tools\""), "{err}");
         assert_eq!(std::fs::read_to_string(&manifest).unwrap(), before);
 
         // A manifest that does not exist yet is created by the write, not before.
@@ -2439,7 +2442,7 @@ Alpha = \"1.0\"
         let manifest = root.join("lvpm.toml");
         std::fs::write(
             &manifest,
-            "[project]\nname = \"App\"\n\n[dependencies]\n\n[dependency-groups.test]\ncaraya = \"1.0\"\n",
+            "[project]\nname = \"App\"\n\n[dependencies]\n\n[dependencies.test]\ncaraya = \"1.0\"\n",
         )
         .unwrap();
         vipc_in(
@@ -2459,14 +2462,14 @@ Alpha = \"1.0\"
         assert_eq!(
             saved,
             [
-                ("dependency-groups.test", "caraya", Some("1.0")),
+                ("dependencies.test", "caraya", Some("1.0")),
                 ("dependencies", "lint", None)
             ]
         );
         // An explicit group wins over both.
         let done = import(&env, Path::new("p.vipc"), false, Some("ci"), None, false).unwrap();
         assert!(
-            (done.saved.iter()).all(|e| e.table == "dependency-groups.ci"),
+            (done.saved.iter()).all(|e| e.table == "dependencies.ci"),
             "{:?}",
             done.saved
         );
@@ -2555,7 +2558,7 @@ Alpha = \"1.0\"
 
         let error = import(&env, Path::new("vipm.toml"), false, None, None, false).unwrap_err();
         assert!(
-            error.to_string().contains("lvpm 0.3 form of a group"),
+            error.to_string().contains("conflicts with group \"tools\""),
             "{error}"
         );
         assert_eq!(std::fs::read_to_string(&manifest).unwrap(), before);

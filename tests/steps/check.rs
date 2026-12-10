@@ -352,7 +352,6 @@ fn manifest_tables(spec: &str) -> String {
     });
     let names = quoted(spec);
     let (table, packages) = match spec.split_once("] ") {
-        Some(("[dependency-groups", _)) => (format!("dependency-groups.{}", names[0]), &names[1..]),
         Some((table, _)) if !table.starts_with("[distribution") => {
             (table.trim_start_matches('[').to_string(), &names[..])
         }
@@ -404,7 +403,7 @@ async fn lock_lists(world: &mut CliWorld, dependency: String, of: String) {
         )
     };
     let lock = format!(
-        "version = 3\nlabview = \"2026\"\n\n[inputs]\ndefaults = false\n\n[inputs.dependencies]\n{of} = \"*\"\n\n{}{}",
+        "version = 4\nlabview = \"2026\"\n\n[inputs]\ndefaults = false\n\n[inputs.dependencies]\n{of} = \"*\"\n\n{}{}",
         package(&of, &[&dependency]),
         package(&dependency, &[]),
     );
@@ -729,7 +728,7 @@ async fn member_links_into_a_package(
     world.install_fixture_packages();
     let table = match declared.as_str() {
         "[dependencies] is empty" => return,
-        d if d.ends_with(" only in [dev-dependencies]") => "dev-dependencies",
+        d if d.ends_with(" only in [dependencies.dev]") => "dependencies.dev",
         d if d.ends_with(" in [dependencies]") => "dependencies",
         other => panic!("no such declaration: {other}"),
     };

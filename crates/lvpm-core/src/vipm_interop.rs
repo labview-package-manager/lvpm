@@ -40,7 +40,12 @@ pub fn read_toml(path: &Path, sink: &dyn EventSink) -> Result<Project> {
         path: path.to_path_buf(),
         unused: c.unused,
         labview: c.project.labview.clone(),
-        dev_dependencies: c.project.dev_dependencies.len(),
+        dev_dependencies: c
+            .project
+            .groups
+            .iter()
+            .find(|(name, _)| name == "dev")
+            .map_or(0, |(_, entries)| entries.len()),
     });
     Ok(c.project)
 }
@@ -49,6 +54,7 @@ pub fn parse_toml(text: &str) -> Result<Converted> {
     let doc: toml::Table = toml::from_str(text)?;
     let mut project = Project::default();
     let mut unused = Vec::new();
+    let mut dev_dependencies = Vec::new();
     for (key, value) in doc {
         match key.as_str() {
             "project" => {
@@ -68,11 +74,11 @@ pub fn parse_toml(text: &str) -> Result<Converted> {
                     project.dependencies.push((name, exact(&key, &s)?));
                 }
             }
-            // shortcut: VIPM has only `dev-dependencies`, so it maps to the group dev; upgrade if VIPM adds named groups.
+            // VIPM's `dev-dependencies` maps to lvpm's ordinary `dev` group.
             "dev-dependencies" => {
                 for (name, v) in table(&key, value)? {
                     let s = string(&key, &name, v)?;
-                    project.dev_dependencies.push((name, exact(&key, &s)?));
+                    dev_dependencies.push((name, exact(&key, &s)?));
                 }
             }
             "nipm" => {
@@ -88,6 +94,9 @@ pub fn parse_toml(text: &str) -> Result<Converted> {
             "build" => unused.extend(table(&key, value)?.keys().map(|k| format!("{key}.{k}"))),
             _ => unused.push(key),
         }
+    }
+    if !dev_dependencies.is_empty() {
+        project.groups.push(("dev".to_string(), dev_dependencies));
     }
     Ok(Converted { project, unused })
 }
@@ -179,10 +188,13 @@ path = "InstrumentControl.vipb"
         );
         assert_eq!(p.nipm, ["ni-daqmx", "ni-visa"]);
         assert_eq!(
-            p.dev_dependencies,
+            p.groups,
             vec![(
-                "caraya".into(),
-                Constraint::Exact(Version::parse("1.4.5.165"))
+                "dev".into(),
+                vec![(
+                    "caraya".into(),
+                    Constraint::Exact(Version::parse("1.4.5.165"))
+                )]
             )]
         );
         assert!(p.sources.is_empty());
@@ -208,7 +220,14 @@ path = "InstrumentControl.vipb"
             deps.iter().map(|(n, _)| n.clone()).collect()
         };
         assert_eq!(names(&c.project.dependencies), ["a"]);
-        assert_eq!(names(&c.project.dev_dependencies), ["b"]);
+        let dev = &c
+            .project
+            .groups
+            .iter()
+            .find(|(name, _)| name == "dev")
+            .unwrap()
+            .1;
+        assert_eq!(names(dev), ["b"]);
         assert!(
             parse_toml("[dev-dependencies]\nb = \">=2.0\"\n").is_err(),
             "exact only"

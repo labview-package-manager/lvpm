@@ -128,8 +128,6 @@ pub struct OpEnv<'a> {
     /// A command can read its manifest more than once; the bare-year warning
     /// is said once per command, for the first manifest that has one.
     bare_year_warned: AtomicBool,
-    /// The same for the old-form group warning.
-    old_form_groups_warned: AtomicBool,
 }
 
 /// What a command does at its destination: reading needs no more than naming
@@ -192,7 +190,6 @@ impl<'a> OpEnv<'a> {
             github: GitHub::default(),
             oci: Arc::new(Oci::default()),
             bare_year_warned: AtomicBool::new(false),
-            old_form_groups_warned: AtomicBool::new(false),
         }
     }
 
@@ -526,16 +523,6 @@ impl<'a> OpEnv<'a> {
                         year: year.clone(),
                     });
                 }
-                if !project.old_form_groups.is_empty()
-                    && !self.old_form_groups_warned.swap(true, Ordering::Relaxed)
-                {
-                    for group in &project.old_form_groups {
-                        self.sink.emit(Event::OldFormGroup {
-                            path: path.to_path_buf(),
-                            group: group.clone(),
-                        });
-                    }
-                }
                 Ok(project)
             }
         }
@@ -841,8 +828,10 @@ mod tests {
         use crate::project::Constraint::Any;
         let project = Project {
             dependencies: vec![("a".to_string(), Any)],
-            dev_dependencies: vec![("d".to_string(), Any)],
-            groups: vec![("ci".to_string(), vec![("g".to_string(), Any)])],
+            groups: vec![
+                ("dev".to_string(), vec![("d".to_string(), Any)]),
+                ("ci".to_string(), vec![("g".to_string(), Any)]),
+            ],
             ..Project::default()
         };
         let own = ["new".to_string()];

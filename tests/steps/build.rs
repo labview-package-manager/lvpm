@@ -810,9 +810,9 @@ async fn library_requiring(
     library_depending_on(world, name, version).await;
 }
 
-#[given(regex = r#"^"([^"]+)" ([\d.]+) only in \[dev-dependencies\]$"#)]
+#[given(regex = r#"^"([^"]+)" ([\d.]+) only in \[dependencies\.dev\]$"#)]
 async fn only_a_dev_dependency(world: &mut CliWorld, name: String, version: String) {
-    world.set(&["dev-dependencies"], &name, version);
+    world.set(&["dependencies", "dev"], &name, version);
 }
 
 #[given("lvpm.lock is current")]

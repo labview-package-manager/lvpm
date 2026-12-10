@@ -17,17 +17,22 @@ Amended on 2026-11-23 (labview-package-manager/lvpm#44): a bare
 names that form, instead of being an error, so a 0.3 manifest keeps working.
 `package.toml` in a `.lvpkg` still refuses it.
 
-Amended on 2026-11-24 (labview-package-manager/lvpm#45): decision 7 still
-writes groups as `[dependency-groups.<name>]`, but lvpm 0.3's
+Amended on 2026-11-24 (labview-package-manager/lvpm#45): lvpm 0.3's
 `[dependencies.<name>]` (a table with none of a line's keys) is read as that
-group, and `[dependencies.dev]` as `[dev-dependencies]`, with a warning that
-names the header to write. An edit to a group in the old form is refused
-until the header is renamed.
+group, with a warning that names the header to write. An edit to a group in
+the old form is refused until the header is renamed.
 
 Amended on 2026-11-26 (labview-package-manager/lvpm#68): a group may take in
 others with `include-groups = [...]`, as PEP 735 has it, and `lvpm install`
 and `sync` select groups with `--with`, `--without` and `--only`. The
 expansion happens at sync time; the lock records each group's own lines.
+
+Amended on 2026-12-10 (labview-package-manager/lvpm#145): every group,
+including `dev`, is ordinary and uses `[dependencies.<name>]`. No group is
+implicit, and there are no dev-specific CLI flags. `[dependency-groups]` and
+`[dev-dependencies]` in `lvpm.toml` are rejected with migration guidance;
+VIPM's `[dev-dependencies]` remains valid in `vipm.toml` and converts to
+`[dependencies.dev]`.
 
 ## Context
 
@@ -73,13 +78,12 @@ lvpm has no users yet, so no names need a migration.
    `repository` and `top-level-library` match `vipm.toml`. `labview` stays
    different from VIPM's `labview-version`, because it is a minimum and not one
    version.
-6. **Dependencies stay in `[dependencies]` and `[dev-dependencies]`.**
+6. **Dependencies stay in `[dependencies]` and named tables.**
    `[distribution]` does not get a second list.
-7. **Dependency groups.** `[dev-dependencies]` stays, spelled as in
-   `vipm.toml`, and is the group `dev`. Other groups go in
-   `[dependency-groups.<name>]`, the way uv uses PEP 735 groups (for example
-   `ci`). A `[dependency-groups.dev]` table is an error, so `dev` has one
-   spelling. Groups use the `[dependencies]` syntax. Slice S11 adds them.
+7. **Dependency groups.** Every group, including `dev`, uses
+   `[dependencies.<name>]`, the way uv uses PEP 735 groups (for example
+   `ci`). Groups use the `[dependencies]` syntax. Slice S11 adds named
+   groups; they are opt-in and `dev` has no special behavior.
 8. **Paths are relative and explicit.** Every path in `lvpm.toml`, including
    `top-level-library` and a `.lvproj`, is relative to the folder that holds
    `lvpm.toml`, uses forward slashes, and must stay inside that folder. lvpm
@@ -114,10 +118,10 @@ build-spec = "Motion PPL"
 ```
 
 ```toml
-[dev-dependencies]                   # the group "dev"
+[dependencies.dev]                   # the group "dev"
 jki_lib_caraya = "*"
 
-[dependency-groups.ci]
+[dependencies.ci]
 hexagon_ci_tools = "*"
 ```
 
@@ -132,6 +136,7 @@ hexagon_ci_tools = "*"
 - S11 changes the lockfile's per-package `dev = true` into a list of groups,
   before any lockfile is public.
 - `lvpm launch` keeps taking the `.lvproj` as an argument.
-- A `vipm.toml` and an `lvpm.toml` side by side share `[project]`,
-  `[dependencies]` and `[dev-dependencies]`. Only the LabVIEW key and the
+- A `vipm.toml` and an `lvpm.toml` side by side share `[project]` and
+  `[dependencies]`; VIPM's `[dev-dependencies]` converts to `[dependencies.dev]`.
+  Only the LabVIEW key and the
   packaging table differ, and both differ on purpose.

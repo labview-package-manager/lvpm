@@ -123,9 +123,9 @@ async fn dependencies_hold_only_alpha(world: &mut CliWorld) {
     world.write_manifest_as_before(&BACKGROUND.replace(BETA_LINE, ""));
 }
 
-#[given("the manifest has no [dev-dependencies] table")]
+#[given("the manifest has no [dependencies.dev] table")]
 async fn no_dev_dependencies_table(world: &mut CliWorld) {
-    assert!(!world.manifest.before.contains("[dev-dependencies]"));
+    assert!(!world.manifest.before.contains("[dependencies.dev]"));
 }
 
 #[given("\"beta\" = \">=1.0\"  # pinned for DQMH")]
@@ -151,10 +151,14 @@ async fn invalid_manifest(world: &mut CliWorld) {
     world.manifest.broken_line = Some(line);
 }
 
-#[given(expr = "[dev-dependencies] {string} = {string}")]
-async fn dev_dependency_entry(world: &mut CliWorld, name: String, constraint: String) {
-    let text = format!("{BACKGROUND}\n[dev-dependencies]\n{name} = \"{constraint}\"\n");
-    world.write_manifest_as_before(&text);
+#[given(regex = r#"^\[dependencies\.([\w-]+)\] "([^"]+)" = "([^"]*)"$"#)]
+async fn group_dependency_entry(
+    world: &mut CliWorld,
+    group: String,
+    name: String,
+    constraint: String,
+) {
+    world.depend(DependencyTable::Group(group), &name, &constraint);
 }
 
 #[when(expr = "{string} = {string} is written to [dependencies]")]
@@ -167,7 +171,12 @@ async fn written_to_dependencies(world: &mut CliWorld, name: String, constraint:
 #[when(expr = "{string} = {string} is written as a dev dependency")]
 async fn written_as_dev_dependency(world: &mut CliWorld, name: String, constraint: String) {
     world.edit(|path| {
-        manifest_edit::set_file(path, &DependencyTable::DevDependencies, &name, &constraint)
+        manifest_edit::set_file(
+            path,
+            &DependencyTable::Group("dev".to_string()),
+            &name,
+            &constraint,
+        )
     });
 }
 
@@ -280,13 +289,13 @@ async fn dependencies_present_and_empty(world: &mut CliWorld) {
     assert_eq!(project.dependencies, vec![]);
 }
 
-#[then("a [dev-dependencies] table with that entry is appended and nothing else changed")]
+#[then("a [dependencies.dev] table with that entry is appended and nothing else changed")]
 async fn dev_table_appended(world: &mut CliWorld) {
     let after = world.edited_text();
     let appended = after
         .strip_prefix(world.manifest.before.as_str())
         .unwrap_or_else(|| panic!("the file does not start with what it had: {after}"));
-    assert_eq!(appended, "\n[dev-dependencies]\ncaraya = \">=1.0\"\n");
+    assert_eq!(appended, "\n[dependencies.dev]\ncaraya = \">=1.0\"\n");
 }
 
 #[then("that line reads \"beta\" = \">=2.0\"  # pinned for DQMH")]
@@ -341,7 +350,12 @@ async fn caraya_is_a_dev_dependency(world: &mut CliWorld) {
         Err(why) => panic!("reading failed: {why}"),
     };
     assert_eq!(
-        project.dev_dependencies,
+        project
+            .groups
+            .iter()
+            .find(|(name, _)| name == "dev")
+            .map(|(_, entries)| entries.as_slice())
+            .unwrap_or_default(),
         [("caraya".to_string(), Constraint::Any)]
     );
     assert!(
@@ -386,7 +400,7 @@ async fn a_project_with_a_dependency_line(world: &mut CliWorld, line: String) {
 
 #[given(regex = r"^a project whose lvpm\.toml has the dev dependency line (.+)$")]
 async fn a_project_with_a_dev_dependency_line(world: &mut CliWorld, line: String) {
-    world.write_dependency_line("dev-dependencies", &line);
+    world.write_dependency_line("dependencies.dev", &line);
 }
 
 #[given(
@@ -492,8 +506,8 @@ async fn the_group_project(world: &mut CliWorld) {
 /// `lvpm.toml has <header> <entries>; <header> <entries>`: entries are
 /// `"name" "constraint"` separated by `,`, or `empty`. Anything else is a raw
 /// TOML line, so a table can be written wrongly on purpose. `[dependencies]`
-/// and `[dev-dependencies]` are merged into the Background's tables, every
-/// other table is appended. The tables may be followed by `and a current
+/// and `[dependencies.<name>]` are merged into the Background's tables. The
+/// tables may be followed by `and a current
 /// lvpm.lock` or `and lvpm.lock holds "name" version`: the project is then
 /// locked, and noted as it is. Or by `, <a current|a stale|no> lvpm.lock, and
 /// <what dest holds>`, which is [`lock_and_dest`].
@@ -503,18 +517,28 @@ async fn the_group_project(world: &mut CliWorld) {
 async fn the_manifest_has_tables(world: &mut CliWorld, tables: String, then_locked: String) {
     for table in tables.split(';').map(str::trim) {
         let (header, entries) = table.split_once(' ').expect("a header and its entries");
-        let lines = entries
+        let lines: Vec<&str> = entries
             .split(',')
             .map(str::trim)
-            .filter(|line| *line != "empty");
-        let merged = match header {
-            "[dependencies]" => Some(DependencyTable::Dependencies),
-            "[dev-dependencies]" => Some(DependencyTable::DevDependencies),
-            _ => None,
+            .filter(|line| *line != "empty")
+            .collect();
+        let merged = if header == "[dependencies]" {
+            Some(DependencyTable::Dependencies)
+        } else {
+            header
+                .strip_prefix("[dependencies.")
+                .and_then(|group| group.strip_suffix(']'))
+                .filter(|group| {
+                    !group.is_empty()
+                        && group
+                            .chars()
+                            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
+                })
+                .map(|group| DependencyTable::Group(group.to_string()))
         };
         let Some(merged) = merged else {
             let mut text = format!("{}\n{header}\n", world.manifest_text());
-            for line in lines {
+            for line in &lines {
                 match ENTRY.captures(line) {
                     Some(entry) => text.push_str(&format!("{} = \"{}\"\n", &entry[1], &entry[2])),
                     None => text.push_str(&format!("{line}\n")),
@@ -523,10 +547,37 @@ async fn the_manifest_has_tables(world: &mut CliWorld, tables: String, then_lock
             std::fs::write(world.manifest_path(), text).expect("write the manifest");
             continue;
         };
-        for line in lines {
+        if lines.is_empty()
+            && let DependencyTable::Group(group) = &merged
+        {
+            let group_header = format!("[dependencies.{group}]");
+            let text = world.manifest_text();
+            if !text.lines().any(|line| line.trim() == group_header) {
+                let separator = if text.ends_with('\n') { "\n" } else { "\n\n" };
+                std::fs::write(
+                    world.manifest_path(),
+                    format!("{text}{separator}{group_header}\n"),
+                )
+                .expect("write the empty group");
+            }
+        }
+        for line in &lines {
             let entry = ENTRY.captures(line).expect("a name and a constraint");
             world.depend(merged.clone(), &entry[1], &entry[2]);
         }
+    }
+
+    #[given(regex = r#"^lvpm\.toml contains legacy \[dev-dependencies\] "([^"]+)" "([^"]+)"$"#)]
+    async fn the_manifest_contains_legacy_dev_dependencies(
+        world: &mut CliWorld,
+        name: String,
+        constraint: String,
+    ) {
+        let mut text = world.manifest_text();
+        text.push_str(&format!(
+            "\n[dev-dependencies]\n{name} = \"{constraint}\"\n"
+        ));
+        std::fs::write(world.manifest_path(), text).expect("write the legacy manifest");
     }
     if let Some((lock, dest)) = then_locked
         .trim_start_matches([',', ' '])
@@ -579,16 +630,14 @@ fn lock_and_dest(world: &mut CliWorld, lock: &str, dest: &str) {
 static QUOTED_AND_VERSION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#""([^"]+)" (\S+)"#).expect("the pattern"));
 
-/// The group table of a `lvpm.toml ... [dependency-groups.<name>]` step.
+/// The group table of a `lvpm.toml ... [dependencies.<name>]` step.
 fn group(name: &str) -> DependencyTable {
     DependencyTable::Group(name.to_string())
 }
 
 // ---- dependency groups: changing a manifest as a person would ----
 
-#[given(
-    regex = r#"^lvpm\.toml now also lists \[dependency-groups\.([\w-]+)\] "([^"]+)" "([^"]*)"$"#
-)]
+#[given(regex = r#"^lvpm\.toml now also lists \[dependencies\.([\w-]+)\] "([^"]+)" "([^"]*)"$"#)]
 async fn a_group_gains_an_entry(
     world: &mut CliWorld,
     name: String,
@@ -598,7 +647,7 @@ async fn a_group_gains_an_entry(
     world.depend(group(&name), &entry, &constraint);
 }
 
-#[given(regex = r#"^lvpm\.toml gives \[dependency-groups\.([\w-]+)\] "([^"]+)" "([^"]*)"$"#)]
+#[given(regex = r#"^lvpm\.toml gives \[dependencies\.([\w-]+)\] "([^"]+)" "([^"]*)"$"#)]
 async fn a_group_entry_changes(
     world: &mut CliWorld,
     name: String,
@@ -608,17 +657,17 @@ async fn a_group_entry_changes(
     world.depend(group(&name), &entry, &constraint);
 }
 
-#[given(regex = r#"^lvpm\.toml no longer lists \[dependency-groups\.([\w-]+)\] "([^"]+)"$"#)]
+#[given(regex = r#"^lvpm\.toml no longer lists \[dependencies\.([\w-]+)\] "([^"]+)"$"#)]
 async fn a_group_loses_an_entry(world: &mut CliWorld, name: String, entry: String) {
     manifest_edit::remove_file(&world.manifest_path(), &group(&name), &entry)
         .expect("remove the entry from the manifest");
 }
 
 /// The group's table goes, from its header to the next table or the end.
-#[given(regex = r"^lvpm\.toml has no \[dependency-groups\.([\w-]+)\] table$")]
+#[given(regex = r"^lvpm\.toml has no \[dependencies\.([\w-]+)\] table$")]
 async fn a_group_table_goes(world: &mut CliWorld, name: String) {
     let text = world.manifest_text();
-    let header = format!("[dependency-groups.{name}]");
+    let header = format!("[dependencies.{name}]");
     let from = text
         .find(&header)
         .expect("the group's table is in the manifest");
@@ -637,12 +686,16 @@ async fn a_group_table_goes(world: &mut CliWorld, name: String) {
 /// dependencies need a package.
 #[given(regex = r#"^an lvpm\.lock in format 1 with "([^"]+)" marked dev = true$"#)]
 async fn a_format_1_lock(world: &mut CliWorld, dev_dependency: String) {
-    world.depend(DependencyTable::DevDependencies, &dev_dependency, "*");
+    world.depend(
+        DependencyTable::Group("dev".to_string()),
+        &dev_dependency,
+        "*",
+    );
     world.lock_the_project();
     let text = String::from_utf8(world.lock_bytes().expect("`lvpm lock` wrote a lock"))
         .expect("lvpm.lock is text");
     let old = text
-        .replacen("version = 3\n", "version = 1\n", 1)
+        .replacen("version = 4\n", "version = 1\n", 1)
         .replace("groups = [\"dev\"]", "dev = true");
     assert!(old.contains("dev = true"), "nothing is dev only:\n{text}");
     std::fs::write(world.lock_path(), old).expect("write the old lock");
@@ -706,11 +759,11 @@ async fn the_lock_gives_groups(world: &mut CliWorld, wanted: String) {
     assert!(seen > 0, "no package named in: {wanted}");
 }
 
-#[then(regex = r#"^\[dependency-groups\.([\w-]+)\] says "([^"]+)" = "([^"]*)"$"#)]
+#[then(regex = r#"^\[dependencies\.([\w-]+)\] says "([^"]+)" = "([^"]*)"$"#)]
 async fn the_group_says(world: &mut CliWorld, name: String, entry: String, constraint: String) {
     let manifest: toml::Table = world.manifest_text().parse().expect("the manifest is TOML");
     assert_eq!(
-        manifest["dependency-groups"][&name][&entry].as_str(),
+        manifest["dependencies"][&name][&entry].as_str(),
         Some(constraint.as_str()),
         "{manifest:?}"
     );
@@ -742,7 +795,7 @@ async fn fails_saying_out_of_date_in_full(world: &mut CliWorld, said: String) {
 #[then("the command fails saying the lock format is outdated")]
 async fn fails_saying_the_format_is_outdated(world: &mut CliWorld) {
     world.assert_failed();
-    let said = "the lock format is outdated (this lvpm writes format 3)";
+    let said = "the lock format is outdated (this lvpm writes format 4)";
     assert!(
         world.printed().contains(said),
         "{said:?} is not in:\n{}",

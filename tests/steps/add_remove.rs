@@ -92,9 +92,15 @@ fn set_up_project(sandbox: &Sandbox, name: &str, constraint: &str) {
 /// What a `[table]` of the manifest has: each name with its constraint.
 fn entries_of(manifest: &str, table: &str) -> Vec<(String, String)> {
     let parsed: toml::Table = manifest.parse().expect("the manifest is TOML");
-    parsed
-        .get(table)
-        .and_then(toml::Value::as_table)
+    let entries = match table {
+        "dependencies.dev" => parsed
+            .get("dependencies")
+            .and_then(toml::Value::as_table)
+            .and_then(|dependencies| dependencies.get("dev"))
+            .and_then(toml::Value::as_table),
+        _ => parsed.get(table).and_then(toml::Value::as_table),
+    };
+    entries
         .map(|entries| {
             entries
                 .iter()
@@ -290,12 +296,21 @@ async fn a_dev_dependency_locked_and_synced(
     name: String,
     constraint: String,
 ) {
-    also_depend_on(world, DependencyTable::DevDependencies, name, constraint);
+    also_depend_on(
+        world,
+        DependencyTable::Group("dev".to_string()),
+        name,
+        constraint,
+    );
 }
 
 #[given(regex = r#"^dev dependency "([^"]+)" "([^"]*)"$"#)]
 async fn a_dev_dependency(world: &mut CliWorld, name: String, constraint: String) {
-    world.depend(DependencyTable::DevDependencies, &name, &constraint);
+    world.depend(
+        DependencyTable::Group("dev".to_string()),
+        &name,
+        &constraint,
+    );
     world.note_state();
 }
 
@@ -612,13 +627,6 @@ async fn the_manifest_says_and_the_output_says_updated(
     world.assert_said(&format!("lvpm.toml was updated: {name} \""));
 }
 
-#[then(regex = r#"^\[dev-dependencies\] says "([^"]+)" = "([^"]*)"$"#)]
-async fn the_dev_table_says(world: &mut CliWorld, name: String, constraint: String) {
-    world.assert_succeeded();
-    let entries = entries_of(&world.manifest_text(), "dev-dependencies");
-    assert!(entries.contains(&(name, constraint)), "{entries:?}");
-}
-
 #[then(regex = r#"^\[dependencies\] itself has the "([^"]+)" line$"#)]
 async fn the_dependencies_table_itself_has(world: &mut CliWorld, name: String) {
     world.assert_succeeded();
@@ -772,26 +780,14 @@ async fn gone_from_the_lock_and_dest(world: &mut CliWorld, name: String) {
     assert!(!world.is_installed(&name), "{name} is still installed");
 }
 
-#[then(regex = r#"^"([^"]+)" is gone from \[dev-dependencies\]$"#)]
-async fn gone_from_the_dev_table(world: &mut CliWorld, name: String) {
+#[then(regex = r#"^"([^"]+)" is gone from \[dependencies\.([\w-]+)\]$"#)]
+async fn gone_from_the_group_table(world: &mut CliWorld, name: String, group: String) {
     world.assert_succeeded();
-    let entries = entries_of(&world.manifest_text(), "dev-dependencies");
+    let entries = group_entries(&world.manifest_text(), &group);
     assert!(
         entries.iter().all(|(entry, _)| *entry != name),
         "{entries:?}"
     );
-}
-
-#[then(regex = r#"^"([^"]+)" is gone from \[dev-dependencies\], lvpm\.lock and dest$"#)]
-async fn gone_from_the_dev_table_the_lock_and_dest(world: &mut CliWorld, name: String) {
-    world.assert_succeeded();
-    let entries = entries_of(&world.manifest_text(), "dev-dependencies");
-    assert!(
-        entries.iter().all(|(entry, _)| *entry != name),
-        "{entries:?}"
-    );
-    assert!(!world.is_locked(&name), "{name} is still locked");
-    assert!(!world.is_installed(&name), "{name} is still installed");
 }
 
 #[then(regex = r#"^"([^"]+)" stays in lvpm\.lock and dest$"#)]
@@ -888,14 +884,14 @@ async fn fails_naming_an_archive_that_would_not_unpack(world: &mut CliWorld, nam
 }
 
 #[then(
-    regex = r#"^the command fails saying "([^"]+)" is in \[dev-dependencies\] and to use --dev$"#
+    regex = r#"^the command fails saying "([^"]+)" is in \[dependencies\.dev\] and to use --group dev$"#
 )]
 async fn fails_pointing_to_dev(world: &mut CliWorld, name: String) {
     world.assert_failed();
     let printed = printed_plain(world);
-    let said = format!("{name} is in [dev-dependencies]");
+    let said = format!("{name} is in [dependencies.dev]");
     assert!(printed.contains(&said), "{said:?} is not in:\n{printed}");
-    assert!(printed.contains("use --dev"), "{printed}");
+    assert!(printed.contains("use --group dev"), "{printed}");
 }
 
 #[then(regex = r#"^the command fails saying "([^"]+)" is in (\[[^\]]+\])$"#)]
@@ -1124,11 +1120,11 @@ async fn a_current_lock(world: &mut CliWorld) {
     world.note_the_project();
 }
 
-/// The entries of `[dependency-groups.<group>]`, none when the manifest has no such table.
+/// The entries of `[dependencies.<group>]`, none when the manifest has no such table.
 fn group_entries(manifest: &str, group: &str) -> Vec<(String, String)> {
     let parsed: toml::Table = manifest.parse().expect("the manifest is TOML");
     parsed
-        .get("dependency-groups")
+        .get("dependencies")
         .and_then(|groups| groups.get(group))
         .and_then(toml::Value::as_table)
         .map(|entries| {
@@ -1150,8 +1146,8 @@ async fn fails_naming_a_phrase(world: &mut CliWorld, said: String) {
     assert!(printed.contains(&said), "{said:?} is not in:\n{printed}");
 }
 
-#[then(regex = r#"^the manifest-edited event has "dev": (true|false) and "group": "([^"]+)"$"#)]
-async fn the_manifest_edited_event_has(world: &mut CliWorld, dev: String, group: String) {
+#[then(regex = r#"^the manifest-edited event has "group": "([^"]+)"$"#)]
+async fn the_manifest_edited_event_has(world: &mut CliWorld, group: String) {
     world.assert_succeeded();
     let events: Vec<serde_json::Value> = world
         .output()
@@ -1163,7 +1159,6 @@ async fn the_manifest_edited_event_has(world: &mut CliWorld, dev: String, group:
         .iter()
         .find(|event| event["event"] == "manifest_edited")
         .unwrap_or_else(|| panic!("no manifest_edited event in {events:?}"));
-    assert_eq!(edited["data"]["dev"], dev == "true", "{edited}");
     assert_eq!(edited["data"]["group"], group, "{edited}");
 }
 
@@ -1195,7 +1190,7 @@ async fn the_same_result_as_another_command(world: &mut CliWorld, other: String)
     );
 }
 
-#[then(regex = r#"^"([^"]+)" is gone from \[dependency-groups\.([\w-]+)\], lvpm\.lock and dest$"#)]
+#[then(regex = r#"^"([^"]+)" is gone from \[dependencies\.([\w-]+)\], lvpm\.lock and dest$"#)]
 async fn gone_from_the_group_the_lock_and_dest(world: &mut CliWorld, name: String, group: String) {
     world.assert_succeeded();
     let entries = group_entries(&world.manifest_text(), &group);

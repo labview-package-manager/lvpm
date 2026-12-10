@@ -370,7 +370,11 @@ async fn source_lists_again(
 
 #[given(regex = r#"^the project dev-depends on "([^"]+)" "([^"]*)"$"#)]
 async fn dev_depends_on(world: &mut CliWorld, name: String, constraint: String) {
-    world.depend(DependencyTable::DevDependencies, &name, &constraint);
+    world.depend(
+        DependencyTable::Group("dev".to_string()),
+        &name,
+        &constraint,
+    );
 }
 
 #[given(regex = r#"^the project depends on "([^"]+)" "([^"]*)" pinned to "([^"]+)"$"#)]
@@ -386,7 +390,7 @@ async fn dev_depends_on_pinned(
     source: String,
 ) {
     world.depend_pinned(
-        DependencyTable::DevDependencies,
+        DependencyTable::Group("dev".to_string()),
         &name,
         &constraint,
         &source,

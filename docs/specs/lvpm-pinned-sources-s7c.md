@@ -27,7 +27,7 @@ a pin makes the lock stale.
 
 **The manifest.** `index = "<name>"` joins `version` and `github` on a
 table-form line in `[dependencies]`, `[dev-dependencies]` and every
-`[dependency-groups.<group>]`. `<name>` is a key of `[sources]` whose value is
+`[dependencies.<group>]`. `<name>` is a key of `[sources]` whose value is
 an index URL. `defaults`, `min-age-days` and any name `[sources]` lacks are
 refused when the manifest is read, naming the line and the source.
 `Project` gains `source_pins: BTreeMap<String, String>` (name as written → source
@@ -60,7 +60,7 @@ absent when no line has a pin, so every existing lock keeps its bytes, and no
 existing manifest can hold a pin (today `index` is refused). Each locked
 package already records its source URL, so `sync` is unchanged.
 
-**`lvpm add --index <name>`.** A new flag on `add`, valid with `--dev` and
+**`lvpm add --index <name>`.** A new flag on `add`, valid with `--group` and
 `--group`. It writes the table form `{ version = "...", index = "<name>" }`,
 or sets `index` on a line that is already a table. Without `--index`, `add`
 on a table line changes only `version` and keeps `index` (ADR 4

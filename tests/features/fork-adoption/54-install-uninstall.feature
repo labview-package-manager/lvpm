@@ -108,15 +108,15 @@ Feature: install and uninstall are the project commands
     When I run "lvpm uninstall alpha --with-deps --prefix dest"
     Then "alpha" is gone from lvpm.toml, lvpm.lock and dest
 
-  Scenario: uninstall --dev takes a dev dependency out
+  Scenario: uninstall --group dev takes a dev dependency out
     Given dev dependency "caraya" ">=1.0", locked and synced
-    When I run "lvpm uninstall caraya --dev --prefix dest"
-    Then "caraya" is gone from [dev-dependencies], lvpm.lock and dest
+    When I run "lvpm uninstall caraya --group dev --prefix dest"
+    Then "caraya" is gone from [dependencies.dev], lvpm.lock and dest
 
   Scenario: uninstall --group takes a package out of that group
-    Given lvpm.toml has [dependency-groups.test] "caraya" "*", a current lvpm.lock, and dest synced with "--group test"
+    Given lvpm.toml has [dependencies.test] "caraya" "*", a current lvpm.lock, and dest synced with "--group test"
     When I run "lvpm uninstall caraya --group test --prefix dest"
-    Then "caraya" is gone from [dependency-groups.test], lvpm.lock and dest
+    Then "caraya" is gone from [dependencies.test], lvpm.lock and dest
 
   Scenario Outline: uninstall from the wrong table names the right one
     Given <given>
@@ -129,15 +129,15 @@ Feature: install and uninstall are the project commands
 
     Examples:
       | given                                                                                                      | flag       | table                    |
-      | dev dependency "caraya" ">=1.0", locked and synced                                                         |            | [dev-dependencies]       |
-      | lvpm.toml has [dependency-groups.test] "caraya" "*", a current lvpm.lock, and dest synced with "--group test" | --dev      | [dependency-groups.test] |
-      | the project also depends on "caraya" "*", locked and synced                                                | --dev      | [dependencies]           |
+      | dev dependency "caraya" ">=1.0", locked and synced                                                         |            | [dependencies.dev]       |
+      | lvpm.toml has [dependencies.test] "caraya" "*"; [dependencies.dev] empty, a current lvpm.lock, and dest synced with "--group test" | --group dev | [dependencies.test] |
+      | lvpm.toml has [dependencies.dev] empty; [dependencies] "caraya" "*", a current lvpm.lock, and "caraya" 1.0 installed in dest | --group dev | [dependencies] |
 
   Scenario: a package listed in two tables comes out of one
     Given the project also depends on "caraya" "*", locked and synced
     And dev dependency "caraya" ">=1.0", locked and synced
-    When I run "lvpm uninstall caraya --dev --prefix dest"
-    Then "caraya" is gone from [dev-dependencies]
+    When I run "lvpm uninstall caraya --group dev --prefix dest"
+    Then "caraya" is gone from [dependencies.dev]
     And "caraya" stays in lvpm.lock and dest
 
   Scenario: uninstall of an installed name the project does not list names --no-project
@@ -202,14 +202,14 @@ Feature: install and uninstall are the project commands
 
     Examples:
       | args                                          | flag         |
-      | alpha --dev --no-project --prefix dest        | --dev        |
+      | alpha --group dev --no-project --prefix dest        | --group      |
       | alpha --group test --no-project --prefix dest | --group      |
       | alpha --dry-run --no-project --prefix dest    | --dry-run    |
       | alpha --no-linkfix --no-project --prefix dest | --no-linkfix |
       | alpha --relink --no-project --prefix dest     | --relink     |
       | alpha --hooks --no-project --prefix dest      | --hooks      |
       | --all --dry-run --prefix dest                 | --dry-run    |
-      | --all --dev --prefix dest                     | --dev        |
+      | --all --group dev --prefix dest                     | --group      |
 
   Scenario: a direct uninstall of a listed package says it is still listed
     When I run "lvpm uninstall alpha --no-project --prefix dest"
@@ -259,15 +259,15 @@ Feature: install and uninstall are the project commands
     And I run "lvpm uninstall lib --prefix dest"
     Then "app" and "lib" are gone from lvpm.toml, lvpm.lock and dest
 
-  Scenario: a root in [dev-dependencies] is named with --dev, and following the next line works
+  Scenario: a root in [dependencies.dev] is named with --group dev, and following the next line works
     Given dev dependency "app" "*", locked and synced
     When I run "lvpm uninstall lib --prefix dest"
     Then the command fails with: lib is required by installed packages: app
-    And the error's next line says to run "lvpm uninstall app --dev" first
-    And the error's next line names "--dev --prefix dest"
+    And the error's next line says to run "lvpm uninstall app --group dev" first
+    And the error's next line names "--group dev --prefix dest"
     And nothing changed
-    When I run "lvpm uninstall app --dev --prefix dest"
-    Then "app" is gone from [dev-dependencies], lvpm.lock and dest
+    When I run "lvpm uninstall app --group dev --prefix dest"
+    Then "app" is gone from [dependencies.dev], lvpm.lock and dest
 
   Scenario: the direct route says it the same way
     Given the project also depends on "app" "*", locked and synced
@@ -280,29 +280,29 @@ Feature: install and uninstall are the project commands
 
   # Slice 4: the saving flags. As above, a command that reaches a destination names one.
   Scenario: install can save into the dev group
-    When I run "lvpm install caraya --dev --prefix dest"
-    Then [dev-dependencies] says "caraya" = ">=1.0"
+    When I run "lvpm install caraya --group dev --prefix dest"
+    Then [dependencies.dev] says "caraya" = ">=1.0"
     And lvpm.lock and dest include "caraya" 1.0
 
   Scenario: install --group saves into that group
     When I run "lvpm install caraya --group test --prefix dest"
-    Then [dependency-groups.test] says "caraya" = ">=1.0"
-    And the output says "created [dependency-groups.test], a new group"
+    Then [dependencies.test] says "caraya" = ">=1.0"
+    And the output says "created [dependencies.test], a new group"
     And lvpm.lock and dest include "caraya" 1.0
 
-  Scenario: install --dev with a destination flag saves and syncs there
-    When I run "lvpm install caraya --dev --prefix other"
-    Then [dev-dependencies] says "caraya" = ">=1.0"
+  Scenario: install --group dev with a destination flag saves and syncs there
+    When I run "lvpm install caraya --group dev --prefix other"
+    Then [dependencies.dev] says "caraya" = ">=1.0"
     And "other" includes "caraya" 1.0
 
-  Scenario: install --dev of a package [dependencies] lists adds it there too
+  Scenario: install --group dev of a package [dependencies] lists adds it there too
     Given the project also depends on "caraya" "*", locked and synced
-    When I run "lvpm install caraya --dev --prefix dest"
-    Then [dev-dependencies] says "caraya" = ">=1.0"
+    When I run "lvpm install caraya --group dev --prefix dest"
+    Then [dependencies.dev] says "caraya" = ">=1.0"
     And [dependencies] itself has the "caraya" line
 
   Scenario: a bare install --group still installs that group
-    Given lvpm.toml has [dependency-groups.test] "caraya" "*" and a current lvpm.lock
+    Given lvpm.toml has [dependencies.test] "caraya" "*" and a current lvpm.lock
     When I run "lvpm install --group test --prefix dest"
     Then lvpm.lock and dest include "caraya" 1.0
     And lvpm.toml is byte-identical to before
@@ -315,13 +315,16 @@ Feature: install and uninstall are the project commands
     Examples:
       | args                               | names        |
       | caraya --group test --group ci     | one group    |
-      | caraya --dev --group test          | --dev        |
-      | caraya --dev --no-dev              | --dev        |
-      | --dev                              | --dev        |
+      | caraya --group dev --group test    | one group    |
       | --index second                     | --index      |
-      | caraya --dev --no-project          | --no-project |
+      | caraya --group dev --no-project    | --no-project |
       | caraya --group test --no-project   | --no-project |
       | caraya --index second --no-project | --no-project |
+
+  Scenario: a bare install with an undefined group fails
+    When I run "lvpm install --group dev --prefix dest"
+    Then the command fails naming "unknown group 'dev'"
+    And nothing changed
 
   Scenario Outline: saving flags are refused outside a project too, naming the project
     Given a directory without lvpm.toml
@@ -332,20 +335,20 @@ Feature: install and uninstall are the project commands
 
     Examples:
       | flag                 | names             |
-      | --dev                | --dev             |
+      | --group dev                | --group           |
       | --group test         | --group           |
       | --index second       | --index           |
-      | --dev --index second | --dev and --index |
+      | --group dev --index second | --group and --index |
 
   # Slice 5: add and remove are the same commands as install and uninstall.
   # Where they reach a destination they name one, as above.
   Scenario: add does what install does
-    When I run "lvpm add caraya --dev --prefix other", and "lvpm install caraya --dev --prefix other" in an identical world
+    When I run "lvpm add caraya --group dev --prefix other", and "lvpm install caraya --group dev --prefix other" in an identical world
     Then both manifests, locks, destinations and outputs are identical
 
   Scenario: remove does what uninstall does
     Given dev dependency "caraya" ">=1.0", locked and synced
-    When I run "lvpm remove caraya --dev --prefix dest", and "lvpm uninstall caraya --dev --prefix dest" in an identical world
+    When I run "lvpm remove caraya --group dev --prefix dest", and "lvpm uninstall caraya --group dev --prefix dest" in an identical world
     Then both manifests, locks, destinations and outputs are identical
 
   Scenario: add outside a project installs directly, as install does

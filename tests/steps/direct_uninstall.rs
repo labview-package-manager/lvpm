@@ -80,7 +80,7 @@ async fn local_package_with_target_dir(world: &mut CliWorld, name: String, targe
     write_package(world, &name, "", &target_dir);
 }
 
-#[given(regex = r#"^lvpm\.toml declares "([^"]+)" in \[(dependencies|dependency-groups\.test)\]$"#)]
+#[given(regex = r#"^lvpm\.toml declares "([^"]+)" in \[(dependencies(?:\.[\w-]+)?)\]$"#)]
 async fn manifest_declares(world: &mut CliWorld, name: String, table: String) {
     let path = world.sandbox.work_dir().join(MANIFEST_FILE);
     let text = std::fs::read_to_string(&path).expect("read lvpm.toml");

@@ -131,9 +131,14 @@ async fn add_a_dependency(world: &mut CliWorld, name: String, constraint: String
     world.edit_dependency(DependencyTable::Dependencies, &name, &constraint);
 }
 
-#[when(expr = "I add the dev dependency {string} {string}")]
-async fn add_a_dev_dependency(world: &mut CliWorld, name: String, constraint: String) {
-    world.edit_dependency(DependencyTable::DevDependencies, &name, &constraint);
+#[when(expr = "I add the group dependency {string} {string} {string}")]
+async fn add_a_group_dependency(
+    world: &mut CliWorld,
+    group: String,
+    name: String,
+    constraint: String,
+) {
+    world.edit_dependency(DependencyTable::Group(group), &name, &constraint);
 }
 
 #[when(expr = "I remove the dependency {string}")]
@@ -237,7 +242,7 @@ async fn the_lock_is_not_toml(world: &mut CliWorld) {
 
 #[given("lvpm.lock declares lock-format version 0")]
 async fn the_lock_is_in_an_older_format(world: &mut CliWorld) {
-    world.edit_lock(|text| replaced(text, "version = 3\n", "version = 0\n"));
+    world.edit_lock(|text| replaced(text, "version = 4\n", "version = 0\n"));
 }
 
 /// The index and the archives were cached when the project was locked, so the

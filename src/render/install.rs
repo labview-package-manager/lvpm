@@ -76,14 +76,6 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
                 path.display()
             ),
         ),
-        Event::OldFormGroup { path, group } => r.line(
-            Stream::Err,
-            &format!(
-                "warning: [dependencies.{group}] in {} is read as a group: write {}",
-                path.display(),
-                lvpm_core::project::group_header(group)
-            ),
-        ),
         Event::VipmManifestConverted {
             path,
             unused,
@@ -106,7 +98,7 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
             if *dev_dependencies > 0 {
                 r.line(
                     Stream::Err,
-                    "  [dev-dependencies] read as lvpm's [dev-dependencies]",
+                    "  [dev-dependencies] read as lvpm's [dependencies.dev]",
                 );
             }
         }
@@ -1085,12 +1077,12 @@ resave (1/1) alpha ... 1 saved (9s)
                     false,
                     Some(AllowLine::SkipDoesNothing {
                         name: "pilot_a".into(),
-                        table: "dev-dependencies".into(),
+                        table: "dependencies.dev".into(),
                     }),
                 )],
                 format!(
                     "warning: pilot_a: skipped install hook PostInstall {OFF_BY_DEFAULT}\n\
-                     \x20 hooks = \"skip\" on the pilot_a line in [dev-dependencies] of lvpm.toml does nothing: \
+                     \x20 hooks = \"skip\" on the pilot_a line in [dependencies.dev] of lvpm.toml does nothing: \
                      hooks are off unless it says \"run\"; delete the key\n"
                 ),
             ),

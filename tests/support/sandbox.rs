@@ -1070,14 +1070,14 @@ mod tests {
     fn an_add_syncs_so_it_is_refused_at_a_real_installation_and_allowed_into_a_prefix_tree() {
         for command in [
             "add gamma --prefix dest",
-            "add gamma@>=0.5 --dev --prefix=dest",
+            "add gamma@>=0.5 --group dev --prefix=dest",
             "add gamma --dry-run --prefix dest",
         ] {
             assert!(!risky(command, false), "{command}");
         }
         for command in [
             "add gamma --labview-version 2026",
-            "add gamma@1.0 --dev --labview-version=2026",
+            "add gamma@1.0 --group dev --labview-version=2026",
             "add gamma --dry-run --global --labview-version 2026",
         ] {
             assert!(risky(command, false), "{command}");
@@ -1095,14 +1095,14 @@ mod tests {
     fn a_remove_syncs_so_it_is_refused_at_a_real_installation_and_allowed_into_a_prefix_tree() {
         for command in [
             "remove gamma --prefix dest",
-            "remove gamma --dev --prefix=dest",
+            "remove gamma --group dev --prefix=dest",
             "remove gamma --dry-run --prefix dest",
         ] {
             assert!(!risky(command, false), "{command}");
         }
         for command in [
             "remove gamma --labview-version 2026",
-            "remove gamma --dev --labview-version=2026",
+            "remove gamma --group dev --labview-version=2026",
             "remove gamma --dry-run --global --labview-version 2026",
         ] {
             assert!(risky(command, false), "{command}");

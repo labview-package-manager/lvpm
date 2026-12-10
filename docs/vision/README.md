@@ -49,7 +49,7 @@ Each one is usable on its own. Ticks mean done.
 
 **M1 — reproducible projects**
 - [x] `lvpm.lock` with SHA-256, `lock --check`, `sync` (also removes extras)
-- [x] `add`, `remove` (`--dev`)
+- [x] `add`, `remove` (`--group <name>`)
 - [x] `info`
 - [x] `init` (incl. `--from project.vipc`)
 - [ ] `update`

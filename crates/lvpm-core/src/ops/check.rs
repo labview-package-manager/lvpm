@@ -1775,11 +1775,11 @@ mod tests {
         let group = DependencyTable::Group("ci".into());
         for (declared, only_in) in [
             (
-                "[dev-dependencies]\ncheck_fixture_other = \"*\"",
-                Some(DependencyTable::DevDependencies),
+                "[dependencies.dev]\ncheck_fixture_other = \"*\"",
+                Some(DependencyTable::Group("dev".to_string())),
             ),
             (
-                "[dependency-groups.ci]\ncheck_fixture_other = \"*\"",
+                "[dependencies.ci]\ncheck_fixture_other = \"*\"",
                 Some(group),
             ),
             ("", None),
@@ -1808,7 +1808,7 @@ mod tests {
     fn without_a_distribution_every_vi_may_use_every_declared_table() {
         let sandbox = Sandbox::new("no-distribution", None);
         sandbox
-            .declare("[dev-dependencies]\ncheck_fixture_other = \"*\"")
+            .declare("[dependencies.dev]\ncheck_fixture_other = \"*\"")
             .package("check_fixture_other", DEV)
             .put("UsesDevOnly.vi", "UsesDevOnly.vi")
             .put("Lib.lvlib", "Lib.lvlib");

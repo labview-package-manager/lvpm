@@ -244,7 +244,11 @@ async fn depends_on_and_has_a_dev_dependency(
     dev_constraint: String,
 ) {
     world.depend(DependencyTable::Dependencies, &name, &constraint);
-    world.depend(DependencyTable::DevDependencies, &dev_name, &dev_constraint);
+    world.depend(
+        DependencyTable::Group("dev".to_string()),
+        &dev_name,
+        &dev_constraint,
+    );
 }
 
 #[given(
@@ -543,36 +547,6 @@ async fn no_warning_names_labview(world: &mut CliWorld) {
     assert_eq!(labview_warnings(world), Vec::<String>::new());
 }
 
-/// The warning lines of stderr that name a group table.
-fn group_warnings(world: &CliWorld) -> Vec<String> {
-    let stderr = &world.output().stderr;
-    let warnings = stderr.lines().filter(|l| l.starts_with("warning:"));
-    warnings
-        .filter(|l| l.contains("[dependencies.") || l.contains("[dependency-groups."))
-        .map(String::from)
-        .collect()
-}
-
-#[then(
-    regex = r"^one warning names (\[dev-dependencies\]|\[dependency-groups\.[\w-]+\]) as the form to write$"
-)]
-async fn one_warning_names_the_group_form(world: &mut CliWorld, form: String) {
-    let tail = format!("write {form}");
-    let naming = group_warnings(world)
-        .into_iter()
-        .filter(|w| w.ends_with(&tail));
-    assert!(
-        naming.count() == 1,
-        "{form:?} not in exactly one warning of:\n{}",
-        world.printed()
-    );
-}
-
-#[then("no warning names a group")]
-async fn no_warning_names_a_group(world: &mut CliWorld) {
-    assert_eq!(group_warnings(world), Vec::<String>::new());
-}
-
 #[then(regex = r"^the command fails with: (.+)$")]
 async fn the_command_fails_with(world: &mut CliWorld, text: String) {
     world.assert_failed();
@@ -742,12 +716,12 @@ async fn each_entry_has_the_archives_hash(world: &mut CliWorld) {
     }
 }
 
-/// A lock as lvpm 0.3 wrote it: format 2, a `source` on every package.
+/// A lock from the previous source-bearing format: format 2, a `source` on every package.
 #[given("lvpm.lock is rewritten as format 2, with a source on every package")]
 async fn the_lock_is_rewritten_as_format_2(world: &mut CliWorld) {
     let text = String::from_utf8(world.lock_bytes().expect("a lock")).expect("text");
-    assert!(text.contains("version = 3"), "{text}");
-    let mut old = text.replace("version = 3", "version = 2");
+    assert!(text.contains("version = 4"), "{text}");
+    let mut old = text.replace("version = 4", "version = 2");
     old = old.replace(
         "
 sha256 = ",
@@ -759,11 +733,11 @@ sha256 = ",
     world.lock.before = world.lock_bytes();
 }
 
-#[then("lvpm.lock is format 3 and no package has a source")]
-async fn the_lock_is_format_3(world: &mut CliWorld) {
+#[then("lvpm.lock is format 4 and no package has a source")]
+async fn the_lock_is_format_4(world: &mut CliWorld) {
     assert_eq!(
         world.lock_table()["version"].as_integer(),
-        Some(3),
+        Some(4),
         "{}",
         String::from_utf8_lossy(&world.lock_bytes().unwrap())
     );

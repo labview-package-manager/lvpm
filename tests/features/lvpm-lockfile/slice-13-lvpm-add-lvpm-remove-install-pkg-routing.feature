@@ -40,9 +40,9 @@ Feature: add and remove edit the manifest, then lock and sync
     When I run "lvpm add beta@>=0.5 --prefix dest"
     Then lvpm.toml says "beta" = ">=0.5" and the output says the constraint was updated
 
-  Scenario: add --dev writes to [dev-dependencies]
-    When I run "lvpm add caraya --dev --prefix dest"
-    Then [dev-dependencies] says "caraya" = ">=1.0"
+  Scenario: add --group dev writes to [dependencies.dev]
+    When I run "lvpm add caraya --group dev --prefix dest"
+    Then [dependencies.dev] says "caraya" = ">=1.0"
 
   Scenario: add keeps the rest of the manifest byte for byte
     Given lvpm.toml contains comments
@@ -78,15 +78,15 @@ Feature: add and remove edit the manifest, then lock and sync
     Then the command fails with: alpha is required by installed packages: beta
     And nothing changed
 
-  Scenario: remove --dev removes from [dev-dependencies]
+  Scenario: remove --group dev removes from [dependencies.dev]
     Given dev dependency "caraya" ">=1.0", locked and synced
-    When I run "lvpm remove caraya --dev --prefix dest"
-    Then "caraya" is gone from [dev-dependencies], lvpm.lock and dest
+    When I run "lvpm remove caraya --group dev --prefix dest"
+    Then "caraya" is gone from [dependencies.dev], lvpm.lock and dest
 
-  Scenario: remove without --dev of a dev dependency points to --dev
+  Scenario: remove without --group of a dev group dependency points to --group
     Given dev dependency "caraya" ">=1.0"
     When I run "lvpm remove caraya --prefix dest"
-    Then the command fails saying "caraya" is in [dev-dependencies] and to use --dev
+    Then the command fails saying "caraya" is in [dependencies.dev] and to use --group dev
     And nothing changed
 
   Scenario: removing the last dependency empties lock and destination

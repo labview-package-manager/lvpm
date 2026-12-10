@@ -178,7 +178,7 @@ fn floor_range(floor: Option<&Floor>) -> Ranges<Version> {
 /// the direct dependencies and is not itself a package.
 ///
 /// A package the manifest names twice (in `[dependencies]` and in
-/// `[dev-dependencies]`) gets every constraint, not just the last one. The root
+/// `[dependencies.dev]`) gets every constraint, not just the last one. The root
 /// depends on the package for the first, and on a stand-in for each later one:
 /// `Extra(n)`, the `n`th manifest line, which asks for that package with its
 /// own constraint. Both lines then stay separate facts if they cannot hold

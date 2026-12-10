@@ -372,10 +372,7 @@ tester = \"*\"
     lab.ok(&["venv", "create"]);
 
     let installed = lab.ok(&["install"]);
-    has(
-        &installed,
-        "is read as a group: write [dependency-groups.test]",
-    );
+    has(&installed, "is read as a group: write [dependencies.test]");
     for (name, there) in [("app", true), ("lib", true), ("tester", false)] {
         assert_eq!(lab.record(name).is_file(), there, "{name}");
     }
@@ -583,7 +580,7 @@ fn install_by_name_keeps_the_manifest_in_step() {
 
     has(
         &lab.ok(&["install", "bar", "--group", "test"]),
-        "lvpm.toml: added bar = \">=1.0.0.1\" to [dependency-groups.test]",
+        "lvpm.toml: added bar = \">=1.0.0.1\" to [dependencies.test]",
     );
     // --no-project installs without saving.
     lab.ok(&["install", "baz", "--no-project"]);
@@ -591,7 +588,7 @@ fn install_by_name_keeps_the_manifest_in_step() {
     let manifest = lab.manifest();
     assert!(manifest.starts_with("[project]"), "{manifest}");
     has(&manifest, "# the project's packages");
-    has(&manifest, "[dependency-groups.test]\nbar = \">=1.0.0.1\"");
+    has(&manifest, "[dependencies.test]\nbar = \">=1.0.0.1\"");
     assert!(!manifest.contains("baz"), "{manifest}");
 
     // Dry runs change nothing.
@@ -993,7 +990,7 @@ fn hooks_and_machine_locations_stay_out_of_a_venv() {
 
 #[test]
 // Upstream's test, on the fork's rules: a group here is
-// `[dependency-groups.<name>]`, so a group named like a package is no failure,
+// `[dependencies.<name>]`, so a group named like a package is no failure,
 // and a name with no version refuses the file instead of being set aside.
 fn a_vipc_carries_its_packages_into_a_project_folder_and_a_failed_import_writes_nothing() {
     let lab = Lab::new("vipc");

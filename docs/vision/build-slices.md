@@ -100,7 +100,7 @@ These are hard to undo, so settle them as ADRs (`/adr-tools`) before S1 starts:
      read as `">=2025"`, with a warning). Upstream PR #16 also adds
      `[dependency-groups]` with `--with`, `include-groups` and `main`. ADR 1
      keeps `[dev-dependencies]` as the group `dev`. S11 builds groups as
-     `[dependency-groups.<name>]` rather than upstream's `[dependencies.<name>]`;
+     `[dependencies.<name>]` rather than upstream's `[dependencies.<name>]`;
      the 2026-10-30 merge left upstream's group code out.
    - **The core/CLI split and hooks.** Upstream's `refactor-main.md` (PR #15)
      plans its own split of `main.rs` and an event layer. This fork already
@@ -353,7 +353,7 @@ Decide in `/specs`: rate limits without a token; how the release file is named.
 
 **Shipped** in #63 ([Checking a project](../usage.md#checking-a-project)). It
 differs from the plan below in three ways. A VI that is not a library member,
-such as a test, may also use `[dev-dependencies]` and dependency groups;
+such as a test, may also use `[dependencies.dev]` and dependency groups;
 library members are held to `[dependencies]`. Of the prototype's gaps, exact-path
 resolution and `.llb` members are closed; the old OpenG `PTH0` flavour is not
 read yet (the table is reported as not readable) and waits for a sample in
@@ -685,7 +685,7 @@ plus `sync`, or is left out with a README note saying why.
 
 ### Slice S11: Dependency groups
 
-**Built** to [docs/specs/dependency-groups.md](../specs/dependency-groups.md) (#75).
+**Built** to [docs/specs/dependencies.md](../specs/dependencies.md) (#75).
 
 **Depends-on:** none
 **Files:** `crates/lvpm-core/src/project.rs`, `crates/lvpm-core/src/vipm_interop.rs`, `crates/lvpm-core/src/lockfile.rs`, `crates/lvpm-core/src/manifest_edit.rs`, `crates/lvpm-core/src/ops/install.rs`, `crates/lvpm-core/src/ops/lock.rs`, `crates/lvpm-core/src/ops/sync.rs`, `crates/lvpm-core/src/ops/add_remove.rs`, `crates/lvpm-core/src/ops/uninstall.rs`, `crates/lvpm-core/src/events.rs`, `src/main.rs`, `src/render/install.rs`, `docs/manifest.md`, `tests/features/lvpm-lockfile/`
@@ -694,15 +694,9 @@ Goal: CI installs tooling a developer doesn't need, and the other way round,
 from one lock, on the uv / PEP 735 model that [ADR 1](../adr/0001-manifest-project-and-distribution.md)
 chose.
 
-**Not upstream's syntax.** Upstream (Flydroid/lvpm) built groups as
-`[dependencies.<name>]` tables with `include-groups` and `--with` / `--without` /
-`--only`. This fork builds `[dependency-groups.<name>]` beside
-`[dev-dependencies]` instead, because `[dependencies.<name>]` is also how TOML
-spells a table-form dependency: `[dependencies.test]` with `version = "*"` is a
-package called `test`, so a group and a package cannot share the header. ADR 1
-also keeps `[dev-dependencies]` as the group `dev`. The 2026-10-30 merge left
-upstream's group code out. A manifest with groups is
-not one upstream reads; this is on the upstream agenda above.
+All groups use `[dependencies.<name>]`, including `dev`. The fork rejects the
+legacy `[dependency-groups]` and `[dev-dependencies]` manifest forms. VIPM's
+own `[dev-dependencies]` still imports as `[dependencies.dev]`.
 
 *Amended 2026-11-24 (labview-package-manager/lvpm#45):* upstream's
 `[dependencies.<name>]` is read as a group again, with a warning naming the
@@ -712,21 +706,22 @@ until it is renamed.
 *Amended 2026-11-26 (labview-package-manager/lvpm#68):* `include-groups` and
 `--with` / `--without` / `--only` are ported; see manifest.md.
 
+*Amended 2026-12-10 (labview-package-manager/lvpm#145):* `dev` is not special;
+every group is explicitly defined and selected in the same way. The
+dev-specific `--dev` and `--no-dev` options are removed.
+
 In scope:
-- `[dependency-groups.<name>]` tables shaped like `[dependencies]`; names are
-  `[A-Za-z0-9_-]+`; `[dependency-groups.dev]` in any case is refused.
-- `[dev-dependencies]` is the group `dev`, installed by default; a `vipm.toml`'s
-  `[dev-dependencies]` still maps to it.
-- `lvpm sync` and a bare `lvpm install`: `--group <name>` (repeatable) adds a
-  group, `--no-dev` drops `dev`, `--group dev --no-dev` is refused, an unknown
-  group fails listing the defined ones, and a package that only unselected groups
-  need is uninstalled.
-- Lock format 2: per package `groups = [...]`, the groups that alone need it,
-  replacing `dev = true`. A format 1 lock is out of date.
-- `lvpm add/remove --group <name>` writes into that group's table, creating it;
-  `--dev` is `--group dev`. They install `[dependencies]`, dev and that group and
-  never uninstall a package the new lock still lists.
-- `--json` events keep `dev` and add `group` and `created_table` where they apply.
+- `[dependencies.<name>]` tables shaped like `[dependencies]`; names are
+  `[A-Za-z0-9_-]+` and case-sensitive. `dev` is an ordinary group.
+- `lvpm sync` and a bare `lvpm install`: groups are opt-in, selected with
+  `--group`, `--with`, `--without` and `--only`. An undefined group fails
+  before changes, and packages needed only by unselected groups are removed.
+- Lock format 4: per package `groups = [...]`, with group inputs under
+  `inputs.groups`. Prior formats are unreadable.
+- `lvpm add/remove --group <name>` writes into that group's table, creating it.
+  They sync the main table and the edited group, and never uninstall a package
+  the new lock still lists.
+- `--json` events identify a group and `created_table` when applicable.
 
 Out of scope (`include-groups` and `--with` / `--without` / `--only` came with
 labview-package-manager/lvpm#68): `--only-group`,
@@ -734,16 +729,17 @@ labview-package-manager/lvpm#68): `--only-group`,
 groups on a global `lvpm install`, installing a `vipm.toml`'s packages.
 
 Acceptance criteria:
-- [ ] `lvpm sync --group ci` installs the `ci` group; `lvpm sync` alone leaves it out and removes it if installed.
-- [ ] A package that `[dependencies]` and `ci` both need is installed by every `sync`.
-- [ ] Adding or removing a group entry makes the lock stale, naming the entry and `[dependency-groups.<name>]`.
-- [ ] A manifest with `[dependency-groups.dev]` fails with a message naming `[dev-dependencies]`.
-- [ ] `lvpm sync --group nope` fails naming `nope` and changes nothing.
-- [ ] `lvpm add pkg --group ci` and `lvpm remove pkg --group ci` edit `[dependency-groups.ci]`.
-- [ ] A format 1 lock is refused by `lock --check`, `sync --locked` and `sync --frozen`, and `lvpm lock` rewrites it as format 2.
-- [ ] Every existing dev scenario still passes.
+- [x] `lvpm sync --group ci` installs the `ci` group; `lvpm sync` leaves it out and removes it if installed.
+- [x] A package that `[dependencies]` and `ci` both need is installed by every `sync`.
+- [x] Adding or removing a group entry makes the lock stale, naming the entry and `[dependencies.<name>]`.
+- [x] Legacy `[dependency-groups]` and `[dev-dependencies]` manifest syntax is rejected.
+- [x] `lvpm sync --group nope` fails naming `nope` and changes nothing.
+- [x] `lvpm add pkg --group ci` and `lvpm remove pkg --group ci` edit `[dependencies.ci]`.
+- [x] Prior-format locks are refused by strict sync and `lvpm lock` writes format 4.
+- [x] The `dev` group follows the same selection rules as every other group.
 
-Demo: a pilot project with a `ci` group; `lvpm sync` on a dev machine, `lvpm sync --group ci` in CI.
+Demo: a pilot project with a `ci` group; `lvpm sync --group dev` on a dev
+machine and `lvpm sync --group ci` in CI.
 
 Decided in `/specs`: `dev` installs by default, as today and as uv does; the lockfile field is `groups`, in format 2.
 

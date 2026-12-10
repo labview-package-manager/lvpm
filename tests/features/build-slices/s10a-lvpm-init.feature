@@ -237,7 +237,7 @@ Feature: lvpm init starts a project (S10a)
     Then it succeeds
     And lvpm.toml has project name "daq-tool" and version "0.1.0"
     And lvpm.toml [dependencies] has labview_open_source_lib_serializer = "1.2.1.16"
-    And lvpm.toml [dev-dependencies] has jki_vi_tester = "3.0.0.1"
+    And lvpm.toml [dependencies.dev] has jki_vi_tester = "3.0.0.1"
 
   # The converter names what it did not use in one line. [nipm.dependencies] is
   # not in it, because init carries that table.

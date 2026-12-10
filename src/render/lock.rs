@@ -149,7 +149,6 @@ pub fn stale_reason(reason: &StaleReason) -> String {
         } => {
             let prefix = match table {
                 DependencyTable::Dependencies => String::new(),
-                DependencyTable::DevDependencies => "dev dependency ".to_string(),
                 DependencyTable::Group(_) => format!("[{}] ", table.key()),
             };
             format!("{prefix}\"{name}\" \"{constraint}\" excludes locked {locked}")
@@ -161,7 +160,6 @@ pub fn stale_reason(reason: &StaleReason) -> String {
 fn dependency(table: &DependencyTable) -> String {
     match table {
         DependencyTable::Dependencies => "dependency".to_string(),
-        DependencyTable::DevDependencies => "dev dependency".to_string(),
         DependencyTable::Group(_) => format!("[{}] dependency", table.key()),
     }
 }
@@ -1090,42 +1088,42 @@ mod tests {
             (
                 StaleReason::DependencyAdded {
                     name: named("caraya"),
-                    table: DependencyTable::DevDependencies,
+                    table: DependencyTable::Group("dev".to_string()),
                 },
-                "dev dependency \"caraya\" was added",
+                "[dependencies.dev] dependency \"caraya\" was added",
             ),
             (
                 StaleReason::DependencyRemoved {
                     name: named("caraya"),
-                    table: DependencyTable::DevDependencies,
+                    table: DependencyTable::Group("dev".to_string()),
                 },
-                "dev dependency \"caraya\" was removed",
+                "[dependencies.dev] dependency \"caraya\" was removed",
             ),
             (
                 excludes(DependencyTable::Dependencies),
                 "\"beta\" \"2.0\" excludes locked 1.0",
             ),
             (
-                excludes(DependencyTable::DevDependencies),
-                "dev dependency \"beta\" \"2.0\" excludes locked 1.0",
+                excludes(DependencyTable::Group("dev".to_string())),
+                "[dependencies.dev] \"beta\" \"2.0\" excludes locked 1.0",
             ),
             (
                 StaleReason::DependencyAdded {
                     name: named("beta"),
                     table: ci(),
                 },
-                "[dependency-groups.ci] dependency \"beta\" was added",
+                "[dependencies.ci] dependency \"beta\" was added",
             ),
             (
                 StaleReason::DependencyRemoved {
                     name: named("ci_tools"),
                     table: ci(),
                 },
-                "[dependency-groups.ci] dependency \"ci_tools\" was removed",
+                "[dependencies.ci] dependency \"ci_tools\" was removed",
             ),
             (
                 excludes(ci()),
-                "[dependency-groups.ci] \"beta\" \"2.0\" excludes locked 1.0",
+                "[dependencies.ci] \"beta\" \"2.0\" excludes locked 1.0",
             ),
             (StaleReason::LabviewChanged, "labview changed"),
             (StaleReason::SourcesChanged, "sources changed"),
@@ -1143,7 +1141,7 @@ mod tests {
             ),
             (
                 StaleReason::FormatOutdated,
-                "the lock format is outdated (this lvpm writes format 3)",
+                "the lock format is outdated (this lvpm writes format 4)",
             ),
         ] {
             assert_eq!(stale_reason(&reason), text, "{reason:?}");

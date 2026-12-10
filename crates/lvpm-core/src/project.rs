@@ -19,10 +19,10 @@
 //! zalign = { github = "Zuehlke/ZAlign", version = ">=1.0" }  # from that repo's releases
 //! tools = { index = "mirror", version = "*" }  # from that [sources] entry, and no other
 //!
-//! [dev-dependencies]                # test and CI tooling, same syntax
+//! [dependencies.dev]                # a named group, same syntax
 //! jki_lib_unit_test = "*"
 //!
-//! [dependency-groups.ci]            # a named group, same syntax
+//! [dependencies.ci]                 # another named group
 //! include-groups = ["test"]         # and every package of these groups too
 //! ci_tools = "*"
 //!
@@ -52,6 +52,7 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use toml_edit::Item;
 
 /// What a pasted repo URL starts with; `github` takes `owner/repo` without it.
 const GITHUB_URL_PREFIX: &str = "https://github.com/";
@@ -203,9 +204,6 @@ pub struct Project {
     /// `labview` is written as a bare year, `"2024"`, the lvpm 0.3 form: read
     /// as `">=2024"`, with a warning that names that form.
     pub labview_bare_year: bool,
-    /// Groups written `[dependencies.<group>]`, the lvpm 0.3 form, in file
-    /// order: read as the table [`group_header`] names, with a warning.
-    pub old_form_groups: Vec<String>,
     /// `[sources]`, in file order: a name and an index URL or `oci://` registry
     /// URL as written.
     pub sources: Vec<(String, String)>,
@@ -216,13 +214,11 @@ pub struct Project {
     pub min_age_days: u32,
     /// `[dependencies]`, in file order.
     pub dependencies: Vec<(String, Constraint)>,
-    /// `[dev-dependencies]`, in file order: the same syntax as `[dependencies]`.
-    pub dev_dependencies: Vec<(String, Constraint)>,
-    /// `[dependency-groups.<name>]`, in file order: the same syntax as
-    /// `[dependencies]`. Never `dev`, which is `[dev-dependencies]`.
+    /// `[dependencies.<group>]`, in file order: the same syntax as
+    /// `[dependencies]`.
     pub groups: Vec<(String, Vec<(String, Constraint)>)>,
-    /// Each group's `include-groups`: the groups, `dev` among them, whose
-    /// packages it takes too. A group without the key is not listed.
+    /// Each group's `include-groups`: the groups whose packages it takes too.
+    /// A group without the key is not listed.
     pub group_includes: BTreeMap<String, Vec<String>>,
     /// The `github = "owner/repo"` of every dependency that has one, in any
     /// table, by the name the line is written under.
@@ -263,12 +259,10 @@ impl Default for Project {
             version: None,
             labview: None,
             labview_bare_year: false,
-            old_form_groups: Vec::new(),
             sources: Vec::new(),
             default_sources: true,
             min_age_days: 0,
             dependencies: Vec::new(),
-            dev_dependencies: Vec::new(),
             groups: Vec::new(),
             group_includes: BTreeMap::new(),
             github: BTreeMap::new(),
@@ -456,19 +450,11 @@ impl Project {
         self.relink.iter().any(|n| same_name(n, name))
     }
 
-    /// Every dependency table, with its lines: `[dependencies]`,
-    /// `[dev-dependencies]`, then each group in file order. The one list of
-    /// tables: whatever treats the tables alike goes through it.
+    /// Every dependency table, with its lines: `[dependencies]`, then each
+    /// group in file order. The one list of tables: whatever treats the
+    /// tables alike goes through it.
     pub fn tables(&self) -> impl Iterator<Item = (DependencyTable, &[(String, Constraint)])> {
-        [
-            (DependencyTable::Dependencies, self.dependencies.as_slice()),
-            (
-                DependencyTable::DevDependencies,
-                self.dev_dependencies.as_slice(),
-            ),
-        ]
-        .into_iter()
-        .chain(
+        std::iter::once((DependencyTable::Dependencies, self.dependencies.as_slice())).chain(
             self.groups
                 .iter()
                 .map(|(name, entries)| (DependencyTable::Group(name.clone()), entries.as_slice())),
@@ -485,9 +471,9 @@ struct File {
     sources: toml::Table,
     dependencies: toml::Table,
     #[serde(rename = "dev-dependencies")]
-    dev_dependencies: toml::Table,
+    dev_dependencies: Option<toml::Table>,
     #[serde(rename = "dependency-groups")]
-    dependency_groups: toml::Table,
+    dependency_groups: Option<toml::Value>,
     nipm: NipmTable,
     distribution: Option<toml::Table>,
     /// Any value: `application = 1` is refused by key, not as a shape mismatch.
@@ -534,8 +520,29 @@ const MIN_AGE_DAYS: &str = "min-age-days";
 const SOURCE_SETTINGS: [&str; 2] = [DEFAULTS, MIN_AGE_DAYS];
 
 pub(crate) fn parse(text: &str) -> Result<Project> {
+    let document: toml_edit::DocumentMut = text.parse()?;
+    let regular_tables: BTreeSet<String> = document
+        .get("dependencies")
+        .and_then(Item::as_table_like)
+        .into_iter()
+        .flat_map(|dependencies| dependencies.iter())
+        .filter(|(_, item)| item.is_table())
+        .map(|(name, _)| name.to_string())
+        .collect();
     let mut f: File = toml::from_str(text)?;
-    let old_form_groups = move_old_form_groups(&mut f)?;
+    if f.dev_dependencies.is_some() {
+        bail!("[dev-dependencies] is a legacy dev-dependency spelling; use [dependencies.dev]");
+    }
+    if let Some(groups) = &f.dependency_groups {
+        let name = groups
+            .as_table()
+            .and_then(|table| table.keys().next())
+            .map_or("<group>", String::as_str);
+        bail!(
+            "[dependency-groups] is a legacy group spelling; move its entries to [dependencies.{name}]"
+        );
+    }
+    let mut groups = move_groups(&mut f.dependencies, &regular_tables);
     let written = f.project.labview.as_deref().map(str::trim);
     let labview_bare_year = written.is_some_and(is_year);
     let mut p = Project {
@@ -548,7 +555,6 @@ pub(crate) fn parse(text: &str) -> Result<Project> {
             })
             .transpose()?,
         labview_bare_year,
-        old_form_groups,
         distribution: f.distribution,
         ..Project::default()
     };
@@ -596,9 +602,8 @@ pub(crate) fn parse(text: &str) -> Result<Project> {
     }
     let mut stated = Stated::default();
     p.dependencies = parse_dependencies("dependencies", f.dependencies, &mut stated)?;
-    p.dev_dependencies = parse_dependencies("dev-dependencies", f.dev_dependencies, &mut stated)?;
-    p.group_includes = take_includes(&mut f.dependency_groups)?;
-    p.groups = parse_groups(f.dependency_groups, &mut stated)?;
+    p.group_includes = take_includes(&mut groups)?;
+    p.groups = parse_groups(groups, &mut stated)?;
     check_includes(&p)?;
     check_source_pins(&p.sources, &stated.index)?;
     p.github = (stated.github.into_iter())
@@ -703,22 +708,6 @@ pub(crate) fn labview_minimum(text: &str) -> Result<String> {
     }
 }
 
-/// The group the packages of `[dev-dependencies]` are in.
-pub const DEV_GROUP: &str = "dev";
-
-/// Whether `name` names the dev group, which is spelled any case.
-pub fn is_dev_group(name: &str) -> bool {
-    name.eq_ignore_ascii_case(DEV_GROUP)
-}
-
-/// `name` as a selection holds it: `dev` in its one spelling.
-pub fn group_key(name: &str) -> String {
-    match is_dev_group(name) {
-        true => DEV_GROUP.to_string(),
-        false => name.to_string(),
-    }
-}
-
 /// Whether `name` can name a dependency group: letters, digits, `-` and `_`.
 pub fn valid_group_name(name: &str) -> Result<()> {
     if name.is_empty()
@@ -734,69 +723,31 @@ pub fn valid_group_name(name: &str) -> Result<()> {
 /// One dependency table's lines, in file order.
 type Entries = Vec<(String, Constraint)>;
 
-/// The header a group is written under: `[dev-dependencies]` for `dev`, in
-/// any case, and `[dependency-groups.<group>]` for every other group.
+/// The header a group is written under.
 pub fn group_header(group: &str) -> String {
-    format!(
-        "[{}]",
-        DependencyTable::from_flags(false, Some(group)).key()
-    )
+    format!("[dependencies.{group}]")
 }
 
-/// lvpm writes only [`group_header`]'s form, so an edit to the entry `name`
-/// of `table` is refused before anything changes, with the header to rename,
-/// while that table's group is still written `[dependencies.<group>]`, or
-/// while `name` in `[dependencies]` is the key of such a group.
-pub fn refuse_old_form_edit(project: &Project, table: &DependencyTable, name: &str) -> Result<()> {
-    let group = project.old_form_groups.iter().find(|group| {
-        DependencyTable::from_flags(false, Some(group)) == *table
-            || (*table == DependencyTable::Dependencies && same_name(group, name))
-    });
-    let Some(group) = group else {
-        return Ok(());
-    };
-    bail!(
-        "[dependencies.{group}] is the lvpm 0.3 form of a group; rename the header to {}, \
-         then run this again",
-        group_header(group)
-    )
-}
-
-/// lvpm 0.3 wrote a group as `[dependencies.<group>]`: a non-empty table
-/// under `[dependencies]` with none of a line's keys. (An empty one is still a
-/// package line, and refused as one; a misspelt key such as `verison` makes
-/// the table a group.) Each one moves to the table [`group_header`] names, and
-/// its name is returned for the warning.
-fn move_old_form_groups(f: &mut File) -> Result<Vec<String>> {
-    let old_form_names: Vec<String> = (f.dependencies.iter())
-        .filter(|(_, value)| {
+/// Tables nested under `[dependencies]` without dependency-line keys are
+/// named groups. An empty regular table is a group; an empty inline table is
+/// still a dependency declaration and is rejected for lacking a version.
+fn move_groups(dependencies: &mut toml::Table, regular_tables: &BTreeSet<String>) -> toml::Table {
+    let names: Vec<String> = (dependencies.iter())
+        .filter(|(name, value)| {
             value.as_table().is_some_and(|fields| {
-                !fields.is_empty() && !fields.keys().any(|k| LINE_KEYS.contains(&k.as_str()))
+                let has_dependency_key = fields.keys().any(|k| LINE_KEYS.contains(&k.as_str()));
+                !has_dependency_key && (regular_tables.contains(*name) || !fields.is_empty())
             })
         })
         .map(|(name, _)| name.clone())
         .collect();
-    for name in &old_form_names {
-        let lines = f.dependencies.remove(name).expect("listed above");
-        let header = group_header(name);
-        let dev = is_dev_group(name);
-        let taken = match dev {
-            true => !f.dev_dependencies.is_empty(),
-            false => f.dependency_groups.contains_key(name),
-        };
-        if taken {
-            bail!(
-                "[dependencies.{name}] and {header} are the same group: move its lines into {header}"
-            );
-        }
-        match (dev, lines) {
-            (true, toml::Value::Table(lines)) => f.dev_dependencies = lines,
-            (_, lines) => {
-                f.dependency_groups.insert(name.clone(), lines);
-            }
+    let mut groups = toml::Table::new();
+    for name in names {
+        if let Some(lines) = dependencies.remove(&name) {
+            groups.insert(name, lines);
         }
     }
-    Ok(old_form_names)
+    groups
 }
 
 /// The key a group names the groups it takes in with.
@@ -811,7 +762,7 @@ fn take_includes(groups: &mut toml::Table) -> Result<BTreeMap<String, Vec<String
             continue;
         };
         // Checked before the name is printed: it may hold control characters.
-        valid_group_name(name).context("[dependency-groups]")?;
+        valid_group_name(name).context("[dependencies]")?;
         let names = (list.as_array()).and_then(|items| {
             items
                 .iter()
@@ -820,7 +771,7 @@ fn take_includes(groups: &mut toml::Table) -> Result<BTreeMap<String, Vec<String
         });
         let Some(names) = names else {
             bail!(
-                "[dependency-groups.{name}] {INCLUDE_KEY}: must be a list of group names, \
+                "[dependencies.{name}] {INCLUDE_KEY}: must be a list of group names, \
                  for example {INCLUDE_KEY} = [\"test\"]"
             );
         };
@@ -829,8 +780,8 @@ fn take_includes(groups: &mut toml::Table) -> Result<BTreeMap<String, Vec<String
     Ok(includes)
 }
 
-/// Every `include-groups` names a group the manifest defines, or dev, and no
-/// group takes itself in, directly or through others.
+/// Every `include-groups` names a group the manifest defines, and no group
+/// takes itself in, directly or through others.
 fn check_includes(p: &Project) -> Result<()> {
     // One `done` for all: a group expanded once is not walked again.
     let mut done = Vec::new();
@@ -838,7 +789,7 @@ fn check_includes(p: &Project) -> Result<()> {
         for other in included {
             ensure!(
                 p.defines_group(other),
-                "[dependency-groups.{name}] {INCLUDE_KEY}: there is no group {other:?}"
+                "[dependencies.{name}] {INCLUDE_KEY}: there is no group {other:?}"
             );
         }
         p.expand(name, &mut Vec::new(), &mut done)?;
@@ -848,12 +799,7 @@ fn check_includes(p: &Project) -> Result<()> {
     let mut height: BTreeMap<&str, usize> = BTreeMap::new();
     for name in &done {
         let below = (p.group_includes.get(name).into_iter().flatten())
-            .map(|included| {
-                height
-                    .get(group_key(included).as_str())
-                    .copied()
-                    .unwrap_or(1)
-            })
+            .map(|included| height.get(included.as_str()).copied().unwrap_or(1))
             .max()
             .unwrap_or(0);
         ensure!(
@@ -869,13 +815,13 @@ fn check_includes(p: &Project) -> Result<()> {
 const MAX_INCLUDE_DEPTH: usize = 64;
 
 impl Project {
-    /// `name` is dev or a `[dependency-groups]` table of the manifest.
+    /// `name` is a `[dependencies.<name>]` table of the manifest.
     pub fn defines_group(&self, name: &str) -> bool {
-        is_dev_group(name) || self.groups.iter().any(|(group, _)| group == name)
+        self.groups.iter().any(|(group, _)| group == name)
     }
 
     /// `roots` and every group they take in through `include-groups`, each
-    /// once: a group's includes before the group, `dev` in its one spelling.
+    /// once: a group's includes before the group.
     /// Fails on a chain nested too deep; cycles are refused when the manifest is read.
     pub fn with_includes(&self, roots: &[String]) -> Result<Vec<String>> {
         let mut order = Vec::new();
@@ -888,7 +834,7 @@ impl Project {
     /// Depth-first over `include-groups`; a group met again while still on
     /// `stack` is a cycle.
     fn expand(&self, name: &str, stack: &mut Vec<String>, order: &mut Vec<String>) -> Result<()> {
-        let name = group_key(name);
+        let name = name.to_string();
         ensure!(
             stack.len() < MAX_INCLUDE_DEPTH,
             "{INCLUDE_KEY} nest more than {MAX_INCLUDE_DEPTH} groups deep at {name:?}"
@@ -910,26 +856,20 @@ impl Project {
     }
 }
 
-/// `[dependency-groups]`: each key a group name, each value that group's
-/// dependency table, in file order. `dev` is `[dev-dependencies]`, not a group.
+/// Each key is a group name and each value that group's dependency table,
+/// in file order.
 fn parse_groups(groups: toml::Table, stated: &mut Stated) -> Result<Vec<(String, Entries)>> {
     groups
         .into_iter()
         .map(|(name, value)| {
-            valid_group_name(&name).context("[dependency-groups]")?;
-            if is_dev_group(&name) {
-                bail!(
-                    "[dependency-groups.{name}] is not allowed: the group dev is [dev-dependencies]"
-                );
-            }
+            valid_group_name(&name).context("[dependencies]")?;
             let toml::Value::Table(entries) = value else {
                 bail!(
-                    "[dependency-groups] {name}: must be a table, got {}",
+                    "[dependencies.{name}]: must be a group table, got {}",
                     value.type_str()
                 );
             };
-            let entries =
-                parse_dependencies(&format!("dependency-groups.{name}"), entries, stated)?;
+            let entries = parse_dependencies(&format!("dependencies.{name}"), entries, stated)?;
             Ok((name, entries))
         })
         .collect()
@@ -1650,31 +1590,34 @@ v = \"path:deps\"
     }
 
     #[test]
-    fn dev_dependencies_use_the_dependency_syntax() {
+    fn named_groups_use_the_dependency_syntax() {
         let p = parse(
-            "[dependencies]\nalpha = \"1.0\"\n\n[dev-dependencies]\ncaraya = \"*\"\nunit = \">=2.1\"\n",
+            "[dependencies]\nalpha = \"1.0\"\n\n[dependencies.dev]\ncaraya = \"*\"\nunit = \">=2.1\"\n",
         )
         .unwrap();
         assert_eq!(p.dependencies.len(), 1, "the tables stay apart");
         assert_eq!(
-            p.dev_dependencies,
-            vec![
-                ("caraya".to_string(), Constraint::Any),
-                (
-                    "unit".to_string(),
-                    Constraint::AtLeast(Version::parse("2.1"))
-                )
-            ]
+            p.groups,
+            vec![(
+                "dev".to_string(),
+                vec![
+                    ("caraya".to_string(), Constraint::Any),
+                    (
+                        "unit".to_string(),
+                        Constraint::AtLeast(Version::parse("2.1"))
+                    )
+                ]
+            )]
         );
         let none = parse("[project]\nname = \"x\"\n").unwrap();
-        assert!(none.dev_dependencies.is_empty());
+        assert!(none.groups.is_empty());
     }
 
     #[test]
     fn a_table_line_records_its_github_repo_in_either_dependency_table() {
         let p = parse(
             "[dependencies]\nserializer = { github = \"LabVIEW-Open-Source/Serializer\", version = \">=1.2\" }\nplain = \"1.0\"\n\n\
-             [dev-dependencies]\ncaraya = { version = \"*\", github = \"JKISoftware/Caraya\" }\n",
+             [dependencies.dev]\ncaraya = { version = \"*\", github = \"JKISoftware/Caraya\" }\n",
         )
         .unwrap();
         assert_eq!(
@@ -1691,8 +1634,11 @@ v = \"path:deps\"
             ]
         );
         assert_eq!(
-            p.dev_dependencies,
-            vec![("caraya".to_string(), Constraint::Any)]
+            p.groups,
+            vec![(
+                "dev".to_string(),
+                vec![("caraya".to_string(), Constraint::Any)]
+            )]
         );
         assert_eq!(
             p.github.into_iter().collect::<Vec<_>>(),
@@ -1711,7 +1657,7 @@ v = \"path:deps\"
     fn a_name_in_both_tables_has_one_github_repo() {
         let both = |dev: &str| {
             parse(&format!(
-                "[dependencies]\nCaraya = {{ github = \"o/r\", version = \"*\" }}\n\n[dev-dependencies]\ncaraya = {dev}\n"
+                "[dependencies]\nCaraya = {{ github = \"o/r\", version = \"*\" }}\n\n[dependencies.dev]\ncaraya = {dev}\n"
             ))
         };
         let same = both("{ github = \"o/r\", version = \"1.0\" }").unwrap();
@@ -1721,7 +1667,7 @@ v = \"path:deps\"
         let error = both("{ github = \"x/y\", version = \"1.0\" }").unwrap_err();
         assert_eq!(
             error.to_string(),
-            "[dev-dependencies] caraya: github = \"x/y\" differs from \"o/r\" in the other dependency table"
+            "[dependencies.dev] caraya: github = \"x/y\" differs from \"o/r\" in the other dependency table"
         );
     }
 
@@ -1765,10 +1711,10 @@ v = \"path:deps\"
     fn a_hooks_refusal_names_the_table_it_is_in() {
         assert_eq!(
             refusal(
-                "dev-dependencies",
+                "dependencies.dev",
                 "pkg = { version = \"*\", hooks = \"sometimes\" }"
             ),
-            "[dev-dependencies] pkg: hooks must be \"run\" or \"skip\" (leave the key out to keep hooks off), got \"sometimes\""
+            "[dependencies.dev] pkg: hooks must be \"run\" or \"skip\" (leave the key out to keep hooks off), got \"sometimes\""
         );
     }
 
@@ -1809,7 +1755,7 @@ v = \"path:deps\"
         let p = parse(
             "[dependencies]\nsklein_lib_webview2 = { version = \"2.1.1.2\", relink = true }\n\
              plain = { version = \"1.0\", relink = false }\n\n\
-             [dependency-groups.test]\nJKI_Caraya = { version = \"*\", relink = true }\n",
+             [dependencies.test]\nJKI_Caraya = { version = \"*\", relink = true }\n",
         )
         .unwrap();
         assert!(p.relink_for("SKLEIN_lib_webview2"));
@@ -1833,7 +1779,7 @@ v = \"path:deps\"
     }
 
     #[test]
-    fn a_group_written_under_dependencies_is_read_as_that_group_and_listed_for_the_warning() {
+    fn a_group_written_under_dependencies_is_read_as_that_group() {
         let p =
             parse("[dependencies]\nalpha = \"*\"\n\n[dependencies.test]\njki_lib_caraya = \"*\"\n")
                 .unwrap();
@@ -1845,107 +1791,58 @@ v = \"path:deps\"
                 vec![("jki_lib_caraya".to_string(), Constraint::Any)]
             )]
         );
-        assert_eq!(p.old_form_groups, vec!["test".to_string()]);
     }
 
     #[test]
-    fn dependencies_dev_is_read_as_dev_dependencies() {
-        let p = parse("[dependencies.Dev]\nci_tools = \"*\"\n").unwrap();
+    fn dev_is_an_ordinary_named_group() {
+        let p = parse("[dependencies.dev]\nci_tools = \"*\"\n").unwrap();
         assert_eq!(
-            p.dev_dependencies,
-            vec![("ci_tools".to_string(), Constraint::Any)]
+            p.groups,
+            vec![(
+                "dev".to_string(),
+                vec![("ci_tools".to_string(), Constraint::Any)]
+            )]
         );
-        assert_eq!(p.old_form_groups, vec!["Dev".to_string()]);
     }
 
     #[test]
-    fn a_group_written_the_current_way_is_not_listed_for_the_warning() {
-        let p = parse("[dependency-groups.test]\njki_lib_caraya = \"*\"\n").unwrap();
-        assert!(p.old_form_groups.is_empty());
+    fn the_legacy_dependency_groups_table_is_rejected_with_migration_guidance() {
+        let error = parse("[dependency-groups.test]\njki_lib_caraya = \"*\"\n")
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            error,
+            "[dependency-groups] is a legacy group spelling; move its entries to [dependencies.test]"
+        );
     }
 
     #[test]
     fn a_dotted_table_with_a_line_key_is_still_a_package() {
         let p = parse("[dependencies.alpha]\nversion = \"*\"\n").unwrap();
         assert_eq!(p.dependencies, vec![("alpha".to_string(), Constraint::Any)]);
-        assert!(p.groups.is_empty() && p.old_form_groups.is_empty());
+        assert!(p.groups.is_empty());
     }
 
     #[test]
-    fn both_forms_of_one_group_are_refused_naming_both() {
-        for (text, said) in [
-            (
-                "[dependencies.test]\na = \"*\"\n\n[dependency-groups.test]\nb = \"*\"\n",
-                "[dependencies.test] and [dependency-groups.test] are the same group: \
-                 move its lines into [dependency-groups.test]",
-            ),
-            (
-                "[dependencies.dev]\na = \"*\"\n\n[dev-dependencies]\nb = \"*\"\n",
-                "[dependencies.dev] and [dev-dependencies] are the same group: \
-                 move its lines into [dev-dependencies]",
-            ),
-        ] {
-            let error = parse(text).unwrap_err().to_string();
-            assert!(error.contains(said), "{error}");
-        }
-    }
-
-    #[test]
-    fn an_edit_to_an_old_form_group_is_refused_with_the_header_to_rename() {
-        let p = parse("[dependencies.test]\na = \"*\"\n\n[dependencies.DEV]\nb = \"*\"\n").unwrap();
-        for (table, said) in [
-            (
-                DependencyTable::Group("test".to_string()),
-                "[dependencies.test] is the lvpm 0.3 form of a group; \
-                 rename the header to [dependency-groups.test], then run this again",
-            ),
-            (
-                DependencyTable::DevDependencies,
-                "[dependencies.DEV] is the lvpm 0.3 form of a group; \
-                 rename the header to [dev-dependencies], then run this again",
-            ),
-        ] {
-            let error = refuse_old_form_edit(&p, &table, "x")
-                .unwrap_err()
-                .to_string();
-            assert_eq!(error, said);
-        }
-        for table in [
-            DependencyTable::Dependencies,
-            DependencyTable::Group("docs".to_string()),
-        ] {
-            assert!(refuse_old_form_edit(&p, &table, "x").is_ok());
-        }
-    }
-
-    #[test]
-    fn a_package_named_like_an_old_form_group_is_refused_with_the_header_to_rename() {
-        let p = parse("[dependencies.test]\na = \"*\"\n").unwrap();
-        let error = refuse_old_form_edit(&p, &DependencyTable::Dependencies, "TEST")
+    fn legacy_dev_dependency_table_is_rejected_with_migration_guidance() {
+        let error = parse("[dev-dependencies]\na = \"*\"\n")
             .unwrap_err()
             .to_string();
         assert_eq!(
             error,
-            "[dependencies.test] is the lvpm 0.3 form of a group; \
-             rename the header to [dependency-groups.test], then run this again"
+            "[dev-dependencies] is a legacy dev-dependency spelling; use [dependencies.dev]"
         );
-        let other = DependencyTable::Group("docs".to_string());
-        assert!(refuse_old_form_edit(&p, &other, "test").is_ok());
     }
 
     #[test]
-    fn an_empty_dotted_table_is_a_package_line_and_refused_as_one() {
-        let error = parse("[dependencies.test]\n").unwrap_err().to_string();
-        assert!(
-            error.contains("[dependencies] test: a table needs version"),
-            "{error}"
-        );
+    fn an_empty_dotted_table_is_an_empty_group() {
+        let p = parse("[dependencies.test]\n").unwrap();
+        assert_eq!(p.groups, vec![("test".to_string(), vec![])]);
     }
 
     #[test]
     fn a_dotted_table_with_a_misspelt_key_is_read_as_a_group() {
         let p = parse("[dependencies.pkg]\nverison = \"*\"\n").unwrap();
-        assert_eq!(p.old_form_groups, vec!["pkg".to_string()]);
         let line = ("verison".to_string(), Constraint::Any);
         assert_eq!(p.groups, vec![("pkg".to_string(), vec![line])]);
         assert!(p.dependencies.is_empty());
@@ -1986,10 +1883,10 @@ v = \"path:deps\"
     fn a_dev_dependency_is_refused_under_its_own_table_name() {
         assert_eq!(
             refusal(
-                "dev-dependencies",
+                "dependencies.dev",
                 "pkg = { github = \"o/r\", index = \"x\", version = \"*\" }"
             ),
-            "[dev-dependencies] pkg: github and index cannot be used together; a github dependency comes only from its repo"
+            "[dependencies.dev] pkg: github and index cannot be used together; a github dependency comes only from its repo"
         );
     }
 
@@ -2014,11 +1911,22 @@ v = \"path:deps\"
     fn an_unsupported_dev_dependency_constraint_names_the_entry_and_the_constraint() {
         let why = format!(
             "{:#}",
-            parse("[dev-dependencies]\ncaraya = \"~1.0\"\n").unwrap_err()
+            parse("[dependencies.dev]\ncaraya = \"~1.0\"\n").unwrap_err()
         );
-        assert!(why.contains("[dev-dependencies] caraya"), "{why}");
+        assert!(why.contains("[dependencies.dev] caraya"), "{why}");
         assert!(why.contains("~1.0"), "{why}");
-        assert!(parse("[dev-dependencies]\ncaraya = 1.0\n").is_err());
+        assert!(parse("[dependencies.dev]\ncaraya = 1.0\n").is_err());
+    }
+
+    #[test]
+    fn legacy_dev_dependency_tables_are_refused_with_the_canonical_spelling() {
+        let why = parse("[dev-dependencies]\ncaraya = \"*\"\n")
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            why,
+            "[dev-dependencies] is a legacy dev-dependency spelling; use [dependencies.dev]"
+        );
     }
 
     /// `groups` as `(name, [entry names])`, to compare by what they hold.
@@ -2035,16 +1943,17 @@ v = \"path:deps\"
     }
 
     #[test]
-    fn dependency_groups_are_read_in_file_order_beside_the_other_tables() {
+    fn groups_are_read_in_file_order_beside_the_other_tables() {
         let p = parse(
-            "[dependencies]\nalpha = \"1.0\"\n\n[dependency-groups.zeta]\nz_tool = \">=2.0\"\n\n\
-             [dev-dependencies]\ncaraya = \"*\"\n\n[dependency-groups.ci-1_a]\nb_tool = \"*\"\na_tool = \"1.0\"\n",
+            "[dependencies]\nalpha = \"1.0\"\n\n[dependencies.zeta]\nz_tool = \">=2.0\"\n\n\
+             [dependencies.dev]\ncaraya = \"*\"\n\n[dependencies.ci-1_a]\nb_tool = \"*\"\na_tool = \"1.0\"\n",
         )
         .unwrap();
         assert_eq!(
             group_entries(&p),
             [
                 ("zeta", vec!["z_tool"]),
+                ("dev", vec!["caraya"]),
                 ("ci-1_a", vec!["b_tool", "a_tool"])
             ]
         );
@@ -2056,7 +1965,7 @@ v = \"path:deps\"
             )]
         );
         assert_eq!(p.dependencies.len(), 1, "the tables stay apart");
-        assert_eq!(p.dev_dependencies.len(), 1, "the tables stay apart");
+        assert_eq!(p.groups[1].0, "dev", "dev is one named group");
         assert!(
             parse("[project]\nname = \"x\"\n")
                 .unwrap()
@@ -2068,16 +1977,16 @@ v = \"path:deps\"
     #[test]
     fn tables_lists_dependencies_then_dev_then_each_group_in_file_order() {
         let p = parse(
-            "[dependency-groups.zeta]
+            "[dependencies.zeta]
 z = \"*\"
 
-[dev-dependencies]
+[dependencies.dev]
 d = \"*\"
 
              [dependencies]
 a = \"*\"
 
-[dependency-groups.ci]
+[dependencies.ci]
 c = \"*\"
 e = \"*\"
 ",
@@ -2091,36 +2000,28 @@ e = \"*\"
             tables,
             [
                 ("dependencies".to_string(), 1),
-                ("dev-dependencies".to_string(), 1),
-                ("dependency-groups.zeta".to_string(), 1),
-                ("dependency-groups.ci".to_string(), 2),
+                ("dependencies.zeta".to_string(), 1),
+                ("dependencies.dev".to_string(), 1),
+                ("dependencies.ci".to_string(), 2),
             ]
         );
     }
 
     #[test]
     fn an_empty_group_is_a_group() {
-        let p = parse("[dependency-groups.ci]\n").unwrap();
+        let p = parse("[dependencies.ci]\n").unwrap();
         assert_eq!(group_entries(&p), [("ci", vec![])]);
     }
 
     #[test]
-    fn a_group_named_dev_in_any_case_is_refused_pointing_at_dev_dependencies() {
+    fn group_names_are_case_sensitive_and_dev_is_not_special() {
         for name in ["dev", "Dev", "DEV"] {
-            let why = format!(
-                "{:#}",
-                parse(&format!("[dependency-groups.{name}]\ncaraya = \"*\"\n")).unwrap_err()
-            );
-            assert_eq!(
-                why,
-                format!(
-                    "[dependency-groups.{name}] is not allowed: the group dev is [dev-dependencies]"
-                )
-            );
+            let project = parse(&format!("[dependencies.{name}]\ncaraya = \"*\"\n")).unwrap();
+            assert!(project.defines_group(name));
         }
         assert!(
-            parse("[dependency-groups.devs]\n").is_ok(),
-            "only dev itself"
+            parse("[dependencies.devs]\n").is_ok(),
+            "devs is another ordinary group"
         );
     }
 
@@ -2128,13 +2029,14 @@ e = \"*\"
     fn include_groups_expand_depth_first_each_group_once() {
         let p = parse(
             r#"
-            [dependency-groups.ci]
-            include-groups = ["test", "Dev"]
+            [dependencies.dev]
+            [dependencies.ci]
+            include-groups = ["test", "dev"]
             ci_tools = "*"
-            [dependency-groups.test]
+            [dependencies.test]
             include-groups = ["dev"]
             beta = "*"
-            [dependency-groups.docs]
+            [dependencies.docs]
             include-groups = ["test"]
             "#,
         )
@@ -2153,24 +2055,24 @@ e = \"*\"
     fn a_wrong_include_groups_is_refused_when_read() {
         for (manifest, says) in [
             (
-                "[dependency-groups.ci]\ninclude-groups = [\"test\"]",
+                "[dependencies.ci]\ninclude-groups = [\"test\"]",
                 "there is no group \"test\"",
             ),
             (
-                "[dependency-groups.ci]\ninclude-groups = \"test\"",
+                "[dependencies.ci]\ninclude-groups = \"test\"",
                 "must be a list of group names",
             ),
             (
-                "[dependency-groups.ci]\ninclude-groups = [1]",
+                "[dependencies.ci]\ninclude-groups = [1]",
                 "must be a list of group names",
             ),
             (
-                "[dependency-groups.ci]\ninclude-groups = [\"ci\"]",
+                "[dependencies.ci]\ninclude-groups = [\"ci\"]",
                 "a cycle: ci -> ci",
             ),
             (
-                "[dependency-groups.a]\ninclude-groups = [\"b\"]\n\
-                 [dependency-groups.b]\ninclude-groups = [\"a\"]",
+                "[dependencies.a]\ninclude-groups = [\"b\"]\n\
+                 [dependencies.b]\ninclude-groups = [\"a\"]",
                 "a cycle: a -> b -> a",
             ),
         ] {
@@ -2180,33 +2082,25 @@ e = \"*\"
     }
 
     #[test]
-    fn an_old_form_group_takes_include_groups_too() {
-        let old_form =
-            parse("[dependencies.ci]\ninclude-groups = [\"dev\"]\nci_tools = \"*\"").unwrap();
-        assert_eq!(old_form.group_includes["ci"], ["dev"]);
+    fn an_ordinary_named_group_takes_included_groups_too() {
+        let named = parse(
+            "[dependencies.dev]\n\n[dependencies.ci]\ninclude-groups = [\"dev\"]\nci_tools = \"*\"",
+        )
+        .unwrap();
+        assert_eq!(named.group_includes["ci"], ["dev"]);
     }
 
     #[test]
     fn include_groups_nested_too_deep_are_refused_and_control_characters_are_escaped() {
         let chain: String = (0..=MAX_INCLUDE_DEPTH)
-            .map(|i| {
-                format!(
-                    "[dependency-groups.g{i}]\ninclude-groups = [\"g{}\"]\n",
-                    i + 1
-                )
-            })
-            .chain([format!("[dependency-groups.g{}]\n", MAX_INCLUDE_DEPTH + 1)])
+            .map(|i| format!("[dependencies.g{i}]\ninclude-groups = [\"g{}\"]\n", i + 1))
+            .chain([format!("[dependencies.g{}]\n", MAX_INCLUDE_DEPTH + 1)])
             .collect();
         let err = format!("{:#}", parse(&chain).unwrap_err());
         assert!(err.contains("nest more than 64 groups deep"), "{err}");
         let at_the_limit: String = (0..MAX_INCLUDE_DEPTH - 1)
-            .map(|i| {
-                format!(
-                    "[dependency-groups.g{i}]\ninclude-groups = [\"g{}\"]\n",
-                    i + 1
-                )
-            })
-            .chain([format!("[dependency-groups.g{}]\n", MAX_INCLUDE_DEPTH - 1)])
+            .map(|i| format!("[dependencies.g{i}]\ninclude-groups = [\"g{}\"]\n", i + 1))
+            .chain([format!("[dependencies.g{}]\n", MAX_INCLUDE_DEPTH - 1)])
             .collect();
         parse(&at_the_limit)
             .unwrap()
@@ -2216,7 +2110,7 @@ e = \"*\"
         let split: String = (0..40)
             .map(|i| {
                 format!(
-                    "[dependency-groups.x{i:02}]\ninclude-groups = [\"x{:02}\"]\n",
+                    "[dependencies.x{i:02}]\ninclude-groups = [\"x{:02}\"]\n",
                     i + 1
                 )
             })
@@ -2226,9 +2120,9 @@ e = \"*\"
                 } else {
                     format!("y{:02}", i + 1)
                 };
-                format!("[dependency-groups.y{i:02}]\ninclude-groups = [\"{next}\"]\n")
+                format!("[dependencies.y{i:02}]\ninclude-groups = [\"{next}\"]\n")
             }))
-            .chain(["[dependency-groups.x40]\n".to_string()])
+            .chain(["[dependencies.x40]\n".to_string()])
             .collect();
         let err = format!("{:#}", parse(&split).unwrap_err());
         assert!(err.contains("nest more than 64 groups deep"), "{err}");
@@ -2236,7 +2130,7 @@ e = \"*\"
         let err = format!(
             "{:#}",
             parse(
-                r#"[dependency-groups.ci]
+                r#"[dependencies.ci]
 include-groups = ["\u001b[31m"]"#
             )
             .unwrap_err()
@@ -2250,7 +2144,10 @@ include-groups = ["\u001b[31m"]"#
             "{:#}",
             parse("[dependency-groups]\nci = \"ci_tools\"\n").unwrap_err()
         );
-        assert_eq!(why, "[dependency-groups] ci: must be a table, got string");
+        assert_eq!(
+            why,
+            "[dependency-groups] is a legacy group spelling; move its entries to [dependencies.ci]"
+        );
     }
 
     #[test]
@@ -2263,18 +2160,18 @@ include-groups = ["\u001b[31m"]"#
         }
         let why = format!(
             "{:#}",
-            parse("[dependency-groups.\"a.b\"]\nbeta = \"*\"\n").unwrap_err()
+            parse("[dependencies.\"a.b\"]\nbeta = \"*\"\n").unwrap_err()
         );
-        assert!(why.contains("[dependency-groups]"), "{why}");
+        assert!(why.contains("[dependencies]"), "{why}");
         assert!(why.contains("\"a.b\""), "{why}");
         assert!(why.contains("letters, digits, - and _"), "{why}");
     }
 
     #[test]
     fn a_bad_entry_in_a_group_names_the_group_and_the_entry() {
-        let why = refusal("dependency-groups.ci", "pkg = \"~1.0\"");
+        let why = refusal("dependencies.ci", "pkg = \"~1.0\"");
         assert!(
-            why.starts_with("[dependency-groups.ci] pkg: unsupported version constraint"),
+            why.starts_with("[dependencies.ci] pkg: unsupported version constraint"),
             "{why}"
         );
     }
@@ -2283,7 +2180,7 @@ include-groups = ["\u001b[31m"]"#
     fn a_name_in_a_group_and_in_dependencies_has_one_github_repo() {
         let both = |group: &str| {
             parse(&format!(
-                "[dependencies]\ncaraya = {{ github = \"o/r\", version = \"*\" }}\n\n[dependency-groups.ci]\nCaraya = {group}\n"
+                "[dependencies]\ncaraya = {{ github = \"o/r\", version = \"*\" }}\n\n[dependencies.ci]\nCaraya = {group}\n"
             ))
         };
         both("{ github = \"o/r\", version = \"1.0\" }").unwrap();
@@ -2293,7 +2190,7 @@ include-groups = ["\u001b[31m"]"#
             .to_string();
         assert_eq!(
             why,
-            "[dependency-groups.ci] Caraya: github = \"x/y\" differs from \"o/r\" in the other dependency table"
+            "[dependencies.ci] Caraya: github = \"x/y\" differs from \"o/r\" in the other dependency table"
         );
     }
 
@@ -2435,8 +2332,8 @@ Build-Spec = \"s\"
     fn a_source_pin_is_read_from_a_line_in_every_kind_of_table() {
         let p = with_two_sources(
             "[dependencies]\nalpha = { version = \">=1.0\", index = \"first\" }\n\n\
-             [dev-dependencies]\nCaraya = { index = \"second\", version = \"*\" }\n\n\
-             [dependency-groups.ci]\nci_tools = { index = \"first\", version = \"2.0\" }\nplain = \"1.0\"\n",
+             [dependencies.dev]\nCaraya = { index = \"second\", version = \"*\" }\n\n\
+             [dependencies.ci]\nci_tools = { index = \"first\", version = \"2.0\" }\nplain = \"1.0\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -2454,8 +2351,8 @@ Build-Spec = \"s\"
     fn hooks_run_is_read_from_a_line_in_every_kind_of_table() {
         let p = parse(
             "[dependencies]\nalpha = { version = \"1.0\", hooks = \"run\" }\nplain = \"1.0\"\n\n\
-             [dev-dependencies]\nBeta = { hooks = \"run\", version = \"*\" }\n\n\
-             [dependency-groups.ci]\ngamma = { version = \"2.0\", hooks = \"run\" }\n",
+             [dependencies.dev]\nBeta = { hooks = \"run\", version = \"*\" }\n\n\
+             [dependencies.ci]\ngamma = { version = \"2.0\", hooks = \"run\" }\n",
         )
         .unwrap();
         assert_eq!(
@@ -2469,7 +2366,7 @@ Build-Spec = \"s\"
     fn hooks_skip_is_read_with_its_table_and_allows_nothing() {
         let p = parse(
             "[dependencies]\nalpha = { version = \"1.0\", hooks = \"skip\" }\n\n\
-             [dev-dependencies]\nBeta = { hooks = \"skip\", version = \"*\" }\n",
+             [dependencies.dev]\nBeta = { hooks = \"skip\", version = \"*\" }\n",
         )
         .unwrap();
         assert!(p.hooks_allowed.is_empty(), "skip allows nothing");
@@ -2477,7 +2374,7 @@ Build-Spec = \"s\"
             p.hooks_skip,
             BTreeMap::from([
                 ("alpha".to_string(), "dependencies".to_string()),
-                ("Beta".to_string(), "dev-dependencies".to_string()),
+                ("Beta".to_string(), "dependencies.dev".to_string()),
             ])
         );
     }
@@ -2509,7 +2406,7 @@ Build-Spec = \"s\"
             "[dependencies]
 a = \"1.0\"
 
-[dev-dependencies]
+[dependencies.dev]
 A = { version = \"1.0\", hooks = \"run\" }
 ",
         )
@@ -2563,13 +2460,12 @@ A = { version = \"1.0\", hooks = \"run\" }
             said
         );
         // The group's own name, as written, is in the text.
-        let in_group = with_two_sources(
-            "[dependency-groups.ci]\nalpha = { index = \"nope\", version = \"*\" }\n",
-        )
-        .unwrap_err()
-        .to_string();
+        let in_group =
+            with_two_sources("[dependencies.ci]\nalpha = { index = \"nope\", version = \"*\" }\n")
+                .unwrap_err()
+                .to_string();
         assert!(
-            in_group.starts_with("[dependency-groups.ci] alpha: index = \"nope\""),
+            in_group.starts_with("[dependencies.ci] alpha: index = \"nope\""),
             "{in_group}"
         );
         // A source name is spelled exactly: `First` is not `first`.
@@ -2637,7 +2533,7 @@ alpha = { index = \"defaults\", version = \"*\" }
     fn a_name_with_github_in_one_table_and_an_index_in_another_is_refused_naming_both() {
         let both = |first: &str, second: &str| {
             with_two_sources(&format!(
-                "[dependencies]\nalpha = {first}\n\n[dev-dependencies]\nAlpha = {second}\n"
+                "[dependencies]\nalpha = {first}\n\n[dependencies.dev]\nAlpha = {second}\n"
             ))
             .unwrap_err()
             .to_string()
@@ -2646,11 +2542,11 @@ alpha = { index = \"defaults\", version = \"*\" }
         let index = "{ index = \"first\", version = \"*\" }";
         assert_eq!(
             both(github, index),
-            "[dev-dependencies] Alpha: github and index cannot be used together; Alpha has github in [dependencies], and a github dependency comes only from its repo"
+            "[dependencies.dev] Alpha: github and index cannot be used together; Alpha has github in [dependencies], and a github dependency comes only from its repo"
         );
         assert_eq!(
             both(index, github),
-            "[dev-dependencies] Alpha: github and index cannot be used together; Alpha has an index in [dependencies], and a github dependency comes only from its repo"
+            "[dependencies.dev] Alpha: github and index cannot be used together; Alpha has an index in [dependencies], and a github dependency comes only from its repo"
         );
     }
 
@@ -2679,14 +2575,14 @@ alpha = { index = \"defaults\", version = \"*\" }
     fn one_name_pinned_to_two_sources_in_two_tables_is_refused_naming_both() {
         let both = |dev: &str| {
             with_two_sources(&format!(
-                "[dependencies]\nalpha = {{ index = \"first\", version = \"*\" }}\n\n[dev-dependencies]\nAlpha = {dev}\n"
+                "[dependencies]\nalpha = {{ index = \"first\", version = \"*\" }}\n\n[dependencies.dev]\nAlpha = {dev}\n"
             ))
         };
         assert_eq!(
             both("{ index = \"second\", version = \"*\" }")
                 .unwrap_err()
                 .to_string(),
-            "[dev-dependencies] Alpha: index = \"second\" differs from \"first\" in [dependencies]"
+            "[dependencies.dev] Alpha: index = \"second\" differs from \"first\" in [dependencies]"
         );
         let same = both("{ index = \"first\", version = \"1.0\" }").unwrap();
         assert_eq!(
@@ -2700,33 +2596,33 @@ alpha = { index = \"defaults\", version = \"*\" }
     #[test]
     fn a_name_pinned_in_a_group_and_in_dependencies_has_one_source() {
         let why = with_two_sources(
-            "[dependency-groups.a]\npkg = { index = \"first\", version = \"*\" }\n\n\
-             [dependency-groups.b]\npkg = { index = \"second\", version = \"*\" }\n",
+            "[dependencies.a]\npkg = { index = \"first\", version = \"*\" }\n\n\
+             [dependencies.b]\npkg = { index = \"second\", version = \"*\" }\n",
         )
         .unwrap_err()
         .to_string();
         assert_eq!(
             why,
-            "[dependency-groups.b] pkg: index = \"second\" differs from \"first\" in [dependency-groups.a]"
+            "[dependencies.b] pkg: index = \"second\" differs from \"first\" in [dependencies.a]"
         );
     }
 
     #[test]
     fn a_name_in_two_groups_has_one_github_repo() {
         let why = parse(
-            "[dependency-groups.a]\npkg = { github = \"o/r\", version = \"*\" }\n\n\
-             [dependency-groups.b]\npkg = { github = \"x/y\", version = \"*\" }\n",
+            "[dependencies.a]\npkg = { github = \"o/r\", version = \"*\" }\n\n\
+             [dependencies.b]\npkg = { github = \"x/y\", version = \"*\" }\n",
         )
         .unwrap_err()
         .to_string();
-        assert!(why.starts_with("[dependency-groups.b] pkg:"), "{why}");
+        assert!(why.starts_with("[dependencies.b] pkg:"), "{why}");
     }
 
     #[test]
     fn declared_dependency_names_include_unselected_groups() {
         let project = parse(
-            "[dependencies]\nmain_package = \"*\"\n[dependency-groups.test]\ntest_package = \"*\"\n\
-             [dependency-groups.build]\nbuild_package = \"*\"\n",
+            "[dependencies]\nmain_package = \"*\"\n[dependencies.test]\ntest_package = \"*\"\n\
+             [dependencies.build]\nbuild_package = \"*\"\n",
         )
         .unwrap();
         let names: Vec<&str> = (project.tables())
@@ -2769,15 +2665,15 @@ alpha = { index = \"defaults\", version = \"*\" }
 [dependencies]
 delacor_lib_qmh = "7.1.2.1547"
 
-[dependency-groups.test]
+[dependencies.test]
 jki_lib_caraya = "*"
 oglib_error = ">=6.0"
 
-[dependency-groups.ci]
+[dependencies.ci]
 include-groups = ["test"]
 ni_vi_analyzer_tests = "1.2.0.3"
 
-[dependency-groups.build]
+[dependencies.build]
 vipm_package_builder = "*"
 "#,
         )

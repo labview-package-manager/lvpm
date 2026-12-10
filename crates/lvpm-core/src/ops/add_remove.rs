@@ -74,7 +74,6 @@ fn add_and_sync(
 ) -> Result<(), EditError> {
     let request = Request::parse(spec, source_pin)?;
     let prepared = Prepared::of(env)?;
-    project::refuse_old_form_edit(&prepared.found.1, &table, &request.name)?;
     let dest = env.destination()?;
     announce_project(env, &prepared, &dest);
 
@@ -134,7 +133,6 @@ fn take_out_and_sync(
     announce: Option<Event>,
 ) -> Result<(), EditError> {
     let prepared = Prepared::of(env)?;
-    project::refuse_old_form_edit(&prepared.found.1, &table, name)?;
     if let DependencyTable::Group(group) = &table {
         refuse_unknown_groups(&prepared.found.1, std::slice::from_ref(group))?;
     }
@@ -338,7 +336,7 @@ impl Prepared {
         )
     }
 
-    /// The table is a `[dependency-groups]` table the manifest does not have yet.
+    /// The table is a `[dependencies.<group>]` table the manifest does not have yet.
     fn is_new_group(&self, table: &DependencyTable) -> bool {
         matches!(table, DependencyTable::Group(group)
             if !self.found.1.groups.iter().any(|(name, _)| name == group))
@@ -391,9 +389,7 @@ struct Edit {
     project: Project,
     /// What the edit did to the manifest; `None` when it left it as it was.
     change: Option<ManifestEdit>,
-    /// The entry is in `[dev-dependencies]`.
-    dev: bool,
-    /// The entry is in `[dependency-groups.<group>]`.
+    /// The entry is in a named dependency group.
     group: Option<String>,
     /// The edit made that group's table.
     created_table: bool,
@@ -409,13 +405,11 @@ impl Edit {
     ) -> Result<Edit, EditError> {
         let mut project = project::parse(&text).context("parsing the new manifest")?;
         project.dir = dir.to_path_buf();
-        let (dev, group) = table.flags();
         Ok(Edit {
             text,
             project,
             change,
-            dev,
-            group,
+            group: table.group().map(str::to_string),
             created_table,
         })
     }
@@ -537,13 +531,11 @@ fn commit(
     {
         return Err(refusal);
     }
-    // The edited group and what it includes are installed with the default
-    // selection. A package the lock lists stays where it is: only what the
-    // lock drops goes.
-    let mut groups = edit
+    // The edited group and its includes are selected. A listed package stays
+    // where it is.
+    let groups = edit
         .project
         .with_includes(&edit.group.iter().cloned().collect::<Vec<_>>())?;
-    groups.retain(|group| group != crate::project::DEV_GROUP);
     let selection = Selection {
         groups,
         keep_listed: true,
@@ -646,7 +638,6 @@ fn announce_edit(env: &OpEnv, edit: &Edit, dry_run: bool) {
     };
     env.sink.emit(Event::ManifestEdited {
         edit: change.clone(),
-        dev: edit.dev,
         group: edit.group.clone(),
         created_table: edit.created_table,
         dry_run,
@@ -676,7 +667,7 @@ mod tests {
     }
 
     const MANIFEST: &str = "# mine\n[project]\nlabview = \">=2024\"\n\n[dependencies]\n\
-                            Beta = \">=1.0\" # keep\n\n[dev-dependencies]\ncaraya = \"*\"\n";
+                            Beta = \">=1.0\" # keep\n\n[dependencies.dev]\ncaraya = \"*\"\n";
 
     #[test]
     fn a_request_is_a_name_and_a_constraint_that_is_written_when_it_is_given() {
@@ -734,7 +725,7 @@ mod tests {
                 index: None
             })
         );
-        assert!(!edit.dev);
+        assert_eq!(edit.group, None);
         assert_eq!(edit.project.dependencies.len(), 2);
     }
 
@@ -822,13 +813,13 @@ second = \"https://example.com/\"
 [dependencies]
 alpha = { version = \"1.0\", index = \"second\" }
 
-[dev-dependencies]
+[dependencies.dev]
 alpha = \"1.0\"
 ",
         );
         let edit = project
             .set(
-                &DependencyTable::DevDependencies,
+                &DependencyTable::Group("dev".to_string()),
                 "alpha",
                 "1.0",
                 Some("second"),
@@ -916,10 +907,23 @@ alpha = \"1.0\"
     fn a_dev_entry_goes_to_the_dev_table() {
         let project = prepared(MANIFEST);
         let edit = project
-            .set(&DependencyTable::DevDependencies, "delta", "1.0", None)
+            .set(
+                &DependencyTable::Group("dev".to_string()),
+                "delta",
+                "1.0",
+                None,
+            )
             .unwrap();
-        assert!(edit.dev);
-        assert_eq!(edit.project.dev_dependencies.len(), 2);
+        assert_eq!(
+            edit.project
+                .groups
+                .iter()
+                .find(|(name, _)| name == "dev")
+                .unwrap()
+                .1
+                .len(),
+            2
+        );
         assert_eq!(edit.project.dependencies.len(), 1);
     }
 
@@ -951,10 +955,10 @@ alpha = \"1.0\"
         assert!(matches!(
             &in_dev,
             EditError::InOtherTable { found_in, .. }
-                if *found_in == [DependencyTable::DevDependencies]
+                if *found_in == [DependencyTable::Group("dev".to_string())]
         ));
-        assert_eq!(in_dev.to_string(), "caraya is in [dev-dependencies]");
-        let in_normal = refused(&DependencyTable::DevDependencies, "beta");
+        assert_eq!(in_dev.to_string(), "caraya is in [dependencies.dev]");
+        let in_normal = refused(&DependencyTable::Group("dev".to_string()), "beta");
         assert_eq!(in_normal.to_string(), "beta is in [dependencies]");
     }
 
@@ -963,7 +967,7 @@ alpha = \"1.0\"
     }
 
     const IN_EVERY_TABLE: &str = "[project]\nlabview = \">=2024\"\n\n[dependencies]\nbeta = \"*\"\n\n\
-                                  [dev-dependencies]\nbeta = \"*\"\n\n[dependency-groups.ci]\n\
+                                  [dependencies.dev]\nbeta = \"*\"\n\n[dependencies.ci]\n\
                                   beta = \"*\"\n";
 
     #[test]
@@ -975,7 +979,7 @@ alpha = \"1.0\"
             .unwrap();
         assert_eq!(
             why.to_string(),
-            "beta is in [dependencies], [dev-dependencies] and [dependency-groups.ci]"
+            "beta is in [dependencies], [dependencies.dev] and [dependencies.ci]"
         );
     }
 
@@ -987,12 +991,15 @@ alpha = \"1.0\"
             matches!(&why, EditError::NotInGroup { name, group } if name == "zeta" && group == "ci"),
             "{why:?}"
         );
-        assert_eq!(why.to_string(), "zeta is not in [dependency-groups.ci]");
+        assert_eq!(why.to_string(), "zeta is not in [dependencies.ci]");
         let why = project
-            .take_out(&DependencyTable::DevDependencies, "zeta")
+            .take_out(&DependencyTable::Group("dev".to_string()), "zeta")
             .err()
             .unwrap();
-        assert!(matches!(why, EditError::NotADependency { .. }), "{why:?}");
+        assert!(
+            matches!(&why, EditError::NotInGroup { name, group } if name == "zeta" && group == "dev"),
+            "{why:?}"
+        );
     }
 
     #[test]
@@ -1000,31 +1007,40 @@ alpha = \"1.0\"
         let project = prepared(MANIFEST);
         let edit = project.set(&ci(), "gamma", "*", None).unwrap();
         assert_eq!(
-            (edit.dev, edit.group.as_deref(), edit.created_table),
-            (false, Some("ci"), true)
+            (edit.group.as_deref(), edit.created_table),
+            (Some("ci"), true)
         );
-        assert_eq!(edit.project.groups.len(), 1);
+        assert_eq!(edit.project.groups.len(), 2);
 
         let again = prepared(&edit.text);
         let edit = again.set(&ci(), "delta", "*", None).unwrap();
         assert_eq!(
-            (edit.dev, edit.group.as_deref(), edit.created_table),
-            (false, Some("ci"), false)
+            (edit.group.as_deref(), edit.created_table),
+            (Some("ci"), false)
         );
         let edit = again.take_out(&ci(), "gamma").unwrap();
         assert!(!edit.created_table);
     }
 
     #[test]
-    fn no_other_table_is_a_new_group() {
+    fn only_a_new_named_group_is_reported_as_a_group() {
         let project = prepared(MANIFEST);
-        for table in [
-            DependencyTable::Dependencies,
-            DependencyTable::DevDependencies,
-        ] {
-            let edit = project.set(&table, "delta", "*", None).unwrap();
-            assert_eq!((edit.group, edit.created_table), (None, false));
-        }
+        let main = project
+            .set(&DependencyTable::Dependencies, "delta", "*", None)
+            .unwrap();
+        assert_eq!((main.group, main.created_table), (None, false));
+        let group = project
+            .set(
+                &DependencyTable::Group("dev".to_string()),
+                "delta",
+                "*",
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            (group.group.as_deref(), group.created_table),
+            (Some("dev"), false)
+        );
     }
 
     // ---- the whole operations, on real files in a scratch destination ----
@@ -1193,7 +1209,6 @@ alpha = \"1.0\"
                 constraint: ">=1.0".into(),
                 index: None
             },
-            dev: false,
             group: None,
             created_table: false,
             dry_run: false
@@ -1556,20 +1571,20 @@ alpha = \"1.0\"
     #[test]
     fn a_package_that_is_listed_in_another_table_too_is_taken_out_of_this_one_only() {
         // beta requires alpha, and [dependencies] lists alpha: leaving
-        // [dev-dependencies] is not leaving the project.
+        // [dependencies.dev] is not leaving the project.
         let manifest =
-            format!("{PROJECT}alpha = \">=1.0\"\n\n[dev-dependencies]\nalpha = \">=1.0\"\n");
+            format!("{PROJECT}alpha = \">=1.0\"\n\n[dependencies.dev]\nalpha = \">=1.0\"\n");
         let world = World::new("listed-twice", &manifest);
         run_add(&world, "alpha@>=1.0", &InstallOptions::default()).unwrap();
         remove(
             &world.env(&Recorder::default()),
             "alpha",
-            DependencyTable::DevDependencies,
+            DependencyTable::Group("dev".to_string()),
             &InstallOptions::default(),
         )
         .unwrap();
         assert!(
-            !world.manifest().contains("[dev-dependencies]\nalpha"),
+            !world.manifest().contains("[dependencies.dev]\nalpha"),
             "{}",
             world.manifest()
         );
@@ -1608,7 +1623,7 @@ alpha = \"1.0\"
     fn a_package_no_table_lists_but_another_requires_is_required_from_a_group_too() {
         let manifest = format!(
             "{PROJECT}
-[dependency-groups.ci]
+[dependencies.ci]
 "
         );
         let world = World::new("unlisted-required-group", &manifest);
@@ -1652,18 +1667,14 @@ alpha = \"1.0\"
         let cases = [
             (
                 "roots-dev",
-                beta("dev-dependencies"),
-                vec![DependencyTable::DevDependencies],
+                beta("dependencies.dev"),
+                vec![DependencyTable::Group("dev".to_string())],
             ),
-            ("roots-group", beta("dependency-groups.ci"), vec![ci()]),
+            ("roots-group", beta("dependencies.ci"), vec![ci()]),
             (
                 "roots-two",
-                format!(
-                    "{}{}",
-                    beta("dev-dependencies"),
-                    beta("dependency-groups.ci")
-                ),
-                vec![DependencyTable::DevDependencies, ci()],
+                format!("{}{}", beta("dependencies.dev"), beta("dependencies.ci")),
+                vec![DependencyTable::Group("dev".to_string()), ci()],
             ),
         ];
         for (name, listing, tables) in cases {
@@ -1708,7 +1719,7 @@ alpha = \"1.0\"
         add(
             &world.env(&Recorder::default()),
             "delta",
-            DependencyTable::DevDependencies,
+            DependencyTable::Group("dev".to_string()),
             None,
             &InstallOptions::default(),
         )
@@ -1726,7 +1737,7 @@ alpha = \"1.0\"
         let why = remove(
             &env,
             "delta",
-            DependencyTable::DevDependencies,
+            DependencyTable::Group("dev".to_string()),
             &InstallOptions::default(),
         )
         .unwrap_err();
@@ -1750,7 +1761,7 @@ alpha = \"1.0\"
         .unwrap();
         assert_eq!(
             world.manifest(),
-            format!("{PROJECT}\n[dependency-groups.ci]\ngamma = \">=1.0\"\n")
+            format!("{PROJECT}\n[dependencies.ci]\ngamma = \">=1.0\"\n")
         );
         let expected = ["alpha 2.0", "beta 1.0", "gamma 1.0"];
         assert_eq!(world.locked(), expected);
@@ -1761,7 +1772,6 @@ alpha = \"1.0\"
                 constraint: ">=1.0".into(),
                 index: None
             },
-            dev: false,
             group: Some("ci".into()),
             created_table: true,
             dry_run: false
@@ -1774,11 +1784,39 @@ alpha = \"1.0\"
 
     #[test]
     fn a_group_nobody_installs_by_default_is_not_installed_by_an_add_to_another_table() {
-        let manifest = format!("{PROJECT}\n[dependency-groups.ci]\ngamma = \"*\"\n");
+        let manifest = format!("{PROJECT}\n[dependencies.ci]\ngamma = \"*\"\n");
         let world = World::new("group-apart", &manifest);
         run_add(&world, "alpha", &InstallOptions::default()).unwrap();
         assert_eq!(world.locked(), ["alpha 2.0", "beta 1.0", "gamma 1.0"]);
         assert_eq!(world.installed(), ["alpha 2.0", "beta 1.0"]);
+    }
+
+    #[test]
+    fn adding_to_the_main_table_does_not_select_dev_dependencies() {
+        let manifest = format!("{PROJECT}\n[dependencies.dev]\ngamma = \"*\"\n");
+        let world = World::new("dev-apart", &manifest);
+        run_add(&world, "alpha", &InstallOptions::default()).unwrap();
+        assert_eq!(world.locked(), ["alpha 2.0", "beta 1.0", "gamma 1.0"]);
+        assert_eq!(world.installed(), ["alpha 2.0", "beta 1.0"]);
+    }
+
+    #[test]
+    fn adding_to_a_group_that_includes_dev_selects_dev_too() {
+        let manifest = format!(
+            "{PROJECT}\n[dependencies.dev]\ngamma = \"*\"\n\
+             [dependencies.ci]\ninclude-groups = [\"dev\"]\n"
+        );
+        let world = World::new("dev-included", &manifest);
+        add(
+            &world.env(&Recorder::default()),
+            "alpha",
+            ci(),
+            None,
+            &InstallOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(world.locked(), ["alpha 2.0", "beta 1.0", "gamma 1.0"]);
+        assert_eq!(world.installed(), ["alpha 2.0", "beta 1.0", "gamma 1.0"]);
     }
 
     #[test]
@@ -1788,10 +1826,7 @@ alpha = \"1.0\"
         let env = world.env(&sink);
         add(&env, "gamma", ci(), None, &InstallOptions::default()).unwrap();
         remove(&env, "gamma", ci(), &InstallOptions::default()).unwrap();
-        assert_eq!(
-            world.manifest(),
-            format!("{PROJECT}\n[dependency-groups.ci]\n")
-        );
+        assert_eq!(world.manifest(), format!("{PROJECT}\n[dependencies.ci]\n"));
         assert_eq!(world.locked(), ["alpha 2.0", "beta 1.0"]);
         assert_eq!(world.installed(), ["alpha 2.0", "beta 1.0"]);
     }
@@ -1835,7 +1870,7 @@ alpha = \"1.0\"
     #[test]
     fn removing_from_a_group_the_manifest_does_not_have_changes_nothing_and_says_which_are_defined()
     {
-        let manifest = format!("{PROJECT}\n[dependency-groups.ci]\ngamma = \"*\"\n");
+        let manifest = format!("{PROJECT}\n[dependencies.ci]\ngamma = \"*\"\n");
         let world = World::new("group-unknown", &manifest);
         let sink = Recorder::default();
         let why = remove(
@@ -1846,10 +1881,7 @@ alpha = \"1.0\"
         )
         .unwrap_err();
         assert!(matches!(why, EditError::Sync(_)), "{why:?}");
-        assert_eq!(
-            why.to_string(),
-            "unknown group 'nope'; defined groups: ci, dev"
-        );
+        assert_eq!(why.to_string(), "unknown group 'nope'; defined groups: ci");
         assert!(sink.events().is_empty(), "{:?}", sink.events());
         assert_eq!(world.manifest(), manifest);
         assert_eq!(world.lock(), None);
@@ -1926,7 +1958,7 @@ alpha = \"1.0\"
         // dry run is refused just as a real one is.
         for (table, name, dry_run) in [
             (DependencyTable::Dependencies, "zeta", false),
-            (DependencyTable::DevDependencies, "beta", false),
+            (DependencyTable::Group("dev".to_string()), "beta", false),
             (ci(), "beta", false),
             (DependencyTable::Dependencies, "alpha", false),
             (DependencyTable::Dependencies, "alpha", true),

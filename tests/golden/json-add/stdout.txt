@@ -4,7 +4,7 @@
 {"data":{"name":"alpha","position":1,"total":2,"version":"1.0"},"event":"lock_hashing"}
 {"data":{"name":"beta","position":2,"total":2,"version":"0.1"},"event":"lock_hashing"}
 {"data":{"destination":"--prefix","package":"beta"},"event":"install_adds_to_project"}
-{"data":{"dev":false,"dry_run":false,"edit":{"constraint":">=0.1","edit":"added","name":"beta"}},"event":"manifest_edited"}
+{"data":{"dry_run":false,"edit":{"constraint":">=0.1","edit":"added","name":"beta"}},"event":"manifest_edited"}
 {"data":{"changes":[{"change":"added","name":"beta","version":"0.1"}]},"event":"lock_changed"}
 {"data":{"packages":2,"path":"<SANDBOX>/work/lvpm.lock"},"event":"lock_written"}
 {"data":{"dry_run":false,"steps":[{"name":"beta","step":"install","version":"0.1"}]},"event":"sync_planned"}

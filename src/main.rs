@@ -223,16 +223,13 @@ struct SyncArgs {
     /// LabVIEW runs headless (LV_RTE_HEADLESS is set) and --locked is the default.
     #[arg(long)]
     no_locked: bool,
-    /// Leave out the dev group, and uninstall its packages if they are installed
-    #[arg(long)]
-    no_dev: bool,
-    /// Also install this dependency group (repeatable); [dependencies] and dev are installed by default
+    /// Also install this dependency group (repeatable); [dependencies] is installed by default
     #[arg(long, value_name = "NAME")]
     group: Vec<String>,
     /// Also install these dependency groups (comma-separated, repeatable); the same as --group without a package
     #[arg(long, value_name = "GROUP", value_delimiter = ',')]
     with: Vec<String>,
-    /// Leave these groups out, after include-groups are expanded (comma-separated, repeatable); --without dev is --no-dev
+    /// Leave these groups out, after include-groups are expanded (comma-separated, repeatable)
     #[arg(
         long,
         value_name = "GROUP",
@@ -240,21 +237,12 @@ struct SyncArgs {
         conflicts_with = "only"
     )]
     without: Vec<String>,
-    /// Install only these groups and what they include (comma-separated, repeatable): not [dependencies], and not dev unless named
-    #[arg(long, value_name = "GROUP", value_delimiter = ',', conflicts_with_all = ["no_dev", "group", "with"])]
+    /// Install only these groups and what they include (comma-separated, repeatable): not [dependencies]
+    #[arg(long, value_name = "GROUP", value_delimiter = ',', conflicts_with_all = ["group", "with"])]
     only: Vec<String>,
 }
 
 impl SyncArgs {
-    /// `--group dev` or `--with dev` with `--no-dev` or `--without dev`: dev
-    /// is both asked for and left out.
-    fn asks_for_and_against_dev(&self) -> bool {
-        let names_dev =
-            |groups: &[String]| (groups.iter()).any(|g| lvpm_core::project::is_dev_group(g.trim()));
-        (names_dev(&self.group) || names_dev(&self.with))
-            && (self.no_dev || names_dev(&self.without))
-    }
-
     fn options(&self, apply: &ApplyArgs, headless: bool) -> SyncOptions {
         let strictness = strictness(
             headless,
@@ -267,7 +255,6 @@ impl SyncArgs {
         SyncOptions {
             lock: strictness.policy,
             headless_implied: strictness.implied_by_headless,
-            no_dev: self.no_dev,
             groups: [&self.group[..], &self.with].concat(),
             without: self.without.clone(),
             only: self.only.clone(),
@@ -318,9 +305,8 @@ enum Cmd {
         /// Also pin the packages a .vipc lists only as another's dependency.
         #[arg(long)]
         all: bool,
-        /// Put the packages in [dependency-groups.<GROUP>] (`dev` is
-        /// [dev-dependencies]). Default: the table that declares the package
-        /// already, else [dependencies].
+        /// Put the packages in [dependencies.<GROUP>]. Default: the table
+        /// that declares the package already, else [dependencies].
         #[arg(long, value_name = "GROUP")]
         group: Option<String>,
         /// Extract a .vipc's archives into this folder of the project. Default: the
@@ -335,11 +321,11 @@ enum Cmd {
     /// Install a package by name, or name@version; `add` is the same command.
     /// In a project a bare install is `lvpm sync` and a named install adds the package to lvpm.toml, locks and syncs; --no-project installs it alone.
     #[command(visible_alias = "add", mut_arg("group", |arg| arg.help(
-        "With a package: save it in [dependency-groups.NAME]. Without: also install this group (repeatable)"
+        "With a package: save it in [dependencies.NAME]. Without: also install this group (repeatable)"
     )))]
     Install {
         /// Package to install. Omit it in a project to sync the project.
-        #[arg(conflicts_with_all = ["locked", "frozen", "no_locked", "no_dev", "with", "without", "only"])]
+        #[arg(conflicts_with_all = ["locked", "frozen", "no_locked", "with", "without", "only"])]
         package: Option<String>,
         /// Not supported with a lock: lvpm.lock always holds the full set.
         #[arg(long, value_name = "FILE")]
@@ -351,9 +337,6 @@ enum Cmd {
         /// lvpm.lock are left as they are.
         #[arg(long, requires = "package", conflicts_with = "project")]
         no_project: bool,
-        /// Save the package in [dev-dependencies].
-        #[arg(long, requires = "package", conflicts_with_all = ["no_dev", "group", "no_project"])]
-        dev: bool,
         /// Take the package only from this [sources] name; writes index = "<NAME>".
         #[arg(
             long = "index",
@@ -457,12 +440,9 @@ enum Cmd {
         /// what stays.
         #[arg(long, conflicts_with = "all")]
         force: bool,
-        /// It is in [dev-dependencies]. Only an uninstall in a project takes it.
-        #[arg(long, conflicts_with = "all")]
-        dev: bool,
-        /// It is in [dependency-groups.<NAME>]. Only an uninstall in a project
+        /// It is in [dependencies.<NAME>]. Only an uninstall in a project
         /// takes it.
-        #[arg(long, value_name = "NAME", conflicts_with_all = ["all", "dev"])]
+        #[arg(long, value_name = "NAME", conflicts_with = "all")]
         group: Option<String>,
         #[command(flatten)]
         apply: ApplyArgs,
@@ -971,16 +951,6 @@ fn main() -> std::process::ExitCode {
             )
             .exit();
     }
-    if let Cmd::Sync { sync, .. } | Cmd::Install { sync, .. } = &cli.cmd
-        && sync.asks_for_and_against_dev()
-    {
-        Cli::command()
-            .error(
-                clap::error::ErrorKind::ArgumentConflict,
-                "--group dev or --with dev cannot be combined with --no-dev or --without dev: they leave out the dev group",
-            )
-            .exit();
-    }
     if let Cmd::Tui = cli.cmd {
         if tui_gets_options(&cli) {
             Cli::command()
@@ -1163,7 +1133,6 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
             manifest,
             no_deps,
             no_project,
-            dev,
             source_pin,
             allow_downgrade,
             apply,
@@ -1176,7 +1145,7 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
                 no_deps: *no_deps,
                 allow_downgrade: *allow_downgrade,
                 no_project: *no_project,
-                saving_flags: &saving_flags(*dev, &sync.group, source_pin.as_deref()),
+                saving_flags: &saving_flags(&sync.group, source_pin.as_deref()),
             };
             let mode = route::install_mode(&env, &request)
                 .map_err(|why| anyhow!(render::sync::route_error(&why)))?;
@@ -1186,7 +1155,7 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
                 }
                 // A named install in a project is an add, and always names one.
                 (InstallMode::Add, Some(spec)) => {
-                    let table = saved_into(*dev, &sync.group)?;
+                    let table = saved_into(&sync.group)?;
                     cmd_install_adds(&env, spec, table, source_pin.as_deref(), apply)
                 }
                 (InstallMode::Add | InstallMode::Additive, package) => {
@@ -1250,7 +1219,6 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
             with_deps,
             keep_deps,
             force,
-            dev,
             group,
             apply,
         } => {
@@ -1260,14 +1228,14 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
                 no_project: *no_project,
                 keep_deps: *keep_deps,
                 force: *force,
-                table_flag: table_flag(*dev, group.as_deref()),
+                table_flag: table_flag(group.as_deref()),
                 apply_flag: apply.flag_given(),
             };
             let mode = route::uninstall_mode(&env, &request)
                 .map_err(|why| anyhow!(render::sync::route_error(&why)))?;
             match (mode, package.as_deref()) {
                 (UninstallMode::Project, Some(name)) => {
-                    cmd_uninstall_project(&env, name, *dev, group.as_deref(), apply)
+                    cmd_uninstall_project(&env, name, group.as_deref(), apply)
                 }
                 _ => cmd_uninstall(&env, cli, &request, *with_deps),
             }
@@ -1474,27 +1442,27 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
     }
 }
 
-/// The table `--dev` and `--group` name. `--group dev` in any case is
-/// `--dev`; any other group name is checked here, before anything is read.
-fn dependency_table(dev: bool, group: Option<&str>) -> Result<DependencyTable> {
-    let table = DependencyTable::from_flags(dev, group);
+/// The table `--group` names, checked before anything is read.
+fn dependency_table(group: Option<&str>) -> Result<DependencyTable> {
+    let table = match group {
+        Some(group) => DependencyTable::Group(group.to_string()),
+        None => DependencyTable::Dependencies,
+    };
     if let DependencyTable::Group(group) = &table {
         lvpm_core::project::valid_group_name(group)?;
     }
     Ok(table)
 }
 
-/// The table a named install saves into: `--dev`, or the one `--group`, else
-/// `[dependencies]`.
-fn saved_into(dev: bool, groups: &[String]) -> Result<DependencyTable> {
+/// The table a named install saves into: the one `--group`, else `[dependencies]`.
+fn saved_into(groups: &[String]) -> Result<DependencyTable> {
     ensure!(groups.len() <= 1, "a package goes into one group");
-    dependency_table(dev, groups.first().map(String::as_str))
+    dependency_table(groups.first().map(String::as_str))
 }
 
 /// Each flag, as typed, that says where a named install saves the package.
-fn saving_flags(dev: bool, groups: &[String], index: Option<&str>) -> Vec<&'static str> {
+fn saving_flags(groups: &[String], index: Option<&str>) -> Vec<&'static str> {
     [
-        (dev, "--dev"),
         (!groups.is_empty(), "--group"),
         (index.is_some(), "--index"),
     ]
@@ -1503,14 +1471,9 @@ fn saving_flags(dev: bool, groups: &[String], index: Option<&str>) -> Vec<&'stat
     .collect()
 }
 
-/// `--dev` or `--group`, as typed: the table a project uninstall takes a
-/// package out of.
-fn table_flag(dev: bool, group: Option<&str>) -> Option<&'static str> {
-    match (dev, group) {
-        (true, _) => Some("--dev"),
-        (_, Some(_)) => Some("--group"),
-        _ => None,
-    }
+/// `--group`, as typed: the table a project uninstall takes a package out of.
+fn table_flag(group: Option<&str>) -> Option<&'static str> {
+    group.map(|_| "--group")
 }
 
 /// A named `uninstall` in a project takes the package out of the project's
@@ -1518,11 +1481,10 @@ fn table_flag(dev: bool, group: Option<&str>) -> Option<&'static str> {
 fn cmd_uninstall_project(
     env: &OpEnv,
     package: &str,
-    dev: bool,
     group: Option<&str>,
     apply: &ApplyArgs,
 ) -> Result<()> {
-    let table = dependency_table(dev, group)?;
+    let table = dependency_table(group)?;
     let announce = Event::UninstallRemovesFromProject {
         package: package.to_string(),
         destination: env.destination_flag().map(str::to_string),
@@ -2319,26 +2281,25 @@ mod tests {
     }
 
     #[test]
-    fn every_saving_flag_given_is_named_in_the_order_dev_group_index() {
+    fn every_saving_flag_given_is_named_in_the_order_group_index() {
         let given = |flags: &[&str]| {
             let args = ["lvpm", "install", "caraya"]
                 .into_iter()
                 .chain(flags.iter().copied());
             match Cli::try_parse_from(args).unwrap().cmd {
                 Cmd::Install {
-                    dev,
-                    source_pin,
-                    sync,
-                    ..
-                } => saving_flags(dev, &sync.group, source_pin.as_deref()),
+                    source_pin, sync, ..
+                } => saving_flags(&sync.group, source_pin.as_deref()),
                 _ => unreachable!("an install"),
             }
         };
         assert!(given(&[]).is_empty());
-        assert_eq!(given(&["--dev"]), ["--dev"]);
         assert_eq!(given(&["--group", "ci"]), ["--group"]);
         assert_eq!(given(&["--index", "second"]), ["--index"]);
-        assert_eq!(given(&["--dev", "--index", "second"]), ["--dev", "--index"]);
+        assert_eq!(
+            given(&["--group", "dev", "--index", "second"]),
+            ["--group", "--index"]
+        );
         assert_eq!(
             given(&["--index", "second", "--group", "ci"]),
             ["--group", "--index"]
@@ -2346,7 +2307,7 @@ mod tests {
     }
 
     #[test]
-    fn a_named_install_saves_into_dev_the_one_group_or_dependencies() {
+    fn a_named_install_saves_into_a_group_or_dependencies() {
         let groups = |names: &[&str]| {
             names
                 .iter()
@@ -2354,23 +2315,18 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            saved_into(false, &groups(&[])).unwrap(),
+            saved_into(&groups(&[])).unwrap(),
             DependencyTable::Dependencies
         );
         assert_eq!(
-            saved_into(true, &groups(&[])).unwrap(),
-            DependencyTable::DevDependencies
-        );
-        assert_eq!(
-            saved_into(false, &groups(&["ci"])).unwrap(),
+            saved_into(&groups(&["ci"])).unwrap(),
             DependencyTable::Group("ci".into())
         );
-        // `--group dev` is `--dev`, as for `add`.
         assert_eq!(
-            saved_into(false, &groups(&["dev"])).unwrap(),
-            DependencyTable::DevDependencies
+            saved_into(&groups(&["dev"])).unwrap(),
+            DependencyTable::Group("dev".to_string())
         );
-        let two = saved_into(false, &groups(&["ci", "test"])).unwrap_err();
+        let two = saved_into(&groups(&["ci", "test"])).unwrap_err();
         assert_eq!(two.to_string(), "a package goes into one group");
     }
 

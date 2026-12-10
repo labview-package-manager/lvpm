@@ -12,15 +12,12 @@ it, and how it relates to VIPM's `vipm.toml`. Planned extensions are listed
 at the end and in
 [roadmap.md](roadmap.md#the-manifest-and-the-lockfile).
 
-> **This fork (2026-10-30).** This file came in with the upstream merge
-> (Flydroid/lvpm). Named dependency groups are built here as
-> `[dependency-groups.<name>]` tables, as in uv, not as upstream's
-> `[dependencies.<name>]` ([why](vision/build-slices.md#slice-s11-dependency-groups)).
-> Upstream's form is still read, with a warning
-> ([below](#groups-written-the-lvpm-03-way)).
-> `[dev-dependencies]` is the group `dev`: synced by default, skipped with
-> `--no-dev` (see [usage.md](usage.md)). A `vipm.toml`'s `[dev-dependencies]`
-> is read into it.
+> **This fork (2026-12-10).** Every named group, including `dev`, uses
+> `[dependencies.<name>]` and is selected with the same group flags. There
+> is no implicit or special `dev` group. In lvpm manifests,
+> `[dependency-groups]` and `[dev-dependencies]` are rejected with migration
+> guidance. VIPM's `[dev-dependencies]` remains valid in `vipm.toml` and is
+> converted to `[dependencies.dev]`.
 
 ## A complete example
 
@@ -40,7 +37,7 @@ delacor_lib_qmh = "7.1.2.1547"    # exactly this version
 oglib_error = ">=6.0.1"           # the newest version satisfying the floor
 labview_open_source_lib_serializer = { github = "LabVIEW-Open-Source/Serializer", version = ">=1.2" }  # from that repo's releases
 
-[dependency-groups.test]           # installed only with --group test
+[dependencies.test]           # installed only with --group test
 jki_lib_caraya = "*"              # the newest version
 
 [nipm.dependencies]               # NI Package Manager packages: reported, not installed
@@ -253,7 +250,7 @@ Rules:
 
 ### A dependency from GitHub
 
-A line can be a table instead of a string. `[dev-dependencies]` takes the
+A line can be a table instead of a string. `[dependencies.dev]` takes the
 same form.
 
 ```toml
@@ -302,7 +299,7 @@ Tokens, rate limits and the commands that call GitHub are in
 ### A dependency from one source
 
 The `index` key is a source pin: it names the one `[sources]` entry a package
-comes from. `[dev-dependencies]` and every `[dependency-groups.<group>]` take
+comes from. `[dependencies.dev]` and every `[dependencies.<group>]` take
 it too.
 
 ```toml
@@ -350,7 +347,7 @@ Here is what the index key does:
 ### Allowing install hooks
 
 Install hooks are off by default. To let a package's hooks run, give its line
-the `hooks` key set to `"run"`, in `[dependencies]`, `[dev-dependencies]`
+the `hooks` key set to `"run"`, in `[dependencies]`, `[dependencies.dev]`
 and the groups, next to `version`, `github` and `index`:
 
 ```toml
@@ -446,33 +443,33 @@ the manifest unchanged. `uninstall --all` still removes every package.
 
 Named sets of packages the project needs only sometimes: test frameworks,
 CI tooling, build tools. They belong to the project and never become package
-metadata (as in [PEP 735](https://peps.python.org/pep-0735/) and uv).
-`[dev-dependencies]` is the group `dev`; every other group is a table
-`[dependency-groups.<name>]` with the shape of `[dependencies]`:
+metadata. Every group, including `dev`, is an ordinary table
+`[dependencies.<name>]` with the shape of `[dependencies]`:
 
 ```toml
 [dependencies]
 delacor_lib_qmh = "7.1.2.1547"
 
-[dev-dependencies]                # the group "dev"
+[dependencies.dev]                # an ordinary named group
 jki_lib_caraya = "*"
 
-[dependency-groups.ci]
+[dependencies.ci]
 include-groups = ["dev"]          # and every package of dev too
 ni_vi_analyzer_tests = "1.2.0.3"
 oglib_error = ">=6.0"
 
-[dependency-groups.build]
+[dependencies.build]
 vipm_package_builder = "*"
 ```
 
 - **Same syntax as `[dependencies]`.** A group line takes the same
   constraints, including the GitHub table form, so a line can move between
   tables unchanged.
-- **Names** are letters, digits, `-` and `_`. `dev` is always `[dev-dependencies]`,
-  so `[dependency-groups.dev]` (in any case) is an error naming it. An empty
-  table defines a group with no packages.
-- **`include-groups`** lists groups, `dev` among them, whose packages this group
+- **Names** are letters, digits, `-` and `_`, and are case-sensitive. Any
+  name, including `dev`, must be explicitly defined. An empty table defines
+  an empty group. `[dependency-groups]` and `[dev-dependencies]` are rejected
+  in an lvpm manifest with migration guidance.
+- **`include-groups`** lists groups whose packages this group
   takes too, as an include does in PEP 735. A name the manifest does not define,
   or a group that takes itself in (directly or through others), is refused when
   the manifest is read.
@@ -481,77 +478,44 @@ vipm_package_builder = "*"
   ([usage.md](usage.md#the-lock-file)).
 
 `lvpm sync` (and a bare `lvpm install`, which is `sync`) installs
-`[dependencies]` and `dev`. The flags choose more or less:
+`[dependencies]`. Named groups are opt-in:
 
 | Command                              | Installs                          |
 | ------------------------------------ | --------------------------------- |
-| `lvpm sync`                          | `[dependencies]` + dev            |
-| `lvpm sync --group ci`               | `[dependencies]` + dev + ci       |
-| `lvpm sync --no-dev`                 | `[dependencies]` only             |
-| `lvpm sync --no-dev --group ci`      | `[dependencies]` + ci             |
-| `lvpm sync --group ci --group build` | `[dependencies]` + dev + ci + build |
+| `lvpm sync`                          | `[dependencies]`                  |
+| `lvpm sync --group ci`               | `[dependencies]` + ci             |
+| `lvpm sync --group ci --group build` | `[dependencies]` + ci + build     |
 | `lvpm sync --with ci,build`          | the same: `--with` is `--group`    |
-| `lvpm sync --with ci --without dev`  | `[dependencies]` + ci; `--without dev` is `--no-dev` |
+| `lvpm sync --with ci --without docs` | `[dependencies]` + ci, except docs |
+| `lvpm sync --group dev`              | `[dependencies]` + dev             |
 | `lvpm sync --only build`             | build only                         |
 | `lvpm sync --only build,dev`         | build + dev                        |
 
 `--with`, `--without` and `--only` take comma-separated lists and are
-repeatable, as in lvpm 0.3. A selected group brings its `include-groups`;
-`--without` applies after that, so `--with ci --without dev` leaves out the dev
-that ci includes. Leaving dev out wins: `--with ci --no-dev` leaves it out too.
-`--only` leaves out `[dependencies]`, and dev unless `--only` or a selected
-group names it; it keeps what the selected groups need from either. `--only`
-conflicts with `--with`, `--group`, `--without` and `--no-dev`. uv spells these
-`--group`, `--no-group` and `--only-group`
+repeatable. A selected group brings its `include-groups`; `--without` applies
+after that, so `--with ci --without docs` leaves docs out even when ci includes
+it. `--only` leaves out `[dependencies]` and installs only the named groups
+and their includes. `--only` conflicts with `--with`, `--group` and
+`--without`. uv spells these `--group`, `--no-group` and `--only-group`
 ([uv docs](https://docs.astral.sh/uv/concepts/projects/dependencies/#dependency-groups)).
 A run without `--only` names the groups it leaves out:
 `groups not selected: ci, build (--with <GROUP> adds one)`.
 
-`--group` is repeatable. `--group dev` or `--with dev` with `--no-dev` or
-`--without dev` is refused, and a `--group`
-the manifest does not define fails before anything changes, listing the
-defined groups (`dev` is always one). A package that `[dependencies]` needs is
-installed whatever the flags but `--only`; one that only unselected groups need is
-uninstalled, and the plan names those groups.
+`--group` is repeatable. A group the manifest does not define fails before
+anything changes, listing the defined groups. A package that
+`[dependencies]` needs is installed regardless of the group flags, unless
+`--only` is used; a package that only unselected groups need is uninstalled,
+and the plan names those groups.
 
-`lvpm install <pkg> --group ci` writes the package under `[dependency-groups.ci]`,
+`lvpm install <pkg> --group ci` writes the package under `[dependencies.ci]`,
 creating the table when it is missing and saying so; `lvpm uninstall <pkg> --group ci`
-takes it out. `--dev` is `--group dev`; `--dev` with `--group` is refused.
+takes it out. The same applies to `--group dev`; there are no dev-specific
+flags or defaults.
 If the package is in other tables than the one asked for, the error names every
 table that holds it, with the flag for each. A project `install <name>` and
-`uninstall <name>` install `[dependencies]`, dev and the edited group, and never uninstall a package the new
+`uninstall <name>` install `[dependencies]`, the explicitly edited group, and never uninstall a package the new
 lock still lists, so tooling installed by `lvpm sync --group ci` survives a later
 `lvpm install x`. Plain `lvpm sync` is the exact one.
-
-### Groups written the lvpm 0.3 way
-
-lvpm 0.3 wrote a group as `[dependencies.<name>]`: a non-empty table under
-`[dependencies]` with none of a dependency line's keys (`version`, `github`,
-`index`, `hooks`, `relink`). That form is still read, as the group
-`<name>`; `[dependencies.dev]` is read as `[dev-dependencies]`. Each command
-warns once per group and names the header to write (the real line shows the
-manifest's full path):
-
-```text
-warning: [dependencies.test] in lvpm.toml is read as a group: write [dependency-groups.test]
-```
-
-- **Rename the header to switch.** The lines under it stay as they are.
-- **One form per group.** `[dependencies.test]` beside
-  `[dependency-groups.test]` (or `[dependencies.dev]` beside a non-empty
-  `[dev-dependencies]`) is refused, naming both.
-- **Edits refuse it.** `lvpm install <name>`, `lvpm uninstall <name>`, `lvpm import` and
-  `lvpm lock --upgrade-package` write only the current form, so an edit to a
-  group still written the old way (`--group test`, `--dev`, or an upgrade that
-  rewrites a constraint in it) fails before anything changes, with the header
-  to rename. So does an entry in `[dependencies]` named like the group, such
-  as `lvpm install test` beside `[dependencies.test]`.
-- **A table with a line's key is a package.** `[dependencies.test]` with
-  `version = "*"` is the package `test`, as before. An empty
-  `[dependencies.test]` is a package line too, and refused as one.
-- **A misspelt key makes a group.** `[dependencies.pkg]` with only
-  `verison = "*"` has none of a line's keys, so it is read as the group `pkg`
-  (with the warning) instead of being refused as a bad line.
 
 ## `[nipm.dependencies]`
 
@@ -639,9 +603,7 @@ key such as `labveiw` is silently ignored; check the install banner, which
 echoes the manifest path, project name, groups and `labview` minimum it read.
 Inside a dependency table, in `[policy]` and in `[application]` the rule is the opposite: an unknown key is refused
 ([above](#a-dependency-from-github)), because ignoring it would drop what you
-asked for. (Upstream ignores `[dev-dependencies]` in an `lvpm.toml` and reads
-`[dependencies.dev]`; here `[dev-dependencies]` is the group `dev`, and
-`[dependencies.dev]` is read as it, with a warning.)
+asked for.
 
 ## Compatibility with `vipm.toml`
 
@@ -660,7 +622,7 @@ an `lvpm.toml`. Every command that reads one says so:
 manifest: C:\proj\vipm.toml (VIPM format, converted)
   not used: project.labview-bitness, build.lib
   labview-version "2024" read as minimum labview = ">=2024"
-  [dev-dependencies] read as lvpm's [dev-dependencies]
+  [dev-dependencies] read as lvpm's [dependencies.dev]
 ```
 
 The `not used` line appears only when something was dropped; the last two
@@ -683,8 +645,9 @@ the chosen manifest for subsequent installs and dependency-aware uninstalls.
 To move a `vipm.toml` project over instead, `lvpm init --from vipm.toml`
 writes an `lvpm.toml` from it ([usage.md](usage.md#from-a-vipmtoml)) and leaves
 the `vipm.toml` as it is: `name`, `version`, `[dependencies]` and
-`[dev-dependencies]` are kept (exact versions stay exact), `[nipm.dependencies]`
-is copied as written, `labview-version` is reported and not used for `labview`,
+`[dev-dependencies]` are converted (exact versions stay exact), with the latter
+written as `[dependencies.dev]`; `[nipm.dependencies]` is copied as written,
+`labview-version` is reported and not used for `labview`,
 and the rest is named as not used, as above.
 
 | `vipm.toml` content                                  | lvpm                                                                                             |
@@ -694,7 +657,7 @@ and the rest is named as not used, as above.
 | `[project] labview-bitness`                          | Not used. lvpm takes bitness from the selected LabVIEW installation.                            |
 | `[project] description`, `authors`, `license`, ...   | Not used.                                                                                        |
 | `[dependencies] name = "1.2.3.4"`                    | Read as an exact pin. Empty versions and operators (`>=`, `*`, ...) are rejected: VIPM documents exact versions only. |
-| `[dev-dependencies]`                                 | Read as lvpm's `[dev-dependencies]`, the group `dev`, exact pins.                                |
+| `[dev-dependencies]`                                 | Converted to lvpm's `[dependencies.dev]`, the group `dev`, as exact pins.                       |
 | `[nipm.dependencies]` (string or `{ version, feed }`) | Names reported, not installed.                                                                   |
 | `[nipm.dev-dependencies]`, `[nipm.feeds]`            | Not used.                                                                                        |
 | `[build.*]`                                          | Not used. Building is out of lvpm's scope.                                                      |
@@ -707,7 +670,7 @@ and the rest is named as not used, as above.
 | `"=x"`, `"^x"`, `"~x"`                 | Planned in lvpm; not documented for VIPM, which expects a plain version. Likely rejected. |
 | `">=x.y"`, `"*"`, `""`                 | Not compatible: VIPM requires an exact version and rejects empty strings when loading.     |
 | `[project] labview`                    | Not read: VIPM's key is `labview-version`, and it is a pin rather than a minimum.         |
-| `[dependency-groups.<name>]` tables    | Not documented for `vipm.toml`; likely rejected.                                            |
+| `[dependencies.<name>]` tables    | Not documented for `vipm.toml`; likely rejected.                                            |
 | `[sources]`                            | Not documented for `vipm.toml`; VIPM configures repositories in the application. Unknown. |
 | `[nipm.dependencies]` strings          | Compatible.                                                                                 |
 
@@ -726,8 +689,8 @@ and the rest is named as not used, as above.
   compatibility layer already turns VIPM's bare versions into exact pins, so
   it keeps VIPM's meaning either way.
 - **Dev dependencies.** VIPM installs `[dev-dependencies]` only with
-  `vipm install --dev`. lvpm syncs them by default, as uv does, and skips them
-  with `--no-dev`.
+  `vipm install --dev`. When imported, these become lvpm's ordinary
+  `[dependencies.dev]` group and are selected with `--group dev`.
 - **Installation target.** VIPM installs into the LabVIEW installation. lvpm
   installs into the project's venv by default, and refuses to install into
   the machine from inside a project without a venv (except headless).
@@ -741,7 +704,7 @@ conversion reads `labview-version`, `[dependencies]` and
 `[dev-dependencies]` with VIPM's meaning, so nothing needs duplicating.
 lvpm-only settings cannot go in it: the conversion rejects floors and `*`,
 reports `[sources]` as not used and requires every `[dependencies]` entry to
-be an exact-version string. lvpm's `[dependency-groups]` tables are therefore not usable
+be an exact-version string. lvpm's named `[dependencies.<group>]` tables are therefore not usable
 in a `vipm.toml`; VIPM's handling of them is undocumented.
 
 The reverse, an `lvpm.toml` that VIPM also reads, works only within the

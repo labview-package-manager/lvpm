@@ -69,10 +69,10 @@ Feature: lvpm build checks the library's members first
     And dist holds no .lvpkg
 
   Scenario: a member using a dev-dependency refuses the build
-    Given member "UsesDep.vi" links into package "check_fixture_dep" installed in the venv, and "check_fixture_dep" only in [dev-dependencies]
+    Given member "UsesDep.vi" links into package "check_fixture_dep" installed in the venv, and "check_fixture_dep" only in [dependencies.dev]
     When lvpm build runs on it
     Then it exits 1
-    And stdout has the line "UsesDep.vi: <vilib>/Check Fixture/Dep.vi is in check_fixture_dep, which is only in [dev-dependencies]"
+    And stdout has the line "UsesDep.vi: <vilib>/Check Fixture/Dep.vi is in check_fixture_dep, which is only in [dependencies.dev]"
     And dist holds no .lvpkg
 
   Scenario: a declared dependency no member uses is a warning

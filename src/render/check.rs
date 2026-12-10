@@ -173,7 +173,7 @@ fn what(problem: &Problem) -> String {
             let table = match only_in {
                 None => "not in [dependencies]".to_string(),
                 Some(DependencyTable::Group(group)) => {
-                    format!("only in [dependency-groups] {}", one_line(group))
+                    format!("only in [dependencies.{}]", one_line(group))
                 }
                 Some(table) => format!("only in [{}]", table.key()),
             };
@@ -389,7 +389,11 @@ mod tests {
     fn an_undeclared_link_names_the_package_and_the_table_that_does_hold_it() {
         let findings = vec![
             undeclared("A.vi", "dep", None),
-            undeclared("B.vi", "dev", Some(DependencyTable::DevDependencies)),
+            undeclared(
+                "B.vi",
+                "dev",
+                Some(DependencyTable::Group("dev".to_string())),
+            ),
             undeclared(
                 "C.vi",
                 "dev",
@@ -399,8 +403,8 @@ mod tests {
         assert_eq!(
             listing(&checked(3, findings)),
             "A.vi: <vilib>/Check Fixture/Dep.vi is in dep, which is not in [dependencies]\n\
-             B.vi: <vilib>/Check Fixture/Dep.vi is in dev, which is only in [dev-dependencies]\n\
-             C.vi: <vilib>/Check Fixture/Dep.vi is in dev, which is only in [dependency-groups] ci?next: x\n\
+             B.vi: <vilib>/Check Fixture/Dep.vi is in dev, which is only in [dependencies.dev]\n\
+             C.vi: <vilib>/Check Fixture/Dep.vi is in dev, which is only in [dependencies.ci]?next: x\n\
              next: add dep to [dependencies] in lvpm.toml\n\
              next: add dev to [dependencies] in lvpm.toml\n\
              VIs checked: 3, problems: 3, links not checked: 0\n"
@@ -423,10 +427,7 @@ mod tests {
                    "block": null, "offset": null})
         };
         assert_eq!(findings[0], want("a.vi", "dep", Value::Null));
-        assert_eq!(
-            findings[1],
-            want("b.vi", "dev", json!("dependency-groups.ci"))
-        );
+        assert_eq!(findings[1], want("b.vi", "dev", json!("dependencies.ci")));
     }
 
     #[test]

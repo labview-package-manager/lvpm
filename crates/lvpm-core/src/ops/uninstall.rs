@@ -131,11 +131,9 @@ fn say_if_still_listed(env: &OpEnv, bound: Option<&Path>, package: &str) {
         Some((entry.clone(), table))
     });
     if let Some((name, table)) = found {
-        let (dev, group) = table.flags();
         env.sink.emit(Event::UninstalledStillListed {
             name,
-            dev,
-            group,
+            group: table.group().map(str::to_string),
             destination: env.destination_flags_as_typed(),
         });
     }
@@ -553,9 +551,9 @@ mod tests {
 
     #[test]
     fn an_uninstalled_package_still_listed_names_its_table() {
-        for (table, dev, group) in [
-            ("[dev-dependencies]", true, None),
-            ("[dependency-groups.ci]", false, Some("ci".to_string())),
+        for (table, group) in [
+            ("[dependencies.dev]", Some("dev".to_string())),
+            ("[dependencies.ci]", Some("ci".to_string())),
         ] {
             let (dir, _) = scratch_with_alpha("still-listed");
             let manifest = format!("[project]\nlabview = \">=2024\"\n\n{table}\nalpha = \"*\"\n");
@@ -573,7 +571,6 @@ mod tests {
             assert!(
                 events.contains(&Event::UninstalledStillListed {
                     name: "alpha".into(),
-                    dev,
                     group,
                     // The command that removes it for good acts on the same target.
                     // Quoted as the hint quotes it: a CI temp dir like RUNNER~1 has a `~`.
@@ -1025,7 +1022,7 @@ mod tests {
         std::fs::write(
             repo.join(project::FILE_NAME),
             "[dependencies]\nmain_package = \"*\"\n\n\
-             [dependency-groups.test]\ntest_package = \"*\"\n",
+             [dependencies.test]\ntest_package = \"*\"\n",
         )
         .unwrap();
         for (name, deps) in [

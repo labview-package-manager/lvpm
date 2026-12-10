@@ -96,6 +96,7 @@ const FEATURE_FILES: &[&str] = &[
     "tests/features/fork-adoption/44-bare-labview-year.feature",
     "tests/features/fork-adoption/106-lock-records-no-source.feature",
     "tests/features/fork-adoption/106-oci-by-digest-without-a-source.feature",
+    "tests/features/fork-adoption/145-canonical-dev-group.feature",
     "tests/features/fork-adoption/45-old-dependency-groups.feature",
     "tests/features/fork-adoption/47-sync-into-a-folder.feature",
     "tests/features/fork-adoption/54-install-uninstall.feature",

@@ -35,7 +35,7 @@ pub struct InstallRequest<'a> {
     pub allow_downgrade: bool,
     /// `--no-project`: install directly, leaving the project's files alone.
     pub no_project: bool,
-    /// Each of `--dev`, `--group` and `--index` as typed: what an add saves,
+    /// Each of `--group` and `--index` as typed: what an add saves,
     /// which a direct install has nowhere to.
     pub saving_flags: &'a [&'static str],
 }
@@ -119,7 +119,7 @@ pub struct UninstallRequest<'a> {
     pub keep_deps: bool,
     /// `--force`.
     pub force: bool,
-    /// `--dev` or `--group`: the table a project uninstall takes it out of.
+    /// `--group`: the table a project uninstall takes it out of.
     pub table_flag: Option<&'static str>,
     /// One of `--dry-run`, `--no-linkfix`, `--relink`, `--hooks`: how a project
     /// uninstall syncs.
@@ -315,12 +315,7 @@ mod tests {
     fn a_saving_flag_is_refused_where_the_install_is_direct_and_taken_in_a_project() {
         let in_a_project = Dir::new("saving-in", Some(PROJECT));
         let outside = Dir::new("saving-out", None);
-        for flags in [
-            &["--dev"][..],
-            &["--group"],
-            &["--index"],
-            &["--dev", "--index"],
-        ] {
+        for flags in [&["--group"][..], &["--index"], &["--group", "--index"]] {
             let request = InstallRequest {
                 saving_flags: flags,
                 ..GAMMA
@@ -331,8 +326,7 @@ mod tests {
                 "{flags:?}"
             );
             let mut direct = vec![(&outside, request, false)];
-            // clap refuses --dev and --index with --no-project: only --group
-            // can be met with it.
+            // clap refuses --group and --index with --no-project.
             if flags == ["--group"] {
                 let opted_out = InstallRequest {
                     no_project: true,
@@ -616,14 +610,13 @@ mod tests {
         let in_a_project = Dir::new("uninstall-project-flag", Some(PROJECT));
         let outside = Dir::new("uninstall-project-flag-out", None);
         for flag in [
-            "--dev",
             "--group",
             "--dry-run",
             "--no-linkfix",
             "--relink",
             "--hooks",
         ] {
-            let table = flag == "--dev" || flag == "--group";
+            let table = flag == "--group";
             let request = UninstallRequest {
                 table_flag: table.then_some(flag),
                 apply_flag: (!table).then_some(flag),
