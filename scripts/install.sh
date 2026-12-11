@@ -21,8 +21,9 @@
 #   sh install.sh
 #
 # Options:
-#   --version <tag>      release to install, e.g. v0.4.0 (default: the newest)
-#   --stable             skip pre-releases when picking the newest
+#   --version <tag>      release to install, e.g. v0.4.0 (default: the newest stable)
+#   --prerelease         let pre-releases count when picking the newest
+#   --stable             only stable releases count (the default; kept for old commands)
 #   --install-dir <dir>  default: /usr/local/bin as root, else ~/.local/bin
 #   --sha256 <hash>      expected SHA-256 of the tarball, obtained out of band
 #   --no-path            do not add the install dir to PATH in ~/.profile
@@ -37,6 +38,7 @@ set -eu
 repo='labview-package-manager/lvpm'
 repo_given=0
 version=''
+prerelease=0
 stable=0
 install_dir=''
 sha256=''
@@ -56,6 +58,7 @@ usage() { sed -n '2,/^$/{s/^# \{0,1\}//;p}' "$0"; exit 0; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --version) version=${2:?--version needs a tag}; shift ;;
+        --prerelease) prerelease=1 ;;
         --stable) stable=1 ;;
         --install-dir) install_dir=${2:?--install-dir needs a directory}; shift ;;
         --sha256) sha256=${2:?--sha256 needs a hash}; shift ;;
@@ -79,8 +82,11 @@ case "$repo" in
     *) die "--repo must be owner/name" ;;
 esac
 if [ -n "$archive" ] || [ "$build_local" -eq 1 ]; then
-    [ -z "$version" ] && [ "$stable" -eq 0 ] && [ "$repo_given" -eq 0 ] ||
-        die "--archive and --build-local cannot be combined with --version, --stable or --repo"
+    [ -z "$version" ] && [ "$prerelease" -eq 0 ] && [ "$stable" -eq 0 ] && [ "$repo_given" -eq 0 ] ||
+        die "--archive and --build-local cannot be combined with --version, --prerelease, --stable or --repo"
+fi
+if [ "$prerelease" -eq 1 ] && [ "$stable" -eq 1 ]; then
+    die "--prerelease cannot be combined with --stable"
 fi
 if [ "$build_local" -eq 1 ] && [ -n "$archive$sha256" ]; then
     die "--build-local cannot be combined with --archive or --sha256"
@@ -179,7 +185,8 @@ api_get() {
 value() { sed -n "s/^ *\"$1\": *\"\{0,1\}\([^\"]*\)\"\{0,1\} *$/\1/p"; }
 
 # The newest release, from api_get's output on stdin, that is not a draft (a
-# failed release run leaves one) and, with $1 = 1, not a pre-release.
+# failed release run leaves one) and, with $1 = 1 (the default; 0 with
+# --prerelease), not a pre-release.
 # tag_name, draft and prerelease are release-level keys; assets carry none of
 # them. ci/lint/install-sh-drafts.sh tests it.
 select_release() {
@@ -197,8 +204,8 @@ if [ -n "$archive" ]; then
     cp "$archive" "$work/$asset"
 else
     if [ -z "$version" ]; then
-        version=$(api_get 'releases?per_page=30' | select_release "$stable")
-        [ -n "$version" ] || die "no release found in $repo$( [ "$stable" -eq 1 ] && printf ' (every release is a pre-release; drop --stable)')"
+        version=$(api_get 'releases?per_page=30' | select_release "$((1 - prerelease))")
+        [ -n "$version" ] || die "no release found in $repo$( [ "$prerelease" -eq 0 ] && printf ' (no stable release among the newest 30; pass --prerelease to let pre-releases count)')"
     fi
     tag=$version
     release=$(api_get "releases/tags/$tag") || die "no release $tag in $repo"

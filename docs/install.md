@@ -6,7 +6,7 @@ later. Linux is built and tested in NI's LabVIEW Linux images (see
 
 ## Upgrading lvpm
 
-Run the install script again for the newest release, or download and run the
+Run the install script again for the newest stable release, or download and run the
 newer MSI, which upgrades the existing installation in place. For a manual
 installation, replace `lvpm.exe` with the one from the new release.
 
@@ -16,7 +16,7 @@ is out, but never installs it
 
 ## With the install script
 
-[scripts/install.ps1](https://github.com/labview-package-manager/lvpm/blob/main/scripts/install.ps1) fetches the latest release,
+[scripts/install.ps1](https://github.com/labview-package-manager/lvpm/blob/main/scripts/install.ps1) fetches the newest stable release,
 verifies the zip's SHA-256 against the digest GitHub records for it (and
 against a `SHA256SUMS` file when a release ships one), extracts `lvpm.exe`,
 the VIs and `lvpkg.ico` it ships beside it to `%LOCALAPPDATA%\lvpm\bin`,
@@ -43,7 +43,8 @@ the download. lvpm installs per-user and needs no elevation.
 
 Options: `-Version v0.4.0` pins a release, `-InstallDir <DIR>` and
 `-NoPath` control where it goes, `-Sha256 <hash>` adds a hash you obtained
-elsewhere as a further check, `-Stable` skips pre-releases. If PowerShell
+elsewhere as a further check, `-Prerelease` lets release candidates count
+(`-Stable` is still accepted and changes nothing). If PowerShell
 refuses to run scripts:
 `powershell -ExecutionPolicy Bypass -File .\install.ps1`.
 
@@ -66,8 +67,8 @@ curl -fsSLO https://raw.githubusercontent.com/labview-package-manager/lvpm/main/
 sh install.sh
 ```
 
-`install.sh` is `install.ps1`'s twin: it picks the newest release (or
-`--version <tag>`, `--stable`), checks the tarball against GitHub's digest,
+`install.sh` is `install.ps1`'s twin: it picks the newest stable release (or
+`--version <tag>`, `--prerelease`), checks the tarball against GitHub's digest,
 the release's checksum files and an optional `--sha256`, and installs `lvpm`
 with its VIs to `~/.local/bin`, or `/usr/local/bin` as root
 (`--install-dir`). Unless you pass `--no-path`, it adds that directory to
@@ -119,4 +120,4 @@ a test that leaves your installed lvpm and your `PATH` alone:
 ```
 
 `-Archive <FILE> -Sha256 <HASH>` installs a release zip you already have
-instead. Neither can be combined with `-Version` or `-Stable`.
+instead. Neither can be combined with `-Version`, `-Prerelease` or `-Stable`.
