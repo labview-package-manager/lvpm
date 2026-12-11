@@ -35,9 +35,9 @@ Status:
 | `search` | `lvpm search` | have |
 | `refresh` (`--no-cache`, `--force`) | `--refresh` flag (`lvpm refresh` is different: it rebuilds palettes and menus) | have |
 | `init` | `lvpm init` | have |
-| `add` / `remove` (`--dev`, `--feed-url`) | `lvpm add` / `remove` (`--dev`) | have; `--feed-url` open |
+| `add` / `remove` (`--dev`, `--feed-url`) | `lvpm add` / `remove` (`--group <name>`) | have; `--feed-url` open |
 | `lock`, `lock --check` (non-zero exit on drift) | `lvpm lock`, `lock --check` | have |
-| `sync` (make the install match the lock) | `lvpm sync` (`--locked`, `--frozen`, `--no-dev`) | have |
+| `sync` (make the install match the lock) | `lvpm sync` (`--locked`, `--frozen`, `--group <name>`) | have |
 | `build` of packages (`vipb`) | `lvpm build` | planned (M2) |
 | `build` of `ppl`, `exe`, `lvproj` (`depends-on`, version/build number) | `lvpm build` with `.lvproj` specs | planned (roadmap "PPL support", M2) |
 | `clean` | — | open |

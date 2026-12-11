@@ -25,7 +25,7 @@ impl CliWorld {
 fn table_of(relation: &str) -> DependencyTable {
     match relation {
         "depends on" => DependencyTable::Dependencies,
-        "dev-depends on" => DependencyTable::DevDependencies,
+        "dev-depends on" => DependencyTable::Group("dev".to_string()),
         other => panic!("no relation {other:?}"),
     }
 }
@@ -45,7 +45,7 @@ async fn project_with_hooks(world: &mut CliWorld, relation: String, name: String
 #[given(regex = r#"^the project dev-depends on "([^"]+)" with hooks set to (\S+)$"#)]
 async fn dev_depends_with_hooks(world: &mut CliWorld, name: String, hooks: String) {
     world.depend_with_keys(
-        DependencyTable::DevDependencies,
+        DependencyTable::Group("dev".to_string()),
         &name,
         ANY,
         &hooks_key(&hooks),

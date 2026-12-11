@@ -10,7 +10,7 @@ Feature: lvpm build writes an SBOM, and builds applications
 
   Scenario: the package carries an SBOM of the locked [dependencies]
     Given a library project depending on "alpha" 1.0, which requires "beta" 2.0
-    And "gamma" 1.0 only in [dev-dependencies]
+    And "gamma" 1.0 only in [dependencies.dev]
     And lvpm.lock is current
     When lvpm build runs
     Then stdout has a line ending "files, with SBOM)"

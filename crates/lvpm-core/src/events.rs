@@ -133,10 +133,6 @@ pub enum Event {
     /// The manifest writes `labview` as a bare year, `"2024"`, the lvpm 0.3
     /// form. It is read as `">=2024"`, which is the form to write.
     LabviewBareYear { path: PathBuf, year: String },
-    /// The manifest writes a group as `[dependencies.<group>]`, the lvpm 0.3
-    /// form. It is read as the table `project::group_header` names
-    /// (`[dev-dependencies]` for `dev`), the form to write.
-    OldFormGroup { path: PathBuf, group: String },
     /// The install reads its packages from a project manifest. `name` and
     /// `labview` are what the manifest states, if anything.
     ManifestInUse {
@@ -165,7 +161,7 @@ pub enum Event {
     /// The manifest lists NI Package Manager dependencies, which lvpm does not
     /// install.
     NipmNotInstalled { count: usize },
-    /// The manifest's `[dependency-groups]` this install leaves out, in file order.
+    /// The named dependency groups this install leaves out, in file order.
     GroupsNotSelected { groups: Vec<String> },
     /// A package is already installed at the version resolution chose.
     PackageAlreadyInstalled { name: String, version: String },
@@ -523,13 +519,12 @@ pub enum Event {
         from: String,
         to: String,
     },
-    /// `install` or `uninstall` changed one entry of the manifest. `dev`: the entry
-    /// is in `[dev-dependencies]`; `group`: in `[dependency-groups.<group>]`.
-    /// `created_table`: that group's table is new. `dry_run`: it is shown and
+    /// `install` or `uninstall` changed one entry of the manifest. `group` is
+    /// the named dependency group, when any. `created_table`: that group's
+    /// table is new. `dry_run`: it is shown and
     /// not written.
     ManifestEdited {
         edit: ManifestEdit,
-        dev: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         group: Option<String>,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -563,14 +558,12 @@ pub enum Event {
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         dry_run: bool,
     },
-    /// An `uninstall` took out a package that `lvpm.toml` still lists, in
-    /// `[dev-dependencies]` when `dev`, `[dependency-groups.<group>]` when
+    /// An `uninstall` took out a package that `lvpm.toml` still lists in
     /// `group`: the next sync would put it back. `destination` is the
     /// destination flags the uninstall was given, as typed, with their values:
     /// the command that removes it for good needs them to act on the same target.
     UninstalledStillListed {
         name: String,
-        dev: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         group: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -783,7 +776,6 @@ impl Event {
             | Event::InitPackageNotEmbedded { .. }
             | Event::OciSourceUnpinned { .. }
             | Event::LabviewBareYear { .. }
-            | Event::OldFormGroup { .. }
             | Event::LoadCheckBroken { .. }
             | Event::LoadCheckIncomplete { .. }
             | Event::IndexNeedsReview { .. } => Warning,
@@ -1028,9 +1020,6 @@ impl SyncStep {
 pub enum RemoveReason {
     /// `lvpm.lock` does not list it.
     NotInLock,
-    /// `lvpm.lock` lists it, but only dev dependencies need it, and this sync
-    /// leaves those out.
-    DevOnly,
     /// `lvpm.lock` lists it, but only groups need it, and this sync selects
     /// none of them. The groups are on the step.
     GroupsOnly,

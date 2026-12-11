@@ -44,7 +44,7 @@ Feature: a dependency can be pinned to one source
     When I run "lvpm lock"
     Then the exit code is non-zero
     And the error says "github and index cannot be used together"
-    And the error says "[dev-dependencies] alpha"
+    And the error says "[dependencies.dev] alpha"
     And no lvpm.lock is written
 
   Scenario: one name pinned to the same source in two tables is fine
@@ -204,17 +204,17 @@ Feature: a dependency can be pinned to one source
     And lvpm.lock takes "alpha" 1.0 from "second"
     And the output says "(from second)"
 
-  Scenario: lvpm install --dev --index writes the pin into [dev-dependencies]
+  Scenario: lvpm install --group dev --index writes the pin into [dependencies.dev]
     Given "second" lists "alpha" 1.0
-    When I run "lvpm install alpha --dev --index second --prefix dest"
+    When I run "lvpm install alpha --group dev --index second --prefix dest"
     Then the command succeeds
-    And lvpm.toml pins "alpha" to "second" with ">=1.0" in [dev-dependencies]
+    And lvpm.toml pins "alpha" to "second" with ">=1.0" in [dependencies.dev]
 
   Scenario: lvpm install --index into a group
     Given "second" lists "alpha" 1.0
     When I run "lvpm install alpha --index second --group ci --prefix dest"
     Then the command succeeds
-    And lvpm.toml pins "alpha" to "second" with ">=1.0" in [dependency-groups.ci]
+    And lvpm.toml pins "alpha" to "second" with ">=1.0" in [dependencies.ci]
 
   Scenario: lvpm install --index moves an existing pin
     Given "first" lists "alpha" 1.0

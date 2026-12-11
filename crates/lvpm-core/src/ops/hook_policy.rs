@@ -384,7 +384,7 @@ mod tests {
     fn a_listed_line_is_told_to_add_the_key_in_its_own_table_under_the_name_it_is_written() {
         let root = crate::project::parse(
             "[project]\nlabview = \">=2024\"\n\n[dependencies]\nPilot_A = \"*\"\n\n\
-             [dev-dependencies]\npilot_b = \"*\"\n\n[dependency-groups.ci]\npilot_c = \"*\"\n",
+             [dependencies.dev]\npilot_b = \"*\"\n\n[dependencies.ci]\npilot_c = \"*\"\n",
         )
         .unwrap();
         let allow = HookAllow::for_command(&config(&[]), Some(&root));
@@ -394,11 +394,11 @@ mod tests {
         );
         assert_eq!(
             allow.line_for("pilot_b"),
-            add_key("pilot_b", "dev-dependencies")
+            add_key("pilot_b", "dependencies.dev")
         );
         assert_eq!(
             allow.line_for("pilot_c"),
-            add_key("pilot_c", "dependency-groups.ci")
+            add_key("pilot_c", "dependencies.ci")
         );
     }
 
@@ -406,7 +406,7 @@ mod tests {
     fn a_line_that_says_skip_is_told_it_does_nothing_and_is_not_allowed() {
         let root = crate::project::parse(
             "[project]\nlabview = \">=2024\"\n\n[dependencies]\nplain = \"*\"\n\n\
-             [dependency-groups.ci]\nPilot_A = { version = \"*\", hooks = \"skip\" }\n",
+             [dependencies.ci]\nPilot_A = { version = \"*\", hooks = \"skip\" }\n",
         )
         .unwrap();
         let allow = HookAllow::for_command(&config(&[]), Some(&root));
@@ -420,7 +420,7 @@ mod tests {
         );
         let skip = AllowLine::SkipDoesNothing {
             name: "Pilot_A".into(),
-            table: "dependency-groups.ci".into(),
+            table: "dependencies.ci".into(),
         };
         // Headless too: the key is the thing to fix, not the missing --hooks.
         let events = allow.warnings(
@@ -448,7 +448,7 @@ mod tests {
         let root = crate::project::parse(
             "[project]\nlabview = \">=2024\"\n\n\
              [dependencies]\nalpha = { version = \"*\", hooks = \"run\" }\n\n\
-             [dev-dependencies]\nalpha = { version = \"*\", hooks = \"skip\" }\n",
+             [dependencies.dev]\nalpha = { version = \"*\", hooks = \"skip\" }\n",
         )
         .unwrap();
         let allow = HookAllow::for_command(&config(&[]), Some(&root));

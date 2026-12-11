@@ -15,7 +15,7 @@ Feature: lvpm knows when the lock no longer represents the manifest
       | change                                      | reason                          |
       | add the dependency "gamma" "*"              | dependency "gamma" was added    |
       | remove the dependency "beta"                | dependency "beta" was removed   |
-      | add the dev dependency "caraya" "*"         | dev dependency "caraya" was added |
+      | add the group dependency "dev" "caraya" "*" | [dependencies.dev] dependency "caraya" was added |
       | change "beta" to "2.0"                      | "beta" "2.0" excludes locked 1.0 |
       | change labview to "2025"                    | labview changed                 |
       | add a hosted source to [sources]            | sources changed                 |

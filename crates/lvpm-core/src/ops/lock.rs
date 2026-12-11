@@ -330,9 +330,6 @@ impl Pins {
             updates.extend(constraint_updates(&found.1, &target.name, raw, &version));
             constraints.push((target.name.clone(), Constraint::Exact(version)));
         }
-        for update in &updates {
-            crate::project::refuse_old_form_edit(&found.1, &update.table, &update.name)?;
-        }
         let rewrite = match updates.is_empty() {
             true => None,
             false => Some(Rewrite::of(&found.0, updates)?),
@@ -1511,7 +1508,7 @@ mod tests {
     #[test]
     fn only_what_dev_dependencies_need_is_marked_dev() {
         let project = manifest(
-            "[dependencies]\nBeta = \">=1.0\"\n\n[dev-dependencies]\ncaraya = \"*\"\nshared = \"*\"\n",
+            "[dependencies]\nBeta = \">=1.0\"\n\n[dependencies.dev]\ncaraya = \"*\"\nshared = \"*\"\n",
         );
         let resolution = resolution(
             vec![
@@ -1577,20 +1574,20 @@ mod tests {
     #[test]
     fn a_package_dev_and_a_group_both_need_has_both_groups_sorted_whatever_the_manifest_order() {
         let dev_first = locked_groups(
-            "[dev-dependencies]
+            "[dependencies.dev]
 caraya = \"*\"
 
-[dependency-groups.ci]
+[dependencies.ci]
 ci_tools = \"*\"
 caraya = \"*\"
 ",
         );
         let ci_first = locked_groups(
-            "[dependency-groups.ci]
+            "[dependencies.ci]
 ci_tools = \"*\"
 caraya = \"*\"
 
-[dev-dependencies]
+[dependencies.dev]
 caraya = \"*\"
 ",
         );
@@ -1607,8 +1604,8 @@ caraya = \"*\"
     #[test]
     fn what_dependencies_needs_has_no_groups_however_many_groups_need_it_too() {
         let project = manifest(
-            "[dependencies]\nbeta = \"*\"\n\n[dev-dependencies]\nci_tools = \"*\"\n\n\
-             [dependency-groups.ci]\nci_tools = \"*\"\n\n[dependency-groups.docs]\ndocs_tools = \"*\"\n",
+            "[dependencies]\nbeta = \"*\"\n\n[dependencies.dev]\nci_tools = \"*\"\n\n\
+             [dependencies.ci]\nci_tools = \"*\"\n\n[dependencies.docs]\ndocs_tools = \"*\"\n",
         );
         let resolution = grouped_resolution();
         let lock = build(
@@ -1628,7 +1625,7 @@ caraya = \"*\"
         assert!(groups.contains(&("docs_tools", vec!["docs"])), "{groups:?}");
         let text = lock.to_toml().unwrap();
         assert!(!text.contains("dev = "), "{text}");
-        assert!(text.contains("version = 3"), "{text}");
+        assert!(text.contains("version = 4"), "{text}");
     }
 
     #[test]
@@ -1996,7 +1993,7 @@ caraya = \"*\"
 
     const BOTH_TABLES: &str = "[project]\nlabview = \">=2023\"\n\n[sources]\ndefaults = false\n\n\
                                [dependencies]\ngamma = \">=1.0\"\n\n\
-                               [dev-dependencies]\ncaraya = \"*\"\ngamma = \"1.5\"\n";
+                               [dependencies.dev]\ncaraya = \"*\"\ngamma = \"1.5\"\n";
     const GAMMAS: &[Fixture<'static>] = &[
         ("gamma", "1.0", "23.0", ""),
         ("gamma", "1.5", "23.0", "helper>=1.0"),
@@ -2021,7 +2018,7 @@ caraya = \"*\"
         );
         // Both lines are recorded as the manifest has them.
         assert_eq!(lock.inputs.dependencies["gamma"], ">=1.0");
-        assert_eq!(lock.inputs.dev_dependencies["gamma"], "1.5");
+        assert_eq!(lock.inputs.groups["dev"]["gamma"], "1.5");
     }
 
     #[test]
@@ -2345,7 +2342,7 @@ caraya = \"*\"
     #[test]
     fn a_constraint_is_rewritten_only_when_it_excludes_the_version_and_keeps_its_kind() {
         let text = "[dependencies]\nBeta = \">=1.0\"\ngamma = \"1.0\"\nany = \"*\"\n\n\
-                    [dev-dependencies]\nbeta = \"1.2\"\n";
+                    [dependencies.dev]\nbeta = \"1.2\"\n";
         // A floor above the version moves down to it; an exact pin moves to it.
         assert_eq!(
             updates(text, "beta", "0.9"),

@@ -22,9 +22,9 @@ Feature: lvpm edits one manifest entry and keeps the rest of the file
     Then [dependencies] is present and empty and nothing else changed
 
   Scenario: writing to a missing table creates it at the end
-    Given the manifest has no [dev-dependencies] table
+    Given the manifest has no [dependencies.dev] table
     When "caraya" = ">=1.0" is written as a dev dependency
-    Then a [dev-dependencies] table with that entry is appended and nothing else changed
+    Then a [dependencies.dev] table with that entry is appended and nothing else changed
 
   Scenario: an entry with a same-line comment keeps its comment
     Given "beta" = ">=1.0"  # pinned for DQMH
@@ -46,11 +46,11 @@ Feature: lvpm edits one manifest entry and keeps the rest of the file
     Then the edit fails naming the line that cannot be parsed and the file is unchanged
 
   Scenario: dev dependencies are read with the same syntax
-    Given [dev-dependencies] "caraya" = "*"
+    Given [dependencies.dev] "caraya" = "*"
     When the manifest is read
     Then "caraya" is a dev dependency with any version
 
-  Scenario: an unsupported constraint in [dev-dependencies] is rejected
-    Given [dev-dependencies] "caraya" = "~1.0"
+  Scenario: an unsupported constraint in [dependencies.dev] is rejected
+    Given [dependencies.dev] "caraya" = "~1.0"
     When the manifest is read
     Then reading fails naming "caraya" and the unsupported constraint "~1.0"

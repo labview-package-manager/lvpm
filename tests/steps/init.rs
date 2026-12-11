@@ -594,17 +594,23 @@ async fn run_where_the_last_command_ran(world: &mut CliWorld, command_line: Stri
 }
 
 fn table_of(dir: &Path, key: &str) -> toml::Table {
-    manifest_in(dir)[key]
-        .as_table()
-        .unwrap_or_else(|| panic!("a [{key}] table"))
-        .clone()
+    let manifest = manifest_in(dir);
+    let table = match key {
+        "dependencies.dev" => manifest
+            .get("dependencies")
+            .and_then(toml::Value::as_table)
+            .and_then(|dependencies| dependencies.get("dev"))
+            .and_then(toml::Value::as_table),
+        _ => manifest.get(key).and_then(toml::Value::as_table),
+    };
+    table.unwrap_or_else(|| panic!("a [{key}] table")).clone()
 }
 
 fn dependencies_of(dir: &Path) -> toml::Table {
     table_of(dir, "dependencies")
 }
 
-#[then(regex = r#"^lvpm\.toml \[(dependencies|dev-dependencies)\] has (\S+) = "([^"]+)"$"#)]
+#[then(regex = r#"^lvpm\.toml \[(dependencies|dependencies\.dev)\] has (\S+) = "([^"]+)"$"#)]
 async fn dependencies_has(world: &mut CliWorld, table: String, name: String, constraint: String) {
     let dependencies = table_of(world.init_cwd(), &table);
     assert_eq!(

@@ -2,7 +2,7 @@
 {"data":{"dependencies":1,"labview":"2024","name":"fixture","path":"<SANDBOX>/work/lvpm.toml"},"event":"manifest_in_use"}
 {"data":{"labview":null,"path":"dest/LabVIEW"},"event":"install_target"}
 {"data":{"destination":"--prefix","package":"alpha"},"event":"uninstall_removes_from_project"}
-{"data":{"dev":false,"dry_run":false,"edit":{"constraint":">=1.0","edit":"removed","name":"alpha"}},"event":"manifest_edited"}
+{"data":{"dry_run":false,"edit":{"constraint":">=1.0","edit":"removed","name":"alpha"}},"event":"manifest_edited"}
 {"data":{"changes":[{"change":"removed","name":"alpha","version":"1.0"}]},"event":"lock_changed"}
 {"data":{"packages":0,"path":"<SANDBOX>/work/lvpm.lock"},"event":"lock_written"}
 {"data":{"dry_run":false,"steps":[{"name":"alpha","reason":"not_in_lock","step":"remove","version":"1.0"}]},"event":"sync_planned"}

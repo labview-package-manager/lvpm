@@ -29,7 +29,6 @@ use crate::index::{self, Entry, Index};
 use crate::install::{self, Manifest};
 use crate::lockfile::{self, LockedPackage, Lockfile};
 use crate::oci;
-use crate::project::{DEV_GROUP, group_key};
 use crate::project::{Feed, Project, name_key, same_name};
 use crate::version::Version;
 use std::collections::{HashMap, HashSet};
@@ -94,16 +93,12 @@ pub struct SyncOptions {
     /// `lock` is [`LockPolicy::Locked`] only because LabVIEW runs headless
     /// here (see [`strictness`]): the sync says so before anything else.
     pub headless_implied: bool,
-    /// Leave out the packages that only dev dependencies need, and take them
-    /// out when they are installed.
-    pub no_dev: bool,
-    /// The dependency groups to install besides `[dependencies]` and dev, which
-    /// are installed unless `no_dev`. `dev` in any case names the dev group.
+    /// The dependency groups to install besides `[dependencies]`.
     pub groups: Vec<String>,
-    /// Groups left out once `include-groups` are expanded; `dev` is `no_dev`.
+    /// Groups left out once `include-groups` are expanded.
     pub without: Vec<String>,
-    /// When not empty, install these groups and what they include, and
-    /// neither `[dependencies]` nor dev unless named.
+    /// When not empty, install these groups and what they include, but not
+    /// `[dependencies]`.
     pub only: Vec<String>,
     /// The install flags a sync honors: a dry run, and what the relink and the
     /// hooks do. A sync takes the lock's versions, and all of them, so
@@ -112,15 +107,14 @@ pub struct SyncOptions {
 }
 
 impl SyncOptions {
-    /// What the options select from `project`, `dev` folded to its one
-    /// spelling and `include-groups` expanded. Fails on a group `project`
-    /// does not define.
+    /// What the options select from `project`, with `include-groups` expanded.
+    /// Fails on a group `project` does not define.
     fn selection(&self, project: &Project) -> Result<Selection, SyncError> {
         // `--with "a, b"` reaches here as "a" and " b".
         let fold = |groups: &[String]| -> Vec<String> {
             (groups.iter().map(|group| group.trim()))
                 .filter(|group| !group.is_empty())
-                .map(group_key)
+                .map(str::to_string)
                 .collect()
         };
         let (with, without, only) = (fold(&self.groups), fold(&self.without), fold(&self.only));
@@ -132,15 +126,7 @@ impl SyncOptions {
         let no_main = !only.is_empty();
         let mut groups = project.with_includes(if no_main { &only } else { &with })?;
         groups.retain(|group| !without.contains(group));
-        // Leaving dev out wins over a group that includes it.
-        let no_dev = match no_main {
-            true => !groups.iter().any(|group| group == DEV_GROUP),
-            false => self.no_dev || without.iter().any(|group| group == DEV_GROUP),
-        };
-        // `no_dev` alone says whether dev is selected.
-        groups.retain(|group| group != DEV_GROUP);
         Ok(Selection {
-            no_dev,
             groups,
             no_main,
             keep_listed: false,
@@ -149,13 +135,11 @@ impl SyncOptions {
 }
 
 /// Which of the lock's packages a sync puts on disk: those `[dependencies]`
-/// needs, those dev needs unless `no_dev`, and those a selected group needs.
-/// Under `no_main` (`--only`) only those the selected groups and dev reach.
+/// needs and those a selected group needs. Under `no_main` (`--only`) only
+/// those the selected groups reach.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Selection {
-    pub no_dev: bool,
-    /// The selected groups as the manifest spells them, never dev: dev is
-    /// selected by `no_dev` alone.
+    /// The selected groups as the manifest spells them.
     pub groups: Vec<String>,
     /// `--only`: `[dependencies]` is not selected, so what it needs is put on
     /// disk only when a selected group needs it too.
@@ -171,10 +155,10 @@ impl Selection {
     /// Not the rule under `no_main`: `plan_sync` walks the groups then.
     fn wants(&self, package: &LockedPackage) -> bool {
         package.needed_by_dependencies()
-            || (package.groups.iter()).any(|group| match group == DEV_GROUP {
-                true => !self.no_dev,
-                false => self.groups.contains(group),
-            })
+            || package
+                .groups
+                .iter()
+                .any(|group| self.groups.contains(group))
     }
 }
 
@@ -350,7 +334,7 @@ fn would_empty_the_destination(plan: &SyncPlan, installed_count: usize) -> bool 
 /// note of a first sync, which the question would have said itself. With no
 /// one to ask, a plan that `would_empty` the destination is refused: an empty
 /// selection is more often a mistake than a wish. Only a sync that asks gets
-/// here, so emptying it only through `--no-dev` or a group selection, which
+/// here, so emptying it only through a group selection, which
 /// the user typed, is not refused; together with a removal the lock does not
 /// list, it is.
 fn confirm_removals(
@@ -381,8 +365,8 @@ fn confirm_removals(
     }
 }
 
-/// Fail, before any lock is read or written, when a selected group is not dev
-/// or a `[dependency-groups]` table of the manifest. `remove --group` asks the
+/// Fail, before any lock is read or written, when a selected group is not a
+/// `[dependencies.<group>]` table of the manifest. `remove --group` asks the
 /// same of the group it takes an entry out of.
 pub(super) fn refuse_unknown_groups(project: &Project, groups: &[String]) -> Result<(), SyncError> {
     let Some(unknown) = groups.iter().find(|group| !project.defines_group(group)) else {
@@ -391,7 +375,6 @@ pub(super) fn refuse_unknown_groups(project: &Project, groups: &[String]) -> Res
     let mut defined: Vec<&str> = (project.groups.iter())
         .map(|(name, _)| name.as_str())
         .collect();
-    defined.push(DEV_GROUP);
     defined.sort_unstable();
     Err(anyhow::anyhow!(
         "unknown group '{unknown}'; defined groups: {}",
@@ -401,7 +384,7 @@ pub(super) fn refuse_unknown_groups(project: &Project, groups: &[String]) -> Res
 }
 
 /// Under `--only`, fail when the lock records no lines for a selected group
-/// (dev included) that has lines in the manifest: a `--frozen` lock older than
+/// that has lines in the manifest: a `--frozen` lock older than
 /// the group would reach nothing, and every installed package would be taken
 /// out. A group with no lines of its own reaches nothing either way.
 fn refuse_groups_the_lock_lacks(
@@ -409,20 +392,16 @@ fn refuse_groups_the_lock_lacks(
     lock: &Lockfile,
     selection: &Selection,
 ) -> Result<(), SyncError> {
-    let dev = (!selection.no_dev).then(|| {
-        let locked = !lock.inputs.dev_dependencies.is_empty();
-        (DEV_GROUP, !project.dev_dependencies.is_empty(), locked)
-    });
-    let groups = (selection.groups.iter()).map(|group| {
+    let mut groups = (selection.groups.iter()).map(|group| {
         let lines = (project.groups.iter()).find(|(name, _)| name == group);
-        let locked = (lock.inputs.dependency_groups.get(group)).is_some_and(|l| !l.is_empty());
+        let locked = (lock.inputs.groups.get(group)).is_some_and(|l| !l.is_empty());
         (
             group.as_str(),
             lines.is_some_and(|(_, l)| !l.is_empty()),
             locked,
         )
     });
-    let missing = (dev.into_iter().chain(groups))
+    let missing = groups
         .find(|(_, has_lines, locked)| selection.no_main && *has_lines && !locked)
         .map(|(group, _, _)| group);
     match missing {
@@ -572,8 +551,8 @@ pub(super) fn announce_migration(env: &OpEnv, plan: &SyncPlan) {
 }
 
 /// The removals a sync asks about: those of a package the lock does not list.
-/// What `--no-dev` and a group selection take out follows from what the user
-/// typed, and is not asked about.
+/// What a group selection takes out follows from what the user typed, and is
+/// not asked about.
 fn removals_to_ask(plan: &SyncPlan) -> Vec<SyncStep> {
     (plan.steps.iter())
         .filter(|step| {
@@ -796,8 +775,8 @@ pub(super) fn plan_sync_with(
     SyncPlan { steps, wanted }
 }
 
-/// Every package, by name key, that the selected groups' lines, and dev's when
-/// dev is selected, reach directly or through what they require: what `--only`
+/// Every package, by name key, that the selected groups' lines reach directly
+/// or through what they require: what `--only`
 /// puts on disk. A package `[dependencies]` also needs is in it when reached.
 fn needed_by_groups(
     lock: &Lockfile,
@@ -805,9 +784,8 @@ fn needed_by_groups(
     selection: &Selection,
 ) -> HashSet<String> {
     let inputs = &lock.inputs;
-    let dev = (!selection.no_dev).then_some(&inputs.dev_dependencies);
-    let groups = (selection.groups.iter()).filter_map(|group| inputs.dependency_groups.get(group));
-    let mut pending: Vec<String> = (dev.into_iter().chain(groups))
+    let groups = (selection.groups.iter()).filter_map(|group| inputs.groups.get(group));
+    let mut pending: Vec<String> = groups
         .flat_map(|lines| lines.keys().map(|name| name_key(name)))
         .collect();
     let mut reached = HashSet::new();
@@ -827,7 +805,6 @@ fn unselected(package: &LockedPackage) -> (RemoveReason, Vec<String>) {
     match package.groups.as_slice() {
         // Only `--only` leaves out what `[dependencies]` needs.
         [] => (RemoveReason::DependenciesOnly, Vec::new()),
-        [only] if only == DEV_GROUP => (RemoveReason::DevOnly, Vec::new()),
         groups => (RemoveReason::GroupsOnly, groups.to_vec()),
     }
 }
@@ -1371,8 +1348,7 @@ mod tests {
                 sources: Vec::new(),
                 min_age_days: 0,
                 dependencies: BTreeMap::new(),
-                dev_dependencies: BTreeMap::new(),
-                dependency_groups: BTreeMap::new(),
+                groups: BTreeMap::new(),
                 github: BTreeMap::new(),
                 policy: Default::default(),
                 ..Default::default()
@@ -1441,10 +1417,7 @@ mod tests {
     }
 
     fn no_dev() -> Selection {
-        Selection {
-            no_dev: true,
-            ..Selection::default()
-        }
+        Selection::default()
     }
 
     fn with_groups(groups: &[&str]) -> Selection {
@@ -1591,7 +1564,7 @@ mod tests {
     }
 
     #[test]
-    fn no_dev_leaves_out_what_only_dev_dependencies_need_and_removes_it_when_installed() {
+    fn an_unselected_dev_group_is_left_out_and_removed_when_installed() {
         let everything = [
             installed("alpha", "2.0"),
             installed("beta", "1.0"),
@@ -1602,8 +1575,8 @@ mod tests {
         assert_eq!(
             plan.steps,
             [
-                remove("caraya", "1.0", RemoveReason::DevOnly),
-                remove("delta", "1.0", RemoveReason::DevOnly),
+                remove_for_groups("caraya", "1.0", &["dev"]),
+                remove_for_groups("delta", "1.0", &["dev"]),
             ]
         );
 
@@ -1615,13 +1588,13 @@ mod tests {
     }
 
     #[test]
-    fn without_no_dev_the_dev_packages_are_wanted_like_any_other() {
-        let plan = plan_sync(&with_a_dev_package(), &[], &Selection::default());
+    fn selecting_dev_wants_its_packages_like_any_other_group() {
+        let plan = plan_sync(&with_a_dev_package(), &[], &with_groups(&["dev"]));
         assert_eq!(plan.steps.len(), 4);
     }
 
     #[test]
-    fn a_package_that_normal_dependencies_need_too_stays_with_no_dev() {
+    fn a_package_that_main_dependencies_need_too_stays_when_dev_is_unselected() {
         // The lock does not mark alpha dev, because beta needs it as well.
         let lock = lock_of(vec![
             locked("alpha", "2.0", &[], false),
@@ -1629,7 +1602,7 @@ mod tests {
         ]);
         let here = [installed("alpha", "2.0"), installed("caraya", "1.0")];
         let plan = plan_sync(&lock, &here, &no_dev());
-        assert_eq!(plan.steps, [remove("caraya", "1.0", RemoveReason::DevOnly)]);
+        assert_eq!(plan.steps, [remove_for_groups("caraya", "1.0", &["dev"])]);
     }
 
     /// The lock of the `[dependencies]` alpha, dev's caraya (needing delta),
@@ -1657,18 +1630,13 @@ mod tests {
     fn the_selection_decides_which_packages_are_wanted() {
         let default = &Selection::default();
         let ci = &with_groups(&["ci"]);
-        let no_dev_and_ci = &Selection {
-            no_dev: true,
-            ..with_groups(&["ci"])
-        };
         let ci_twice = &with_groups(&["ci", "ci"]);
         let dev = &with_groups(&["dev"]);
         let everything = ["alpha", "caraya", "ci_tools", "delta"];
         for (selection, wanted) in [
-            (default, &["alpha", "caraya", "delta"][..]),
+            (default, &["alpha"][..]),
             (&no_dev(), &["alpha"]),
             (ci, &everything),
-            (no_dev_and_ci, &everything),
             (ci_twice, &everything),
             (dev, &["alpha", "caraya", "delta"]),
         ] {
@@ -1677,24 +1645,21 @@ mod tests {
     }
 
     #[test]
-    fn dev_in_any_case_selects_the_dev_group() {
+    fn dev_is_selected_like_any_other_group() {
         let options = SyncOptions {
-            groups: vec!["Dev".to_string(), "ci".to_string()],
+            groups: vec!["dev".to_string(), "ci".to_string()],
             ..SyncOptions::default()
         };
-        let project = crate::project::parse("[dependency-groups.ci]").unwrap();
+        let project = crate::project::parse("[dependencies.dev]\n[dependencies.ci]").unwrap();
         let selection = options.selection(&project).unwrap();
-        assert_eq!(
-            (selection.groups, selection.no_dev),
-            (vec!["ci".to_string()], false)
-        );
+        assert_eq!(selection.groups, vec!["dev".to_string(), "ci".to_string()]);
     }
 
     #[test]
     fn the_group_flags_fold_into_one_selection() {
         let project = crate::project::parse(
-            "[dependency-groups.test]\n\
-             [dependency-groups.ci]\ninclude-groups = [\"test\"]",
+            "[dependencies.test]\n\
+             [dependencies.ci]\ninclude-groups = [\"test\"]",
         )
         .unwrap();
         let list = |groups: &[&str]| groups.iter().map(|g| g.to_string()).collect::<Vec<_>>();
@@ -1707,28 +1672,22 @@ mod tests {
             };
             options.selection(&project).map_err(|e| e.to_string())
         };
-        let picked = |groups: &[&str], no_dev: bool, no_main: bool| Selection {
+        let picked = |groups: &[&str], no_main: bool| Selection {
             groups: list(groups),
-            no_dev,
             no_main,
             keep_listed: false,
         };
         assert_eq!(
             select(&[" ci"], &[], &[]),
-            Ok(picked(&["test", "ci"], false, false))
+            Ok(picked(&["test", "ci"], false))
         );
-        assert_eq!(
-            select(&["ci"], &["test"], &[]),
-            Ok(picked(&["ci"], false, false))
-        );
-        assert_eq!(select(&[], &["Dev"], &[]), Ok(picked(&[], true, false)));
-        assert_eq!(
-            select(&[], &[], &["ci"]),
-            Ok(picked(&["test", "ci"], true, true))
-        );
-        assert_eq!(
-            select(&[], &[], &["ci", "DEV"]),
-            Ok(picked(&["test", "ci"], false, true))
+        assert_eq!(select(&["ci"], &["test"], &[]), Ok(picked(&["ci"], false)));
+        assert_eq!(select(&[], &["test"], &[]), Ok(picked(&[], false)));
+        assert_eq!(select(&[], &[], &["ci"]), Ok(picked(&["test", "ci"], true)));
+        assert!(
+            select(&[], &[], &["ci", "DEV"])
+                .unwrap_err()
+                .contains("unknown group 'DEV'")
         );
         for (with, without, only) in [
             (&["nope"][..], &[][..], &[][..]),
@@ -1748,15 +1707,15 @@ mod tests {
 [dependencies]
 delacor_lib_qmh = "7.1.2.1547"
 
-[dependency-groups.test]
+[dependencies.test]
 jki_lib_caraya = "*"
 oglib_error = ">=6.0"
 
-[dependency-groups.ci]
+[dependencies.ci]
 include-groups = ["test"]
 ni_vi_analyzer_tests = "1.2.0.3"
 
-[dependency-groups.build]
+[dependencies.build]
 vipm_package_builder = "*"
 "#;
 
@@ -1776,10 +1735,9 @@ vipm_package_builder = "*"
         options.selection(&project).map_err(|e| e.to_string())
     }
 
-    fn picked(groups: &[&str], no_dev: bool, no_main: bool) -> Selection {
+    fn picked(groups: &[&str], no_main: bool) -> Selection {
         Selection {
             groups: strings(groups),
-            no_dev,
             no_main,
             keep_listed: false,
         }
@@ -1788,18 +1746,18 @@ vipm_package_builder = "*"
     // Upstream also lists each selection's packages; gone: a selection names groups, the lock their packages.
     #[test]
     fn selection_defaults_to_main_and_follows_with_without_only() {
-        assert_eq!(select_groups(&[], &[], &[]), Ok(picked(&[], false, false)));
+        assert_eq!(select_groups(&[], &[], &[]), Ok(picked(&[], false)));
         assert_eq!(
             select_groups(&["ci"], &[], &[]),
-            Ok(picked(&["test", "ci"], false, false))
+            Ok(picked(&["test", "ci"], false))
         );
         assert_eq!(
             select_groups(&["ci"], &["test"], &[]),
-            Ok(picked(&["ci"], false, false))
+            Ok(picked(&["ci"], false))
         );
         assert_eq!(
             select_groups(&[], &[], &["build"]),
-            Ok(picked(&["build"], true, true))
+            Ok(picked(&["build"], true))
         );
         // Upstream also takes --without main; gone: main is no group, so it is refused as unknown.
     }
@@ -1808,40 +1766,37 @@ vipm_package_builder = "*"
     fn several_groups_per_flag_and_duplicates() {
         assert_eq!(
             select_groups(&["test", "build"], &[], &[]),
-            Ok(picked(&["test", "build"], false, false))
+            Ok(picked(&["test", "build"], false))
         );
         assert_eq!(
             select_groups(&["test", "test"], &[], &[]),
-            Ok(picked(&["test"], false, false))
+            Ok(picked(&["test"], false))
         );
         assert_eq!(
             select_groups(&["ci", "test"], &[], &[]),
-            Ok(picked(&["test", "ci"], false, false)),
+            Ok(picked(&["test", "ci"], false)),
             "test once, before the group including it"
         );
         assert_eq!(
             select_groups(&["ci", "build"], &["test", "build"], &[]),
-            Ok(picked(&["ci"], false, false))
+            Ok(picked(&["ci"], false))
         );
     }
 
     #[test]
     fn without_a_group_that_was_not_selected_changes_nothing() {
-        assert_eq!(
-            select_groups(&[], &["build"], &[]),
-            Ok(picked(&[], false, false))
-        );
+        assert_eq!(select_groups(&[], &["build"], &[]), Ok(picked(&[], false)));
     }
 
     #[test]
     fn names_are_trimmed_empty_entries_dropped_and_case_kept() {
         assert_eq!(
             select_groups(&[" test", "build ", ""], &[], &[]),
-            Ok(picked(&["test", "build"], false, false))
+            Ok(picked(&["test", "build"], false))
         );
         assert_eq!(
             select_groups(&["ci"], &[" test "], &[]),
-            Ok(picked(&["ci"], false, false))
+            Ok(picked(&["ci"], false))
         );
         // Upstream falls back to the default for an all-empty --only; the fork refuses it (#80).
         assert_eq!(
@@ -1856,26 +1811,25 @@ vipm_package_builder = "*"
     }
 
     #[test]
-    fn leaving_dev_out_wins_over_a_group_that_includes_it() {
-        let project =
-            crate::project::parse("[dependency-groups.ci]\ninclude-groups = [\"dev\"]").unwrap();
+    fn without_removes_a_group_included_by_another_group() {
+        let project = crate::project::parse(
+            "[dependencies.dev]\n[dependencies.ci]\ninclude-groups = [\"dev\"]",
+        )
+        .unwrap();
         let options = SyncOptions {
             groups: vec!["ci".to_string()],
-            no_dev: true,
+            without: vec!["dev".to_string()],
             ..SyncOptions::default()
         };
         let selection = options.selection(&project).unwrap();
-        assert_eq!(
-            (selection.groups, selection.no_dev),
-            (vec!["ci".to_string()], true)
-        );
+        assert_eq!(selection.groups, vec!["ci".to_string()]);
     }
 
     #[test]
     fn only_refuses_a_group_the_lock_records_no_lines_for() {
         let lock = with_a_ci_group();
         let project = crate::project::parse(
-            "[dependency-groups.docs]\nbeta = \"*\"\n[dependency-groups.all]\ninclude-groups = [\"docs\"]",
+            "[dependencies.docs]\nbeta = \"*\"\n[dependencies.all]\ninclude-groups = [\"docs\"]",
         )
         .unwrap();
         let refuse =
@@ -1896,23 +1850,23 @@ vipm_package_builder = "*"
         assert!(refuse(&only("all")).is_ok());
         // A lock that recorded the group while it was empty lacks its lines too.
         let mut empty_docs = with_a_ci_group();
-        (empty_docs.inputs.dependency_groups).insert("docs".to_string(), BTreeMap::new());
+        empty_docs
+            .inputs
+            .groups
+            .insert("docs".to_string(), BTreeMap::new());
         let err = refuse_groups_the_lock_lacks(&project, &empty_docs, &only("docs")).unwrap_err();
         assert!(err.to_string().contains("no group 'docs'"), "{err}");
-        // dev is checked the same way, though Selection.groups never holds it.
-        let dev_project = crate::project::parse("[dev-dependencies]\ncaraya = \"*\"").unwrap();
-        let mut no_dev_lines = with_a_ci_group();
-        no_dev_lines.inputs.dev_dependencies.clear();
+        // dev is checked the same way as every other selected group.
+        let dev_project = crate::project::parse("[dependencies.dev]\ncaraya = \"*\"").unwrap();
+        let no_dev_lines = with_a_ci_group();
         let only_dev = Selection {
-            groups: vec![],
-            ..only("docs")
+            groups: vec!["dev".to_string()],
+            no_main: true,
+            ..Selection::default()
         };
         let err = refuse_groups_the_lock_lacks(&dev_project, &no_dev_lines, &only_dev).unwrap_err();
         assert!(err.to_string().contains("no group 'dev'"), "{err}");
-        let not_dev = Selection {
-            no_dev: true,
-            ..only_dev
-        };
+        let not_dev = Selection::default();
         assert!(refuse_groups_the_lock_lacks(&dev_project, &no_dev_lines, &not_dev).is_ok());
     }
 
@@ -1921,14 +1875,13 @@ vipm_package_builder = "*"
         let mut lock = with_a_ci_group();
         lock.packages.push(locked_in("beta", "1.0", &[], &[]));
         let line = |name: &str| (name.to_string(), "*".to_string());
-        lock.inputs.dependency_groups.insert(
+        lock.inputs.groups.insert(
             "ci".to_string(),
             BTreeMap::from([line("ci_tools"), line("caraya")]),
         );
         let here = ["alpha", "beta", "ci_tools", "caraya", "delta"].map(|n| installed(n, "1.0"));
         let only_ci = Selection {
             groups: vec!["ci".to_string()],
-            no_dev: true,
             no_main: true,
             keep_listed: false,
         };
@@ -1948,9 +1901,6 @@ vipm_package_builder = "*"
             installed("delta", "1.0"),
         ];
         let plan = plan_sync(&with_a_ci_group(), &everything, &Selection::default());
-        assert_eq!(plan.steps, [remove_for_groups("ci_tools", "1.0", &["ci"])]);
-
-        let plan = plan_sync(&with_a_ci_group(), &everything, &no_dev());
         assert_eq!(
             plan.steps,
             [
@@ -1959,11 +1909,15 @@ vipm_package_builder = "*"
                 remove_for_groups("delta", "1.0", &["ci", "dev"]),
             ]
         );
+
+        let plan = plan_sync(&with_a_ci_group(), &everything, &with_groups(&["dev"]));
+        assert_eq!(plan.steps, [remove_for_groups("ci_tools", "1.0", &["ci"])]);
     }
 
     #[test]
     fn keep_listed_keeps_what_is_installed_and_the_lock_lists_and_installs_only_what_is_wanted() {
         let keep = Selection {
+            groups: vec!["ci".to_string(), "dev".to_string()],
             keep_listed: true,
             ..Selection::default()
         };
@@ -2677,7 +2631,7 @@ defaults = false
         let mut manifest = std::fs::read_to_string(&path).unwrap();
         manifest.push_str(
             "
-[dependency-groups.ci]
+[dependencies.ci]
 beta = \"*\"
 ",
         );
@@ -2699,7 +2653,7 @@ beta = \"*\"
 
         assert_eq!(
             outcome.unwrap_err().to_string(),
-            "unknown group 'nope'; defined groups: ci, dev"
+            "unknown group 'nope'; defined groups: ci"
         );
         assert_eq!(project.lock_bytes(), None, "a lock was written");
         assert!(project.installed().is_empty());
@@ -2728,9 +2682,20 @@ beta = \"*\"
     }
 
     #[test]
-    fn dev_in_any_case_and_an_empty_dev_table_are_known_groups() {
+    fn dev_is_a_case_sensitive_named_group_when_defined() {
         let project = project_with_a_ci_group("known-groups");
         let (outcome, _) = project.sync(&selecting(&["Dev", "ci"]));
+        assert!(
+            outcome
+                .unwrap_err()
+                .to_string()
+                .contains("unknown group 'Dev'")
+        );
+        let path = project.root.join(crate::project::FILE_NAME);
+        let mut manifest = std::fs::read_to_string(&path).unwrap();
+        manifest.push_str("\n[dependencies.dev]\n");
+        std::fs::write(path, manifest).unwrap();
+        let (outcome, _) = project.sync(&selecting(&["dev", "ci"]));
         outcome.unwrap();
         assert_eq!(
             project.installed(),
@@ -3030,7 +2995,7 @@ beta = \"*\"
         let old = project.lock_bytes();
         let old = String::from_utf8(old.unwrap())
             .unwrap()
-            .replace("version = 3", "version = 1");
+            .replace("version = 4", "version = 3");
         std::fs::write(project.lock_path(), &old).unwrap();
         let (outcome, _) = project.sync(&with(LockPolicy::Frozen));
         assert!(
@@ -3627,18 +3592,19 @@ beta = \"*\"
 
     #[test]
     fn no_question_is_put_when_nothing_is_removed_or_what_is_removed_follows_from_the_flags() {
-        let no_dev = SyncOptions {
-            no_dev: true,
+        let without_dev = SyncOptions {
+            groups: vec!["dev".to_string()],
+            without: vec!["dev".to_string()],
             ..SyncOptions::default()
         };
         let dev_only = || {
             let project = project("no-ask-dev-only", &["alpha"]);
             std::fs::write(
                 project.root.join(crate::project::FILE_NAME),
-                format!("{MANIFEST_HEAD}[dependencies]\nalpha = \"*\"\n\n[dev-dependencies]\ngamma = \"*\"\n"),
+                format!("{MANIFEST_HEAD}[dependencies]\nalpha = \"*\"\n\n[dependencies.dev]\ngamma = \"*\"\n"),
             )
             .unwrap();
-            project.sync(&SyncOptions::default()).0.unwrap();
+            project.sync(&selecting(&["dev"])).0.unwrap();
             project
         };
         let replaced = || {
@@ -3672,10 +3638,10 @@ beta = \"*\"
                 None,
             ),
             (
-                "a dev-only package",
+                "a package in an unselected group",
                 dev_only(),
-                no_dev,
-                Some(RemoveReason::DevOnly),
+                without_dev,
+                Some(RemoveReason::GroupsOnly),
             ),
             (
                 "a group no longer selected",

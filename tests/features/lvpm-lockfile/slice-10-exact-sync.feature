@@ -112,21 +112,22 @@ Feature: lvpm sync makes the destination equal the lock
     When I run "lvpm sync --locked --frozen"
     Then the command fails saying the two flags cannot be combined
 
-  Scenario: --no-dev skips dev-only packages, transitive ones included
+  Scenario: an unselected dev group and its transitive packages are skipped
     Given dev dependency "caraya" "*" and a current lock, with "caraya" and "delta" installed in dest
-    When I run "lvpm sync --no-dev --prefix dest"
+    When I run "lvpm sync --prefix dest"
     Then "caraya" and "delta" are removed
     And "alpha" and "beta" are installed
 
-  Scenario: a package needed by both normal and dev dependencies stays with --no-dev
+  Scenario: a package needed by both main and dev dependencies stays when dev is unselected
     Given "caraya" also requires "alpha" >= 1.0 and a current lock
-    When I run "lvpm sync --no-dev --prefix dest"
+    When I run "lvpm sync --prefix dest"
     Then "alpha" is installed
 
   # --locked and --frozen only differ from a plain sync when there is a lock to
   # be strict about, so those rows run with one, current and stale.
   Scenario Outline: bare install is sync with the same flags
-    Given the lock is <lock>
+    Given [dependencies.dev] "caraya" = "*"
+    And the lock is <lock>
     When I run "lvpm install <flags>" and, in an identical world, "lvpm sync <flags>"
     Then both runs <outcome>
     And both destinations, locks and normalised outputs are identical
@@ -135,7 +136,7 @@ Feature: lvpm sync makes the destination equal the lock
       | lock    | flags                   | outcome   |
       | missing | --prefix dest           | succeeded |
       | missing | --dry-run --prefix dest | succeeded |
-      | missing | --no-dev --prefix dest  | succeeded |
+      | missing | --group dev --prefix dest | succeeded |
       | current | --locked --prefix dest  | succeeded |
       | current | --frozen --prefix dest  | succeeded |
       | stale   | --locked --prefix dest  | failed    |

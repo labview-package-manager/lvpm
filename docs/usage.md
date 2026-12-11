@@ -11,9 +11,9 @@
 | `lvpm install <name>[@<version>]`                    | In a project: add the package to `lvpm.toml`, lock and sync ([Adding and removing dependencies](#adding-and-removing-dependencies)). Outside a project, or with `--no-project`: resolve the package and its dependencies, download, verify MD5, unpack, run linkfix, run the hooks of packages you allowed ([Install hooks](#install-hooks)), and leave `lvpm.toml` and `lvpm.lock` as they are. Into a LabVIEW installation itself, only with `--global` |
 | `lvpm install`                                       | Inside a project: the same as `lvpm sync`                                                                                                    |
 | `lvpm sync`                                          | Make the destination hold exactly what `lvpm.lock` lists, one plan with one linkfix pass ([The lock file](#the-lock-file)); creates the project's venv first when it has none |
-| `lvpm install <name>[@<constraint>]` / `--dev` / `--group <name>` / `--index <NAME>` | In a project: add a dependency to `lvpm.toml`, lock and sync                                                                  |
+| `lvpm install <name>[@<constraint>]` / `--group <name>` / `--index <NAME>` | In a project: add a dependency to `lvpm.toml`, lock and sync                                                                  |
 | `lvpm lock` / `--check` / `--upgrade`                | Write `lvpm.lock`, check it, or move packages to newer versions                                                                              |
-| `lvpm uninstall <name>` / `--dev` / `--group <name>`  | In a project: remove a dependency from `lvpm.toml`, lock and sync; a package another one requires is refused ([Adding and removing dependencies](#adding-and-removing-dependencies)) |
+| `lvpm uninstall <name>` / `--group <name>`  | In a project: remove a dependency from `lvpm.toml`, lock and sync; a package another one requires is refused ([Adding and removing dependencies](#adding-and-removing-dependencies)) |
 | `lvpm uninstall <name> --no-project` / `--all` / `--with-deps` / `--keep-deps` / `--force` | Outside a project, with `--no-project`, or with `--all`: remove exactly the files that were installed and prune empty folders, and leave `lvpm.toml` and `lvpm.lock` as they are. A named package can take the dependencies nothing else needs with it: it asks, and a script passes `--with-deps` or `--keep-deps`. A package other installed packages require needs `--force` ([Uninstalling](#uninstalling)) |
 | `lvpm list`                                          | What lvpm has installed into the selected target, and which hooks it did not run. A package LabVIEW's relink (`--relink`, or `relink = true`) went over says `relinked`; the default linkfix leaves that column blank. An install record that does not read is named and skipped |
 | `lvpm search <query>` / `--all [query]`              | Search the package indexes; `--all` lists every version of every package and its source                                                      |
@@ -221,7 +221,7 @@ added 1 dependency from vipm.toml
   labview_open_source_lib_serializer 1.2.1.16
 manifest: vipm.toml (VIPM format, converted)
   not used: tool
-  [dev-dependencies] read as lvpm's [dev-dependencies]
+  [dev-dependencies] read as lvpm's [dependencies.dev]
 initialized a git repository
   ...
 ```
@@ -229,7 +229,7 @@ initialized a git repository
 - `[project]` `name` and `version` are kept (the folder's name and `0.1.0` when
   the file has none). `labview-version` is only reported, as a `.vipc`'s LabVIEW
   is: `labview` comes from `--labview-version` or the installed LabVIEW.
-- `[dependencies]` and `[dev-dependencies]` keep their exact versions.
+- `[dependencies]` and `[dependencies.dev]` keep their exact versions.
   `[nipm.dependencies]` is copied as written; `lvpm sync` reports those packages
   and does not install them.
 - What lvpm has no use for is listed on the `not used:` line, as for
@@ -249,14 +249,14 @@ is kept. Nothing is installed: `lvpm sync` does that.
 $ lvpm import project.vipc
 manifest: C:\Git\daq-tool\lvpm.toml
   updated alpha [dependencies]: "1.0" -> "2.0"
-  saved beta = ">=0.2" [dependency-groups.test]
+  saved beta = ">=0.2" [dependencies.test]
   1 package(s) VIPM lists only as another's dependency left out (--all pins them too)
 next: lvpm sync
 ```
 
 - A package goes to the table that already declares it, else `[dependencies]`
-  (a `vipm.toml`'s dev-dependencies to `[dev-dependencies]`). `--group <name>`
-  puts the main packages in `[dependency-groups.<name>]` instead.
+  (a `vipm.toml`'s dev-dependencies to `[dependencies.dev]`). `--group <name>`
+  puts the main packages in `[dependencies.<name>]` instead.
 - `--all` also takes the packages a `.vipc` lists only as another's dependency.
   It is refused for a `vipm.toml`.
 - `[nipm.dependencies]` entries the manifest lacks are added; one it has stays.
@@ -290,10 +290,10 @@ oglib_error = ">=6.0.1"           # the newest version satisfying the floor
 jki_lib_state_machine = "*"       # the newest version
 hexagon_lib_motion = { version = ">=2.0", index = "mirror" } # only from the mirror source
 
-[dev-dependencies]                # the group dev: test tooling; same syntax; skipped with --no-dev
+[dependencies.dev] # an ordinary named group; selected with --group dev
 jki_lib_caraya = "*"
 
-[dependency-groups.ci]            # installed only with --group ci
+[dependencies.ci]            # installed only with --group ci
 ni_vi_analyzer_tests = "1.2.0.3"
 
 [nipm.dependencies]               # NI Package Manager packages: reported, not installed
@@ -349,26 +349,17 @@ existed is not out of date because of them. `lvpm lock --check` writes nothing:
 it exits 0 if `lvpm.lock` exists and is current, and otherwise exits non-zero
 with the reason on one line. It reads no source, so it is cheap.
 
-**Lock format.** The lock is `version = 3`. A package has no `source`: a
+**Lock format.** The lock is `version = 4`. A package has no `source`: a
 package is its name, version and SHA-256, so the same project locks to the same
 file on every machine, whatever feed, mirror or folder the bytes came from. The
 lock says which groups alone need a package: `groups = ["ci", "dev"]`; a
 package that `[dependencies]` needs has no `groups`. An OCI package keeps the
 `digest` of its OCI manifest.
 
-A lock in format 2 (every package has a `source`) is read, and the `source` is
-ignored. `lvpm lock --check` reports it as out of date and names the format.
-`lvpm sync --locked` (the default on a headless machine) and `lvpm sync
---frozen` still install from it, so a CI job on a newer lvpm keeps working with
-the lock a teammate committed under an older one. `lvpm lock`, a plain
-`lvpm sync`, and a named `install` and `uninstall` write it again as format 3;
-the archives are the same, so nothing is fetched that the cache holds. Commit
-the result. A pipeline that runs `lvpm lock --check` fails after the upgrade
-until someone runs `lvpm lock` and commits.
-
-Before groups, a dev-only package was marked `dev = true`. Such a lock,
-format 1, is refused by `lvpm lock --check`, `lvpm sync --locked` and
-`lvpm sync --frozen`, which name `lvpm lock`.
+Earlier formats used a separate dev-dependency input and cannot represent
+ordinary named groups consistently. They are refused by `lvpm lock --check`,
+`lvpm sync --locked` and `lvpm sync --frozen`; run `lvpm lock` to write the
+current format before syncing.
 
 **Syncing.** `lvpm sync` installs what is missing, replaces what is at another
 version, reinstalls a package whose recorded files are gone, and uninstalls
@@ -380,7 +371,7 @@ not even the lock. Without a terminal, or with `--json`, it goes ahead, except
 that a `--global` sync then needs `--yes`, and so does a sync that would remove
 every installed package and install none, as after an emptied
 `[dependencies]`: it fails and changes nothing. `--yes` or `LVPM_YES` answers
-the question. Removals that `--no-dev` or `--group` select do not ask, and are
+the question. Removals selected by `--group` or `--without` do not ask, and are
 not refused either when they alone remove everything: you typed the flag. `--dry-run`
 prints that plan and changes nothing, not even the lock. Each archive is taken
 from the cache by SHA-256, else from any source with the same name and version
@@ -389,19 +380,20 @@ does, sync fails naming the package, version and SHA-256, and tells you to
 `lvpm cache add <file>` the archive or point `sources.local` at a folder that
 has it; it also says when the version may exist only as a file imported on
 the machine that locked it. The destination is the project's venv, or the LabVIEW installation
-with `--global`. Packages from `[dev-dependencies]` are synced too; `--no-dev`
-leaves them out and uninstalls them if they are there. `--group <name>` (repeat
-it for more) also syncs a `[dependency-groups.<name>]`, and a package that only
+with `--global`. Named groups are excluded by default; `--group <name>` or
+`--with <name>` selects them, while `--without <name>` explicitly leaves them
+out and uninstalls their packages if they are there. `--group <name>` (repeat
+it for more) syncs a `[dependencies.<name>]`, and a package that only
 unselected groups need is uninstalled; a name the manifest does not define fails
-and lists the defined ones. `--group dev` with `--no-dev` is refused. `--with`, `--without` and `--only`
+and lists the defined ones. `--with`, `--without` and `--only`
 select groups by the same rules, and a group brings its `include-groups`. A bare
 `lvpm install` takes the same flags. Groups are described in
 [manifest.md](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#named-dependency-groups).
 
 ```console
-$ lvpm sync                         # [dependencies] and dev
+$ lvpm sync                         # [dependencies] only
 $ lvpm sync --group ci              # and the ci group; CI would run this
-$ lvpm sync --no-dev                # [dependencies] only
+$ lvpm sync --group dev             # dev is selected like any other group
 ```
 
 With no lock, or an out-of-date one, `lvpm sync` makes a new one first. To
@@ -424,10 +416,10 @@ direct install that leaves the project alone takes `--no-project`.
 ```console
 $ lvpm install oglib_error              # writes oglib_error = ">=<the version it locked>"
 $ lvpm install "gamma@>=0.5"            # with a constraint
-$ lvpm install --dev jki_lib_caraya     # into [dev-dependencies]
-$ lvpm install --group ci ci_tools      # into [dependency-groups.ci], made if it is new
+$ lvpm install --group dev jki_lib_caraya # into [dependencies.dev]
+$ lvpm install --group ci ci_tools      # into [dependencies.ci], made if it is new
 $ lvpm install gamma --index mirror     # a source pin: gamma comes only from the [sources] entry mirror
-$ lvpm uninstall gamma                  # --dev or --group ci if it is in another table
+$ lvpm uninstall gamma                  # --group ci if it is in another table
 ```
 
 | Command | In a project | Outside a project |
@@ -461,12 +453,12 @@ sync. If the lock or the sync fails, `lvpm.toml` and `lvpm.lock` are put back
 as they were. A package that another one requires is refused before anything is
 written, with `lvpm.toml` listing it or not: the error says `x is required by
 installed packages: a, b`, and one `next:` line names the `lvpm uninstall` of
-each package of yours to remove first, with its `--dev` or `--group` flag.
-A project install installs `[dependencies]`, dev and the group it edits, and
+each package of yours to remove first, with its `--group` flag when needed.
+A project install installs `[dependencies]` and the group it edits, and
 never uninstalls a package the new lock still lists, so what
 `lvpm sync --group ci` installed stays; plain `lvpm sync` is the exact one.
-`--dev` is `--group dev`. A misspelt `--group` on `install` makes a new group, and
-says `created [dependency-groups.<name>], a new group`. With `--json` the events
+There are no dev-specific flags or defaults. A misspelt `--group` on `install` makes a new group, and
+says `created [dependencies.<name>], a new group`. With `--json` the events
 keep `dev` and add `group`, and `created_table`, when they apply. An `added` or
 `updated` edit of a pinned line also carries `index`, the source's name.
 `--group` with no package still means "also sync this group", as on `sync`.
@@ -475,9 +467,9 @@ keep `dev` and add `group`, and `created_table`, when they apply. An `added` or
 `install <name> --no-deps`, `--manifest` and `--allow-downgrade`, and
 `uninstall <name> --keep-deps` and `--force`, fail and name `--no-project`,
 which takes them. `--force` is only for the direct route. `--with-deps` is accepted: it is what a project uninstall does
-anyway. Outside a project, and with `--no-project`, the saving flags `--dev`,
-`--group` and `--index` fail, since there is no `lvpm.toml` to save in; so do
-`uninstall`'s `--dev`, `--group`, `--dry-run`, `--no-linkfix`, `--relink`,
+anyway. Outside a project, and with `--no-project`, the saving flags `--group`
+and `--index` fail, since there is no `lvpm.toml` to save in; so do
+`uninstall`'s `--group`, `--dry-run`, `--no-linkfix`, `--relink`,
 `--hooks`, `--keep-open` and `--relink-progress`, which only a project uninstall
 takes. `--no-project` needs a package
 and does not combine with `--project`.
@@ -486,7 +478,7 @@ and does not combine with `--project`.
 `{ version = ">=<the newest version the source lists>", index = "<NAME>" }`, and
 takes that version from `<NAME>` alone. The `>=<newest>` applies only when no
 constraint is given: `install <name>@<constraint> --index <NAME>` writes the
-constraint as given. It works with `--dev` and `--group`.
+constraint as given. It works with `--group`.
 `<NAME>` must be a key of `[sources]`. If it is not, or the source does not
 list the package, `install` fails and puts `lvpm.toml` and `lvpm.lock` back. On a
 line that is already a table, `--index` sets or replaces `index` and keeps the
@@ -1082,7 +1074,7 @@ nothing written; fix them or pass --no-check`. With `--json` the result is
   It is not printed when a link was not checked, such as an absolute path,
   since that link may lead into the package.
 - A link from a member into a package that is not in `[dependencies]`, or only
-  in `[dev-dependencies]`, is a finding and refuses the build.
+  in `[dependencies.dev]`, is a finding and refuses the build.
 - `lvpm build --no-check` skips the check. It needs no venv, and stderr says
   `check skipped (--no-check)`. Use it where there is no venv, such as a CI
   runner without LabVIEW; check the library with `lvpm check` or a plain
@@ -1095,8 +1087,8 @@ nothing written; fix them or pass --no-check`. With `--json` the result is
 the `[dependencies]` in `lvpm.lock` ([the spec](https://github.com/labview-package-manager/lvpm/blob/main/docs/specs/lvpm-app-build-s9.md)):
 each locked package with its version and its SHA-256, and what it requires.
 It lists no URL: the lock records none, and one taken from the sources at
-build time would differ between machines. A package that only `[dev-dependencies]` or a
-`[dependency-groups]` table needs is left out. The same lock gives the same
+build time would differ between machines. A package that only a named group such as `[dependencies.dev]` needs is left
+out. The same lock gives the same
 bytes. `lvpm install` does not install the file. stdout says
 `built <path> (N files, with SBOM)`.
 
@@ -1233,7 +1225,7 @@ Each message names the command that fixes it:
 | The venv differs from the lock | `the venv differs from lvpm.lock (<first change>); run lvpm sync` |
 | The venv's LabVIEW is older than 2026 | `the application build needs LabVIEW 2026 or later; this venv uses LabVIEW <year>; run lvpm venv create --labview-version 2026` |
 
-A package in the venv that only `[dev-dependencies]` or a group needs does not
+A package in the venv that only `[dependencies.dev]` or a group needs does not
 make the venv differ. A package the lock does not list does. The errors for
 `[application]` itself are in the [manifest reference](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#application).
 
@@ -1404,8 +1396,8 @@ by the same link is one finding.
   to that package, and the VI may use it only if `lvpm.toml` lists the package
   where that VI may draw on it. The VIs of the `[distribution]`
   `top-level-library` (its members) may use `[dependencies]` only; any other VI,
-  such as a test, may use every table (`[dev-dependencies]` and the
-  `[dependency-groups]`). Without `[distribution]` no VI is a member. A package
+  such as a test, may use every table, including named
+  `[dependencies.<group>]` tables. Without `[distribution]` no VI is a member. A package
   that is only a dependency of a dependency does not count: list it. A file the
   installation itself holds is LabVIEW's own and is always allowed. `lvpm.lock`
   is not read.
@@ -1422,11 +1414,11 @@ Garbled.vi: linker table not readable (LIvi at byte 1234): format not supported 
 New.vi: saved in LabVIEW 2026, newer than the minimum 2025
 NotSeparated.vi: compiled code is not separated from the source
 UsesDep.vi: <vilib>/Check Fixture/Dep.vi is in check_fixture_dep, which is not in [dependencies]
-UsesDevOnly.vi: <vilib>/Check Fixture Dev/DevDep.vi is in check_fixture_other, which is only in [dev-dependencies]
+UsesDevOnly.vi: <vilib>/Check Fixture Dev/DevDep.vi is in check_fixture_other, which is only in [dependencies.dev]
 x.vi: not a LabVIEW resource file
 ```
 
-A package in a dependency group reads `only in [dependency-groups] ci`. Then
+A package in a dependency group reads `only in [dependencies.ci]`. Then
 one `next:` line per rule that occurred (the undeclared ones, one per package:
 `next: add <pkg> to [dependencies] in lvpm.toml`), and always the summary:
 

@@ -138,16 +138,16 @@ Done:
   solver replaces the greedy resolver when a project is locked.
 - **`lvpm install <pkg>[@constraint]` / `lvpm uninstall <pkg>`** in a project (also `add` and `remove`) — edit the manifest,
   lock and sync in one step.
-- **`[dev-dependencies]`** — test and CI tooling, synced by default and
-  skipped with `--no-dev`.
-- **Named dependency groups** (`[dependency-groups.<name>]`, with
-  `[dev-dependencies]` as the group `dev`) — `lvpm sync --group <name>` and
+- **`[dependencies.dev]`** — test and CI tooling, excluded by default; select it
+  with `--group dev` or `--with dev`.
+- **Named dependency groups** (`[dependencies.<name>]`, with
+  `[dependencies.dev]` as the group `dev`) — `lvpm sync --group <name>` and
   `lvpm install/uninstall --group <name>`; the lock records each package's groups.
   Slice S11 in [vision/build-slices.md](vision/build-slices.md).
 - Headless machines act as `--locked`: a missing or stale lock fails the job.
 - **`vipm.toml` conversion** — for `lvpm venv create --manifest vipm.toml`
   (installing its packages is still to do: lock and sync read only `lvpm.toml`): `labview-version`, exact `[dependencies]`,
-  `[dev-dependencies]` as lvpm's `[dev-dependencies]`, `[nipm.dependencies]`,
+  `[dev-dependencies]` as lvpm's `[dependencies.dev]`, `[nipm.dependencies]`,
   and an event naming what was not used. Not discovered. Mapping in
   [manifest.md](manifest.md#reading-a-vipmtoml-with-lvpm).
 

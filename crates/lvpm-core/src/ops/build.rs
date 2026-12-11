@@ -384,7 +384,7 @@ alpha = \"1.0\"
     #[test]
     fn no_dependencies_gives_an_sbom_with_no_components_whatever_the_lock() {
         let dev_only = "
-[dev-dependencies]
+[dependencies.dev]
 gamma = \"1.0\"
 ";
         let held = project(ALPHA);

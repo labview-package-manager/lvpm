@@ -198,25 +198,25 @@ Feature: lvpm check finds broken links without LabVIEW
     And stdout has the line "UsesDep.vi: <vilib>/Check Fixture/Dep.vi is in check_fixture_dep, which is not in [dependencies]"
 
   Scenario: a library member may not use a dev-dependency
-    Given a check project with [dev-dependencies] holding "check_fixture_other", holding "Lib.lvlib" and "UsesDevOnly.vi"
+    Given a check project with [dependencies.dev] holding "check_fixture_other", holding "Lib.lvlib" and "UsesDevOnly.vi"
     When lvpm check runs
     Then it exits 1
-    And stdout has the line "UsesDevOnly.vi: <vilib>/Check Fixture Dev/DevDep.vi is in check_fixture_other, which is only in [dev-dependencies]"
+    And stdout has the line "UsesDevOnly.vi: <vilib>/Check Fixture Dev/DevDep.vi is in check_fixture_other, which is only in [dependencies.dev]"
 
   Scenario: a library member may not use a dependency group
-    Given a check project with [dependency-groups] "ci" holding "check_fixture_other", holding "Lib.lvlib" and "UsesDevOnly.vi"
+    Given a check project with [dependencies.ci] holding "check_fixture_other", holding "Lib.lvlib" and "UsesDevOnly.vi"
     When lvpm check runs
     Then it exits 1
-    And stdout has the line "UsesDevOnly.vi: <vilib>/Check Fixture Dev/DevDep.vi is in check_fixture_other, which is only in [dependency-groups] ci"
+    And stdout has the line "UsesDevOnly.vi: <vilib>/Check Fixture Dev/DevDep.vi is in check_fixture_other, which is only in [dependencies.ci]"
 
   Scenario: a test VI may use a dev-dependency
-    Given a check project with [dev-dependencies] holding "check_fixture_other", holding "Lib.lvlib" and "Tests/TestDevOnly.vi"
+    Given a check project with [dependencies.dev] holding "check_fixture_other", holding "Lib.lvlib" and "Tests/TestDevOnly.vi"
     When lvpm check runs
     Then it exits 0
     And stdout ends with "VIs checked: 1, problems: 0, links not checked: 0"
 
   Scenario: a test VI may use a dependency group
-    Given a check project with [dependency-groups] "ci" holding "check_fixture_other", holding "Lib.lvlib" and "Tests/TestDevOnly.vi"
+    Given a check project with [dependencies.ci] holding "check_fixture_other", holding "Lib.lvlib" and "Tests/TestDevOnly.vi"
     When lvpm check runs
     Then it exits 0
     And stdout ends with "VIs checked: 1, problems: 0, links not checked: 0"
@@ -254,7 +254,7 @@ Feature: lvpm check finds broken links without LabVIEW
     And stdout has the line "UsesDep.vi: <vilib>/Check Fixture/Dep.vi is in check_fixture_dep, which is not in [dependencies]"
 
   Scenario: without [distribution], every VI may use any declared table
-    Given a check project with no [distribution] table and [dev-dependencies] holding "check_fixture_other", holding "UsesDevOnly.vi"
+    Given a check project with no [distribution] table and [dependencies.dev] holding "check_fixture_other", holding "UsesDevOnly.vi"
     When lvpm check runs
     Then it exits 0
     And stdout ends with "VIs checked: 1, problems: 0, links not checked: 0"

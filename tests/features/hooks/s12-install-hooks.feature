@@ -13,7 +13,7 @@ Feature: install hooks run only for allowed packages
       | depends on     | "Run"       | [dependencies]     |
       | depends on     | ""          | [dependencies]     |
       | depends on     | true        | [dependencies]     |
-      | dev-depends on | "sometimes" | [dev-dependencies] |
+      | dev-depends on | "sometimes" | [dependencies.dev] |
 
   # The 0.3.x docs describe hooks = "skip" to keep a package's hooks off. Hooks are off
   # unless a line says "run", so it is read as no key at all.

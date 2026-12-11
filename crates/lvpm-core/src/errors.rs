@@ -455,12 +455,11 @@ pub enum EditError {
         names_and_versions(.packages)
     )]
     ForeignInInstallation { packages: Vec<(String, String)> },
-    /// `remove` names a package that is not in the table asked for, `[dependency-groups.<group>]`.
-    #[error("{name} is not in [dependency-groups.{group}]")]
+    /// `remove` names a package that is not in the table asked for.
+    #[error("{name} is not in [dependencies.{group}]")]
     NotInGroup { name: String, group: String },
     /// `remove` names a package that is in other dependency tables, every one
-    /// that holds it: `[dependencies]`, `[dev-dependencies]`, then the groups
-    /// in file order.
+    /// that holds it: `[dependencies]`, then the groups in file order.
     #[error("{name} is in {}", bracketed(.found_in))]
     InOtherTable {
         name: String,
@@ -546,15 +545,15 @@ pub enum RouteError {
     #[error("{flag} cannot be used in a project, because lvpm.lock decides what stays")]
     UninstallNotWithLock { flag: &'static str },
     /// A direct uninstall was given `flag`, which only an uninstall in a project
-    /// takes: `--dev`, `--group`, `--dry-run`, `--no-linkfix`, `--relink`, `--hooks`.
+    /// takes: `--group`, `--dry-run`, `--no-linkfix`, `--relink`, `--hooks`.
     /// `because` is why the uninstall is direct.
     #[error("{flag} can only be used when uninstalling a package from a project")]
     OnlyInAProject {
         flag: &'static str,
         because: DirectBecause,
     },
-    /// A named install that would not edit `lvpm.toml` was given `flags` (`--dev`,
-    /// `--group`, `--index`, each one given), which say where in it to save the
+    /// A named install that would not edit `lvpm.toml` was given `flags`
+    /// (`--group`, `--index`, each one given), which say where in it to save the
     /// package. `no_project`: it is `--no-project` that makes the install
     /// direct, else there is no project.
     #[error(
@@ -763,20 +762,16 @@ mod tests {
         };
         let group = |name: &str| DependencyTable::Group(name.into());
         assert_eq!(
-            in_tables(vec![DependencyTable::DevDependencies]),
-            "beta is in [dev-dependencies]"
+            in_tables(vec![DependencyTable::Group("dev".to_string())]),
+            "beta is in [dependencies.dev]"
         );
         assert_eq!(
             in_tables(vec![DependencyTable::Dependencies, group("ci")]),
-            "beta is in [dependencies] and [dependency-groups.ci]"
+            "beta is in [dependencies] and [dependencies.ci]"
         );
         assert_eq!(
-            in_tables(vec![
-                DependencyTable::Dependencies,
-                DependencyTable::DevDependencies,
-                group("ci")
-            ]),
-            "beta is in [dependencies], [dev-dependencies] and [dependency-groups.ci]"
+            in_tables(vec![DependencyTable::Dependencies, group("ci")]),
+            "beta is in [dependencies] and [dependencies.ci]"
         );
     }
 

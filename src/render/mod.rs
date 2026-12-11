@@ -136,7 +136,6 @@ impl Renderer {
             | Event::NothingToRelink { .. } => relink::render(self, event),
             Event::ManifestInUse { .. }
             | Event::LabviewBareYear { .. }
-            | Event::OldFormGroup { .. }
             | Event::PalettesMerged { .. }
             | Event::VipmManifestConverted { .. }
             | Event::InstallTarget { .. }
@@ -427,8 +426,8 @@ mod tests {
             "lvpm sync --prefix dest --group docs --yes"
         );
         assert_eq!(
-            rerun(&["lvpm", "sync", "--frozen", "--no-dev", "-p", "my dest"]),
-            "lvpm sync --frozen --no-dev -p 'my dest' --yes"
+            rerun(&["lvpm", "sync", "--frozen", "--group", "ci", "-p", "my dest"]),
+            "lvpm sync --frozen --group ci -p 'my dest' --yes"
         );
         assert_eq!(
             rerun(&["lvpm", "sync", "--prefix=my dest", "-x'y"]),

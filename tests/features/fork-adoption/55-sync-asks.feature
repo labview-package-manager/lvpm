@@ -30,9 +30,11 @@ Feature: sync asks before it removes packages
     Then stdout, stderr and the exit code equal the recording "sync-declined"
 
   Scenario: the next step is the command as typed, with --yes
-    Given dest has "alpha" 1.0 and "extra" 1.0 installed
-    When I run "lvpm sync --prefix dest --no-dev" in a terminal and answer "n"
-    Then the output says "next: add it to lvpm.toml with lvpm add extra, or run lvpm sync --prefix dest --no-dev --yes"
+    Given the project has no lvpm.lock
+    And dest has "alpha" 1.0 and "extra" 1.0 installed
+    And lvpm.toml has [dependencies.dev] empty
+    When I run "lvpm sync --prefix dest --group dev" in a terminal and answer "n"
+    Then the output says "next: add it to lvpm.toml with lvpm add extra, or run lvpm sync --prefix dest --group dev --yes"
 
   Scenario: a closed stdin is "no"
     Given the project has no lvpm.lock
@@ -143,9 +145,9 @@ Feature: sync asks before it removes packages
     And the output names "extra" as a package to remove
     And dest's lvpm-installed packages are exactly "alpha" 1.0 and "extra" 1.0
 
-  Scenario: a dev-only removal does not ask
+  Scenario: an unselected group-only removal does not ask
     Given the project dev-depends on "zeta" ">=1.0"
     And dest has "alpha" 2.0 and "zeta" 1.0 installed
-    When I run "lvpm sync --prefix dest --no-dev" in a terminal
+    When I run "lvpm sync --prefix dest" in a terminal
     Then it did not ask "[y/N]"
     And dest's lvpm-installed packages are exactly "alpha" 2.0

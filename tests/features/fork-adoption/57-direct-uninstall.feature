@@ -88,7 +88,7 @@ Feature: A direct uninstall follows the dependencies in the install records (#57
     Examples:
       | table                  |
       | dependencies           |
-      | dependency-groups.test |
+      | dependencies.test |
 
   Scenario: a backslashed Target Dir lands in real subfolders
     Given a local package "lvpm_e2e_backslash" whose Target Dir is "<vi.lib>\lvpm_e2e_backslash\sub"

@@ -1,6 +1,6 @@
 Feature: lvpm.lock does not record where a package came from
   A package is its name, its version and its SHA-256. Where the bytes come from
-  is configuration, and it lives in lvpm.toml (ADR 10). The lock is format 3.
+  is configuration, and it lives in lvpm.toml (ADR 10). The lock is format 4.
 
   Background:
     Given a project with labview "2024" whose [sources] are "first" then "second"
@@ -11,7 +11,7 @@ Feature: lvpm.lock does not record where a package came from
     When I run "lvpm lock"
     Then lvpm.lock takes "alpha" 1.0 with its SHA-256
     And lvpm.lock's package "alpha" has no "source"
-    And lvpm.lock is format 3 and no package has a source
+    And lvpm.lock is format 4 and no package has a source
 
   Scenario: a package from a local folder is locked like any other
     Given the local folder holds "alpha" 1.0
@@ -38,23 +38,21 @@ Feature: lvpm.lock does not record where a package came from
     When I run "lvpm sync --prefix dest"
     Then the command fails saying the archive of "alpha" 1.0 does not match lvpm.lock
 
-  Scenario: a lock written before this is read, and rewritten by lvpm lock
+  Scenario: a previous format is refused by strict commands and rewritten by lvpm lock
     Given "first" lists "alpha" 1.0
     And the project depends on "alpha" "*" and lvpm.lock is current
     And lvpm.lock is rewritten as format 2, with a source on every package
     When I run "lvpm sync --prefix dest --locked"
-    Then the command succeeds
-    When I run "lvpm sync --prefix dest --frozen"
-    Then the command succeeds
+    Then the command fails saying the lock format is outdated
     When I run "lvpm lock --check"
     Then the exit code is non-zero and stderr says the lock format is outdated
     When I run "lvpm lock"
-    Then lvpm.lock is format 3 and no package has a source
+    Then lvpm.lock is format 4 and no package has a source
 
-  Scenario: a plain sync writes a lock of format 2 again as format 3
+  Scenario: a plain sync writes a lock of format 2 again as format 4
     Given "first" lists "alpha" 1.0
     And the project depends on "alpha" "*" and lvpm.lock is current
     And lvpm.lock is rewritten as format 2, with a source on every package
     When I run "lvpm sync --prefix dest"
     Then the command succeeds
-    And lvpm.lock is format 3 and no package has a source
+    And lvpm.lock is format 4 and no package has a source

@@ -407,10 +407,10 @@ async fn a_lock_without_a_new_dependency(
     world.note_the_project();
 }
 
-#[given("a current lvpm.lock and no [dev-dependencies]")]
+#[given("a current lvpm.lock and no [dependencies.dev]")]
 async fn a_current_lock_without_dev_dependencies(world: &mut CliWorld) {
     assert!(
-        !String::from_utf8_lossy(&world.manifest_bytes()).contains("[dev-dependencies]"),
+        !String::from_utf8_lossy(&world.manifest_bytes()).contains("[dependencies.dev]"),
         "the manifest has a dev table"
     );
     world.lock_the_project();
@@ -452,9 +452,9 @@ async fn a_dev_dependency_installed(
     first: String,
     second: String,
 ) {
-    world.depend(DependencyTable::DevDependencies, &dev, &constraint);
+    world.depend(DependencyTable::Group("dev".to_string()), &dev, &constraint);
     world.lock_the_project();
-    world.sync_into_dest();
+    world.sync_into_dest_with(&["--group", "dev"]);
     assert!(world.is_installed(&first) && world.is_installed(&second));
     world.note_the_project();
 }
@@ -470,7 +470,7 @@ async fn a_dev_dependency_that_also_needs_a_normal_one(
     assert_eq!(variant.name, name);
     assert!(variant.requires.contains(&(needs.as_str(), floor.as_str())));
     world.publish(&[variant]);
-    world.depend(DependencyTable::DevDependencies, &name, "*");
+    world.depend(DependencyTable::Group("dev".to_string()), &name, "*");
     world.lock_the_project();
     world.sync_into_dest();
     world.note_the_project();

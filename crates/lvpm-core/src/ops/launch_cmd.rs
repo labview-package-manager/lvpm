@@ -227,7 +227,6 @@ fn problems(
         };
     };
     let main_only = Selection {
-        no_dev: true,
         groups: Vec::new(),
         keep_listed: true,
         ..Selection::default()
@@ -408,7 +407,7 @@ old = { version = \"1\", hooks = \"run\" }
     fn without_a_lock_only_a_manifest_with_no_dependency_passes() {
         let none = crate::project::parse("[dependencies]\n").unwrap();
         assert!(problems(&none, None, &[], |_| true).is_empty());
-        let some = crate::project::parse("[dev-dependencies]\nx = \"1\"\n").unwrap();
+        let some = crate::project::parse("[dependencies.dev]\nx = \"1\"\n").unwrap();
         assert_eq!(
             problems(&some, None, &[], |_| true),
             ["no lvpm.lock beside the manifest"]

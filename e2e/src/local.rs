@@ -601,11 +601,11 @@ fn uninstall_project_dependencies() -> Check {
     let path = venv().join("lvpm.toml");
     let original = std::fs::read_to_string(&path).map_err(fail)?;
     let result = (|| {
-        for table in ["dependencies", "dependency-groups.test"] {
+        for table in ["dependencies", "dependencies.test"] {
             let manifest = if table == "dependencies" {
                 original.replace("[dependencies]", "[dependencies]\nlvpm_e2e_private = \"*\"")
             } else {
-                format!("{original}\n[dependency-groups.test]\nlvpm_e2e_private = \"*\"\n")
+                format!("{original}\n[dependencies.test]\nlvpm_e2e_private = \"*\"\n")
             };
             std::fs::write(&path, manifest).map_err(fail)?;
             ok(
@@ -644,7 +644,7 @@ fn uninstall_project_dependencies() -> Check {
 }
 
 /// A named install and uninstall in a project edit lvpm.toml, lock and sync
-/// (#54); `--group` writes [dependency-groups.<name>] (#45).
+/// (#54); `--group` writes [dependencies.<name>] (#45).
 // scenario: 54-install-uninstall.feature: a named install edits the project
 // scenario: 54-install-uninstall.feature: uninstall takes the package out of the project
 fn install_saves_to_manifest() -> Check {
@@ -675,7 +675,7 @@ fn install_saves_to_manifest() -> Check {
             ],
         )?;
         let manifest = std::fs::read_to_string(&path).map_err(fail)?;
-        ensure(manifest.contains("[dependency-groups.test]"), || {
+        ensure(manifest.contains("[dependencies.test]"), || {
             format!("no test group:\n{manifest}")
         })?;
         let removed = ok(&venv(), &["uninstall", "lvpm_e2e_root", "--no-relink"])?;
@@ -698,7 +698,7 @@ fn install_saves_to_manifest() -> Check {
         )?;
         contains(
             &removed,
-            r#"lvpm\.toml: removed lvpm_e2e_other = ".*" \[dependency-groups\.test\]"#,
+            r#"lvpm\.toml: removed lvpm_e2e_other = ".*" \[dependencies\.test\]"#,
         )?;
         let manifest = std::fs::read_to_string(&path).map_err(fail)?;
         ensure(!manifest.contains("lvpm_e2e_other"), || {

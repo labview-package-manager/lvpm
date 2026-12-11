@@ -24,7 +24,7 @@ Feature: a dependency can name a GitHub repo
   Scenario: a dev dependency is refused with its own table name
     Given a project whose lvpm.toml has the dev dependency line pkg = { github = "o/r", index = "x", version = "*" }
     When I run "lvpm lock"
-    Then the command fails naming "[dev-dependencies] pkg"
+    Then the command fails naming "[dependencies.dev] pkg"
 
   Scenario: the refusal happens when the manifest is read, not only at lock
     Given a project whose lvpm.toml has the dependency line pkg = { github = "o/r", index = "internal", version = "*" }

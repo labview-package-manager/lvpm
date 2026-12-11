@@ -34,12 +34,12 @@ lvpm [--labview-version YYYY] [--prefix DIR | --project DIR] [--global] [--refre
   targets                       detected LabVIEW installations
   search <query>                search the indexes
   list                          what lvpm installed into the target
-  install [<pkg>[@ver]] [--no-project] [--dev] [--group NAME] [--index NAME]
-          [--with GROUPS] [--without GROUPS] [--only GROUPS] [--no-dev]
+  install [<pkg>[@ver]] [--no-project] [--group NAME] [--index NAME]
+          [--with GROUPS] [--without GROUPS] [--only GROUPS]
           [--manifest FILE] [--dry-run] [--no-deps]
           [--no-linkfix] [--relink] [--resave] [--no-hooks | --hooks] [--allow-downgrade]
           [--relink-timeout SECS] [--relink-progress NAME] [--keep-open]
-  uninstall <pkg> [--no-project] [--dev] [--group NAME]
+  uninstall <pkg> [--no-project] [--group NAME]
             [--with-deps | --keep-deps] [--force] | --all
   relink <pkg> | --all          [--relink-timeout] [--relink-progress] [--keep-open]
   linkfix [--tree DIR] [--dry-run] [--verbose] [--keep-compiled-code]

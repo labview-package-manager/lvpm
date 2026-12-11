@@ -13,8 +13,7 @@ use toml_edit::{DocumentMut, InlineTable, Item, Table, Value};
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DependencyTable {
     Dependencies,
-    DevDependencies,
-    /// `[dependency-groups.<name>]`.
+    /// `[dependencies.<name>]`.
     Group(String),
 }
 
@@ -28,41 +27,16 @@ impl DependencyTable {
     fn path(&self) -> Vec<&str> {
         match self {
             DependencyTable::Dependencies => vec!["dependencies"],
-            DependencyTable::DevDependencies => vec!["dev-dependencies"],
-            DependencyTable::Group(name) => vec!["dependency-groups", name],
+            DependencyTable::Group(name) => vec!["dependencies", name],
         }
     }
 
     /// What a lock calls the table in a package's `groups`: nothing for
-    /// `[dependencies]`, `dev` for `[dev-dependencies]`, else the group's name.
+    /// `[dependencies]`, else the group's name.
     pub fn group(&self) -> Option<&str> {
         match self {
             DependencyTable::Dependencies => None,
-            DependencyTable::DevDependencies => Some(crate::project::DEV_GROUP),
             DependencyTable::Group(name) => Some(name),
-        }
-    }
-
-    /// The table `--dev` and `--group <name>` ask for; `dev` wins over `group`,
-    /// and `--group dev` in any case is `--dev`.
-    pub fn from_flags(dev: bool, group: Option<&str>) -> DependencyTable {
-        match (
-            dev || group.is_some_and(crate::project::is_dev_group),
-            group,
-        ) {
-            (true, _) => DependencyTable::DevDependencies,
-            (false, Some(name)) => DependencyTable::Group(name.to_string()),
-            (false, None) => DependencyTable::Dependencies,
-        }
-    }
-
-    /// The table as `--dev` and `--group` spell it: whether it is
-    /// `[dev-dependencies]`, and the name of the `[dependency-groups]` table.
-    pub fn flags(&self) -> (bool, Option<String>) {
-        match self {
-            DependencyTable::Dependencies => (false, None),
-            DependencyTable::DevDependencies => (true, None),
-            DependencyTable::Group(name) => (false, Some(name.clone())),
         }
     }
 }
@@ -157,6 +131,7 @@ pub fn set_source_pinned(
     source_pin: Option<&str>,
 ) -> Result<String> {
     let mut doc = parse(text)?;
+    refuse_dependency_group_name_collision(&doc, table, name)?;
     if lookup(&doc, table).is_none() {
         return match with_group_in_inline_groups(&mut doc, table, name, constraint, source_pin)? {
             true => Ok(render(text, &doc)),
@@ -179,6 +154,47 @@ pub fn set_source_pinned(
         return Ok(text.to_string());
     }
     Ok(render(text, &doc))
+}
+
+fn refuse_dependency_group_name_collision(
+    doc: &DocumentMut,
+    table: &DependencyTable,
+    name: &str,
+) -> Result<()> {
+    let Some(dependencies) = doc.get("dependencies").and_then(Item::as_table_like) else {
+        return Ok(());
+    };
+    let conflicting_name = match table {
+        DependencyTable::Dependencies => dependencies
+            .get(name)
+            .filter(|item| is_group_item(item))
+            .map(|_| name),
+        DependencyTable::Group(group) if group == name => dependencies
+            .get(group)
+            .filter(|item| !is_group_item(item))
+            .map(|_| group.as_str()),
+        DependencyTable::Group(_) => None,
+    };
+    if let Some(group) = conflicting_name {
+        anyhow::bail!(
+            "dependency name {name:?} conflicts with group {group:?}; \
+             TOML cannot represent both under [dependencies]"
+        );
+    }
+    Ok(())
+}
+
+fn is_group_item(item: &Item) -> bool {
+    let has_dependency_key = |fields: &dyn toml_edit::TableLike| {
+        fields
+            .iter()
+            .any(|(key, _)| matches!(key, "version" | "github" | "index" | "hooks" | "relink"))
+    };
+    if let Some(fields) = item.as_table_like() {
+        !has_dependency_key(fields)
+    } else {
+        false
+    }
 }
 
 /// A new entry's value: the constraint string, or with a source pin the table
@@ -403,10 +419,9 @@ fn with_appended_table(
     out
 }
 
-/// Puts a new group into `dependency-groups = { .. }` when the manifest writes
-/// it as an inline table, which a `[dependency-groups.<name>]` header cannot
-/// extend. False, and nothing touched, for any other manifest: a header is
-/// appended there.
+/// Puts a new group into `dependencies = { .. }` when the manifest writes
+/// dependencies as an inline table, which a `[dependencies.<name>]` header
+/// cannot extend. False, and nothing touched, for any other manifest.
 fn with_group_in_inline_groups(
     doc: &mut DocumentMut,
     table: &DependencyTable,
@@ -417,15 +432,12 @@ fn with_group_in_inline_groups(
     let DependencyTable::Group(group) = table else {
         return Ok(false);
     };
-    let Some(groups) = doc
-        .get_mut("dependency-groups")
-        .filter(|item| !item.is_table())
-    else {
+    let Some(groups) = doc.get_mut("dependencies").filter(|item| !item.is_table()) else {
         return Ok(false);
     };
     let groups = groups
         .as_table_like_mut()
-        .context("[dependency-groups] is not a table")?;
+        .context("[dependencies] is not a table")?;
     let mut entries = InlineTable::new();
     entries.insert(name, new_entry(constraint, source_pin));
     groups.insert(group, Item::Value(entries.into()));
@@ -457,7 +469,7 @@ fn line_ending(text: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use DependencyTable::{Dependencies, DevDependencies};
+    use DependencyTable::Dependencies;
 
     #[test]
     fn a_path_source_is_added_once_whatever_the_spelling_and_never_takes_a_reserved_key() {
@@ -666,22 +678,39 @@ beta = \">=1.0\"
     fn removing_what_is_not_there_changes_nothing() {
         assert_eq!(remove(MANIFEST, &Dependencies, "nope").unwrap(), MANIFEST);
         assert_eq!(
-            remove(MANIFEST, &DevDependencies, "alpha").unwrap(),
+            remove(
+                MANIFEST,
+                &DependencyTable::Group("dev".to_string()),
+                "alpha"
+            )
+            .unwrap(),
             MANIFEST
         );
     }
 
     #[test]
     fn a_missing_table_is_appended_after_a_blank_line() {
-        let after = set(MANIFEST, &DevDependencies, "caraya", ">=1.0").unwrap();
+        let after = set(
+            MANIFEST,
+            &DependencyTable::Group("dev".to_string()),
+            "caraya",
+            ">=1.0",
+        )
+        .unwrap();
         assert_eq!(
             after,
-            format!("{MANIFEST}\n[dev-dependencies]\ncaraya = \">=1.0\"\n")
+            format!("{MANIFEST}\n[dependencies.dev]\ncaraya = \">=1.0\"\n")
         );
         let blank = format!("{MANIFEST}\n");
         assert_eq!(
-            set(&blank, &DevDependencies, "caraya", "*").unwrap(),
-            format!("{blank}[dev-dependencies]\ncaraya = \"*\"\n")
+            set(
+                &blank,
+                &DependencyTable::Group("dev".to_string()),
+                "caraya",
+                "*"
+            )
+            .unwrap(),
+            format!("{blank}[dependencies.dev]\ncaraya = \"*\"\n")
         );
         assert_eq!(
             set("", &Dependencies, "a", "*").unwrap(),
@@ -691,10 +720,16 @@ beta = \">=1.0\"
 
     #[test]
     fn a_file_without_a_final_newline_gets_one_before_the_new_table() {
-        let after = set("[project]\nname = \"x\"", &DevDependencies, "c", "*").unwrap();
+        let after = set(
+            "[project]\nname = \"x\"",
+            &DependencyTable::Group("dev".to_string()),
+            "c",
+            "*",
+        )
+        .unwrap();
         assert_eq!(
             after,
-            "[project]\nname = \"x\"\n\n[dev-dependencies]\nc = \"*\"\n"
+            "[project]\nname = \"x\"\n\n[dependencies.dev]\nc = \"*\"\n"
         );
     }
 
@@ -729,8 +764,17 @@ beta = \">=1.0\"
 
     #[test]
     fn a_table_line_with_the_same_version_comes_back_byte_identical() {
-        let text = "[dev-dependencies]\nalpha = {github='o/r',  version = '1.0' }   # x\n";
-        assert_eq!(set(text, &DevDependencies, "alpha", "1.0").unwrap(), text);
+        let text = "[dependencies.dev]\nalpha = {github='o/r',  version = '1.0' }   # x\n";
+        assert_eq!(
+            set(
+                text,
+                &DependencyTable::Group("dev".to_string()),
+                "alpha",
+                "1.0"
+            )
+            .unwrap(),
+            text
+        );
     }
 
     #[test]
@@ -808,13 +852,27 @@ version = \"*\"
         };
         let expected = pinned("*", "mirror");
         assert_eq!(new(MANIFEST, &Dependencies), expected);
-        assert_eq!(new(MANIFEST, &DevDependencies), expected);
+        assert_eq!(
+            new(MANIFEST, &DependencyTable::Group("dev".to_string())),
+            expected
+        );
         assert_eq!(new(MANIFEST, &ci()), expected);
         assert_eq!(new("[project]\nname = \"x\"\n", &Dependencies), expected);
         assert_eq!(
-            new("dependency-groups = { docs = { sphinx = \"*\" } }\n", &ci()),
+            new("dependencies = { docs = { sphinx = \"*\" } }\n", &ci()),
             expected
         );
+    }
+
+    #[test]
+    fn a_package_cannot_replace_a_group_with_the_same_name() {
+        let text = "[dependencies.tools]\nbeta = \"*\"\n";
+        let error = set(text, &Dependencies, "tools", "*").unwrap_err();
+        assert!(
+            error.to_string().contains("conflicts with group \"tools\""),
+            "{error:#}"
+        );
+        assert_eq!(text, "[dependencies.tools]\nbeta = \"*\"\n");
     }
 
     #[test]
@@ -918,7 +976,13 @@ version = \"1.0\"
         let crlf = MANIFEST.replace('\n', "\r\n");
         for after in [
             set(&crlf, &Dependencies, "gamma", "*").unwrap(),
-            set(&crlf, &DevDependencies, "caraya", "*").unwrap(),
+            set(
+                &crlf,
+                &DependencyTable::Group("dev".to_string()),
+                "caraya",
+                "*",
+            )
+            .unwrap(),
             remove(&crlf, &Dependencies, "alpha").unwrap(),
         ] {
             assert_eq!(after.matches('\n').count(), after.matches("\r\n").count());
@@ -949,22 +1013,13 @@ version = \"1.0\"
     }
 
     #[test]
-    fn a_tables_key_is_its_header_and_a_groups_is_nested_under_dependency_groups() {
+    fn a_tables_key_is_its_header_and_a_group_is_nested_under_dependencies() {
         assert_eq!(Dependencies.key(), "dependencies");
-        assert_eq!(DevDependencies.key(), "dev-dependencies");
-        assert_eq!(ci().key(), "dependency-groups.ci");
-    }
-
-    #[test]
-    fn a_table_and_its_flags_are_each_others_inverse_and_dev_wins_over_a_group() {
-        for table in [Dependencies, DevDependencies, ci()] {
-            let (dev, group) = table.flags();
-            assert_eq!(DependencyTable::from_flags(dev, group.as_deref()), table);
-        }
         assert_eq!(
-            DependencyTable::from_flags(true, Some("ci")),
-            DevDependencies
+            DependencyTable::Group("dev".to_string()).key(),
+            "dependencies.dev"
         );
+        assert_eq!(ci().key(), "dependencies.ci");
     }
 
     #[test]
@@ -974,7 +1029,7 @@ version = \"1.0\"
             after,
             format!(
                 "{MANIFEST}
-[dependency-groups.ci]
+[dependencies.ci]
 ci_tools = \">=2.0\"
 "
             )
@@ -983,15 +1038,15 @@ ci_tools = \">=2.0\"
 
     #[test]
     fn a_new_group_goes_beside_the_groups_that_are_there() {
-        let text = "[dependency-groups.docs]
+        let text = "[dependencies.docs]
 sphinx = \"*\"
 ";
         assert_eq!(
             set(text, &ci(), "ci_tools", "*").unwrap(),
-            "[dependency-groups.docs]
+            "[dependencies.docs]
 sphinx = \"*\"
 
-[dependency-groups.ci]
+[dependencies.ci]
 ci_tools = \"*\"
 "
         );
@@ -999,10 +1054,10 @@ ci_tools = \"*\"
 
     #[test]
     fn an_entry_set_in_an_existing_group_changes_that_group_and_keeps_every_other_byte() {
-        let text = "[dependency-groups.docs]
+        let text = "[dependencies.docs]
 sphinx = \"*\"
 
-[dependency-groups.ci]
+[dependencies.ci]
 # tools
 ci_tools = \"1.0\"  # pinned
 
@@ -1030,7 +1085,7 @@ other = \"*\"
         let text = "[dependencies]
 ci_tools = \"*\"
 
-[dependency-groups.ci]
+[dependencies.ci]
 ci_tools = \"*\"
 beta = \"1.0\"
 ";
@@ -1039,7 +1094,7 @@ beta = \"1.0\"
             "[dependencies]
 ci_tools = \"*\"
 
-[dependency-groups.ci]
+[dependencies.ci]
 beta = \"1.0\"
 "
         );
@@ -1048,7 +1103,7 @@ beta = \"1.0\"
     #[test]
     fn removing_from_a_group_that_is_not_there_changes_nothing() {
         assert_eq!(remove(MANIFEST, &ci(), "alpha").unwrap(), MANIFEST);
-        let other = "[dependency-groups.docs]
+        let other = "[dependencies.docs]
 alpha = \"*\"
 ";
         assert_eq!(remove(other, &ci(), "alpha").unwrap(), other);
@@ -1058,14 +1113,14 @@ alpha = \"*\"
     fn an_entry_in_an_inline_group_is_removed_by_the_document() {
         assert_eq!(
             remove(
-                "[dependency-groups]
+                "[dependencies]
 ci = { a = \"1.0\", b = \"*\" }
 ",
                 &ci(),
                 "a"
             )
             .unwrap(),
-            "[dependency-groups]
+            "[dependencies]
 ci = { b = \"*\" }
 "
         );
@@ -1073,31 +1128,28 @@ ci = { b = \"*\" }
 
     #[test]
     fn a_new_group_goes_into_an_inline_dependency_groups_table_and_keeps_the_others() {
-        let text = "dependency-groups = { docs = { sphinx = \"*\" } }
+        let text = "dependencies = { docs = { sphinx = \"*\" } }
 
 [project]
 name = \"x\"
 ";
         let after = set(text, &ci(), "ci_tools", ">=2.0").unwrap();
         let parsed: toml::Table = after.parse().unwrap_or_else(|why| panic!("{after}: {why}"));
+        assert_eq!(parsed["dependencies"]["docs"]["sphinx"].as_str(), Some("*"));
         assert_eq!(
-            parsed["dependency-groups"]["docs"]["sphinx"].as_str(),
-            Some("*")
-        );
-        assert_eq!(
-            parsed["dependency-groups"]["ci"]["ci_tools"].as_str(),
+            parsed["dependencies"]["ci"]["ci_tools"].as_str(),
             Some(">=2.0")
         );
     }
 
     #[test]
     fn a_dependency_groups_value_that_is_not_a_table_is_an_error_when_a_group_is_added() {
-        assert!(set("dependency-groups = 3\n", &ci(), "a", "*").is_err());
+        assert!(set("dependencies = 3\n", &ci(), "a", "*").is_err());
     }
 
     #[test]
     fn a_group_that_is_not_a_table_is_an_error() {
-        let text = "[dependency-groups]
+        let text = "[dependencies]
 ci = 3
 ";
         assert!(set(text, &ci(), "a", "*").is_err());

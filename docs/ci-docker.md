@@ -15,7 +15,7 @@ same test without installing anything, for a cheap first step.
 
 ```console
 > lvpm lock --check     # exit non-zero: lvpm.lock is missing or out of date
-> lvpm sync             # install exactly what lvpm.lock lists; --no-dev leaves out the test tooling
+> lvpm sync --group ci  # install the selected CI tooling from the lock
 ```
 
 ```dockerfile

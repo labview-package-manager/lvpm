@@ -188,9 +188,6 @@ pub(super) fn step_line(step: &SyncStep) -> String {
         } => {
             let why = match reason {
                 RemoveReason::NotInLock => "not in lvpm.lock".to_string(),
-                RemoveReason::DevOnly => {
-                    "only dev dependencies need it, and dev is not selected".to_string()
-                }
                 RemoveReason::GroupsOnly => groups_only(groups),
                 RemoveReason::DependenciesOnly => {
                     "[dependencies] needs it, and --only leaves [dependencies] out".to_string()
@@ -463,10 +460,10 @@ mod tests {
     }
 
     #[test]
-    fn a_dev_only_removal_says_dev_is_not_selected() {
+    fn a_group_only_removal_names_the_group_not_selected() {
         assert_eq!(
-            step_line(&remove("caraya", "1.0", RemoveReason::DevOnly)),
-            "remove caraya 1.0 (only dev dependencies need it, and dev is not selected)"
+            step_line(&remove_for_groups("caraya", &["dev"])),
+            "remove caraya 1.0 (only the group dev needs it, and it is not selected)"
         );
     }
 
@@ -822,21 +819,21 @@ mod tests {
     }
 
     #[test]
-    fn a_project_only_flag_on_a_direct_uninstall_is_named_and_the_way_out_is_a_project() {
+    fn a_group_flag_on_a_direct_uninstall_is_named_and_the_way_out_is_a_project() {
         let text = route_error(&RouteError::OnlyInAProject {
-            flag: "--dev",
+            flag: "--group",
             because: DirectBecause::NotInAProject,
         });
         assert_eq!(
             text,
-            "--dev can only be used when uninstalling a package from a project\n\
-             next: drop --dev, or run this in a project, where uninstalling a package takes it \
+            "--group can only be used when uninstalling a package from a project\n\
+             next: drop --group, or run this in a project, where uninstalling a package takes it \
              out of lvpm.toml"
         );
     }
 
     #[test]
-    fn a_saving_flag_on_a_direct_install_says_where_to_go_and_group_names_its_other_meaning() {
+    fn a_saving_flag_on_a_direct_install_says_where_to_go() {
         let said = |flags: &[&'static str], no_project| {
             route_error(&RouteError::SaveOnlyInAProject {
                 flags: flags.to_vec(),
@@ -845,9 +842,9 @@ mod tests {
         };
         let refusal = "can only be used when installing a package into a project, which saves it in lvpm.toml\n";
         assert_eq!(
-            said(&["--dev"], false),
+            said(&["--group"], false),
             format!(
-                "--dev {refusal}next: drop --dev, or run this in a project, where installing a package adds it to lvpm.toml"
+                "--group {refusal}next: drop --group (with no package it installs that group), or run this in a project, where installing a package adds it to lvpm.toml"
             )
         );
         assert_eq!(
@@ -866,13 +863,8 @@ mod tests {
                 no_project: false,
             })
         };
-        // clap refuses --dev and --index with --no-project, so these two are
+        // clap refuses --group and --index with --no-project, so these two are
         // only ever met outside a project.
-        assert_eq!(
-            said(&["--dev", "--index"]),
-            "--dev and --index can only be used when installing a package into a project, which saves it in lvpm.toml\n\
-             next: drop --dev and --index, or run this in a project, where installing a package adds it to lvpm.toml"
-        );
         assert_eq!(
             said(&["--group", "--index"]),
             "--group and --index can only be used when installing a package into a project, which saves it in lvpm.toml\n\
