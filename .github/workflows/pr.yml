@@ -14,13 +14,15 @@ permissions:
 jobs:
   # Whether the PR changes only docs/ and top-level Markdown. A docs-only PR
   # skips build, e2e, upstream-e2e and lint, and ci-ok still reports. test still
-  # runs: the suite reads README.md and docs/.
+  # runs, on Linux only: the suite reads README.md and docs/. It is skipped too
+  # when every changed file is a doc no test reads (ci/docs-unread.sh).
   changes:
     name: changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.diff.outputs.docs_only }}
+      skip_tests: ${{ steps.diff.outputs.skip_tests }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,15 +39,22 @@ jobs:
           docs_only=$(bash ci/docs-only.sh <<<"$files")
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
           echo "docs-only PR: $docs_only" >> "$GITHUB_STEP_SUMMARY"
+          skip_tests=$(bash ci/docs-unread.sh <<<"$files")
+          echo "skip_tests=$skip_tests" >> "$GITHUB_OUTPUT"
+          echo "no test reads the changed files: $skip_tests" >> "$GITHUB_STEP_SUMMARY"
 
   test:
     name: test (${{ matrix.os }})
+    needs: [changes]
+    # always(): run even if changes failed, so ci-ok reports a failure, not a skip.
+    if: ${{ always() && needs.changes.outputs.skip_tests != 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-latest]
+        # A docs-only PR tests on Linux only; Windows-only code is not in its diff.
+        os: ${{ fromJSON(needs.changes.outputs.docs_only == 'true' && '["ubuntu-latest"]' || '["windows-2022","ubuntu-latest"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -309,4 +318,5 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           DOCS_ONLY: ${{ needs.changes.result == 'success' && needs.changes.outputs.docs_only == 'true' }}
-        run: bash ci/ci-ok.sh "$DOCS_ONLY" <<<"$NEEDS"
+          SKIP_TESTS: ${{ needs.changes.result == 'success' && needs.changes.outputs.skip_tests == 'true' }}
+        run: bash ci/ci-ok.sh "$DOCS_ONLY" "$SKIP_TESTS" <<<"$NEEDS"

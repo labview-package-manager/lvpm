@@ -241,9 +241,11 @@ install.sh installs the build from a release-shaped tarball:
 | `nationalinstruments/labview:2026q3-linux` | Linux | 2026 | the `@labview` acceptance scenarios |
 | `nationalinstruments/labview:2026q3-windows` | Windows | 2026 | the `@labview` acceptance scenarios |
 
-A PR that changes only `docs/` and top-level Markdown runs `cargo test`
-(the suite reads `README.md` and `docs/`) and skips the build, lint and
-LabVIEW image jobs.
+A PR that changes only `docs/` and top-level Markdown runs `cargo test` on
+Linux only (the suite reads `README.md` and `docs/`) and skips the build, lint
+and LabVIEW image jobs. If every changed file is an ADR or spec that no test
+reads (`ci/docs-unread.sh`), `test` is skipped too. A test that starts reading
+another doc must add it to the list in that script.
 
 Branch protection on `main` must require two checks: `ci-ok`, which passes
 only when every other job in `pr.yml` passed (or, on a docs-only PR, was
