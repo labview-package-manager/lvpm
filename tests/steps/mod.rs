@@ -25,6 +25,7 @@ pub mod install;
 pub mod installation;
 pub mod json;
 pub mod lock;
+pub mod labview2027;
 pub mod manifest;
 pub mod oci_ghcr;
 pub mod oci_install;

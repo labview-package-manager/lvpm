@@ -124,6 +124,7 @@ const FEATURE_FILES: &[&str] = &[
     "tests/features/fork-adoption/135-sync-creates-venv.feature",
     "tests/features/fork-adoption/139-uninstall-keeps-shared-file.feature",
     "tests/features/fork-adoption/144-preserve-labview-version.feature",
+    "tests/features/fork-adoption/148-labview-2027.feature",
 ];
 const TEST_LABVIEW_ENV_VAR: &str = "LVPM_TEST_LABVIEW";
 const ONLY_LABVIEW_ENV_VAR: &str = "LVPM_TEST_ONLY_LABVIEW";
