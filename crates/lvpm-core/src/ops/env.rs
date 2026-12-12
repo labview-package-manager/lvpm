@@ -138,6 +138,11 @@ enum Intent {
     Write,
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
+fn global_write_needs_elevation(target: &LvTarget, elevated: bool) -> bool {
+    target.year() >= 2027 && !elevated
+}
+
 /// Where a command's packages live.
 #[derive(Debug)]
 pub enum Destination {
@@ -286,7 +291,21 @@ impl<'a> OpEnv<'a> {
             false => Destination::Scratch(r),
         };
         if self.flags.prefix.is_some() || self.flags.global {
-            return self.flagged_roots().map(explicit);
+            let roots = self.flagged_roots()?;
+            if intent == Intent::Write
+                && roots.target.as_ref().is_some_and(|target| target.year() >= 2027)
+            {
+                #[cfg(windows)]
+                ensure!(
+                    !global_write_needs_elevation(
+                        roots.target.as_ref().unwrap(),
+                        crate::target::is_elevated()
+                    ),
+                    "LabVIEW {} writes its installation files to protected folders; run lvpm as administrator",
+                    roots.target.as_ref().unwrap().year()
+                );
+            }
+            return Ok(explicit(roots));
         }
         if self.headless
             && self.flags.project.is_none()
@@ -301,6 +320,19 @@ impl<'a> OpEnv<'a> {
                     .map(LvTarget::label)
                     .unwrap_or_default(),
             });
+            if intent == Intent::Write
+                && roots.target.as_ref().is_some_and(|target| target.year() >= 2027)
+            {
+                #[cfg(windows)]
+                ensure!(
+                    !global_write_needs_elevation(
+                        roots.target.as_ref().unwrap(),
+                        crate::target::is_elevated()
+                    ),
+                    "LabVIEW {} writes its installation files to protected folders; run lvpm as administrator",
+                    roots.target.as_ref().unwrap().year()
+                );
+            }
             return Ok(Destination::Global(roots));
         }
         if let Some(v) = self.find_venv()? {
@@ -900,6 +932,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn global_2027_writes_need_elevation_but_2026_does_not() {
+        let lv2026 = labview(2026, 64);
+        let lv2027 = labview(2027, 64);
+        assert!(!global_write_needs_elevation(&lv2026, false));
+        assert!(global_write_needs_elevation(&lv2027, false));
+        assert!(!global_write_needs_elevation(&lv2027, true));
     }
 
     #[test]

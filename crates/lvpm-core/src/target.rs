@@ -50,15 +50,20 @@ impl LvTarget {
     /// The preferences file a LabVIEW started as [`LvTarget::exe`] reads:
     /// VI Server's switch and port, and what a venv's ini is copied from.
     ///
-    /// On Windows that is `LabVIEW.ini` beside the executable. On Linux it is
-    /// per user, `~/natinst/.config/LabVIEW-<year>/`, and named after the name
+    /// On Windows, LabVIEW 2027 and later use
+    /// `%USERPROFILE%\Documents\LabVIEW Data\LabVIEW.ini`; 2026 and earlier use
+    /// `LabVIEW.ini` beside the executable. On Linux it is per user,
+    /// `~/natinst/.config/LabVIEW-<year>/`, and named after the name
     /// LabVIEW was started as — `labview.conf` for `labview`, while the
     /// `/usr/local/bin/labview64` symlink reads `labview64.conf`. It does not
     /// exist before that user's first launch.
     pub fn ini(&self) -> PathBuf {
         #[cfg(windows)]
         {
-            self.path.join("LabVIEW.ini")
+            let home = std::env::var_os("USERPROFILE")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| std::env::var_os("PUBLIC").map(PathBuf::from).unwrap_or_default());
+            self.windows_ini_path(&home)
         }
         #[cfg(target_os = "linux")]
         {
@@ -69,6 +74,41 @@ impl LvTarget {
                 .join(format!("LabVIEW-{}", self.year()))
                 .join(format!("{EXE}.conf"))
         }
+    }
+
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn windows_ini_path(&self, home: &Path) -> PathBuf {
+        if self.year() >= 2027 {
+            home.join("Documents").join("LabVIEW Data").join("LabVIEW.ini")
+        } else {
+            self.path.join("LabVIEW.ini")
+        }
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn is_elevated() -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, FALSE};
+    use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    unsafe {
+        let mut token: HANDLE = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == FALSE {
+            return false;
+        }
+        let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
+        let mut len = 0u32;
+        let ok = GetTokenInformation(
+            token,
+            windows_sys::Win32::Security::TokenElevation,
+            (&mut elevation as *mut TOKEN_ELEVATION).cast(),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut len,
+        ) != FALSE;
+        let elevated = ok && elevation.TokenIsElevated != 0;
+        CloseHandle(token);
+        elevated
     }
 }
 
@@ -745,6 +785,21 @@ mod tests {
             bitness,
             path: PathBuf::from(format!("/usr/local/natinst/LabVIEW-{year}-{bitness}")),
         }
+    }
+
+    #[test]
+    fn labview_2027_uses_labview_data_and_2026_keeps_the_exe_directory() {
+        let home = Path::new(r"C:\Users\me");
+        let lv2026 = lv(2026);
+        assert_eq!(
+            lv2026.windows_ini_path(home),
+            lv2026.path.join("LabVIEW.ini")
+        );
+        let lv2027 = lv(2027);
+        assert_eq!(
+            lv2027.windows_ini_path(home),
+            home.join("Documents").join("LabVIEW Data").join("LabVIEW.ini")
+        );
     }
 
     #[test]

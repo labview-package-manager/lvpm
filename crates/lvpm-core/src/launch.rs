@@ -172,10 +172,14 @@ pub fn write_ini(v: &Venv, extra: &[(String, String)]) -> Result<PathBuf> {
     };
     let mut text = match read_ini_file(&src) {
         Ok(text) => text,
-        // On Linux the target's file is per user and only exists once this
-        // user has started LabVIEW; until then the defaults are all there is
-        // to inherit.
-        Err(e) if !own && e.kind() == std::io::ErrorKind::NotFound && cfg!(target_os = "linux") => {
+        // On Windows, LabVIEW 2027 and later use a per-user file; on Linux it
+        // only exists after a first launch. Until then, the defaults are all
+        // there is to inherit.
+        Err(e)
+            if !own
+                && e.kind() == std::io::ErrorKind::NotFound
+                && (cfg!(windows) || cfg!(target_os = "linux")) =>
+        {
             format!("[LabVIEW]{EOL}")
         }
         Err(e) => return Err(e).with_context(|| format!("reading {}", src.display())),
@@ -657,6 +661,32 @@ impl Instance {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::target::LvTarget;
+    use crate::venv::Venv;
+
+    #[test]
+    fn missing_target_ini_falls_back_to_lvpm_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let venv = Venv {
+            repo: dir.path().to_path_buf(),
+            dir: dir.path().join(".lv-venv"),
+            target: LvTarget {
+                version: 27.1,
+                bitness: 64,
+                path: dir.path().join("LabVIEW 2027"),
+            },
+            port: 3401,
+            manifest: None,
+        };
+
+        let ini = write_ini(&venv, &[]).unwrap();
+        let text = std::fs::read_to_string(ini).unwrap();
+        assert!(text.contains("LVAddons.AdditionalLocations="));
+        assert!(text.contains("server.tcp.enabled=True"));
+        assert!(text.contains("server.tcp.port=3401"));
+        assert!(text.contains("CompiledObjCacheRoot="));
+        assert!(text.contains("DefaultDataFileLocation="));
+    }
 
     #[test]
     fn override_replaces_in_place_appends_missing_and_never_duplicates() {
