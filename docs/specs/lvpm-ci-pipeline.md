@@ -75,7 +75,7 @@ The script prints each command and its output, so a failure is readable from the
    - `lvpm-<version>-linux-x64.tar.gz`: `lvpm`, `README.md`, the license files.
    - `SHA256SUMS`: one `<sha256>  <file>` line per archive.
 4. Verifies the zip by running `scripts/install.ps1 -Archive <zip> -Sha256 <hash>` into a temporary prefix and running `lvpm --version` from it.
-5. Creates tag `v<version>` on the merged commit and a draft GitHub release with auto-generated notes, uploads the three files, then publishes the draft. The release is a pre-release while the major version is `0`, and a normal release from `1.0.0`.
+5. Creates tag `v<version>` on the merged commit and a draft GitHub release with auto-generated notes, uploads the three files, then publishes the draft. The release is a pre-release only if the version has a suffix (AC-R3).
 
 The workflow runs in one concurrency group with `cancel-in-progress: false`, so a running release is never cancelled. GitHub keeps only one waiting run per group: when merges land faster than releases finish, a waiting run is replaced and its version is never released, and the next run releases a higher version. Runs that cannot publish (dry runs, other branches) use a separate group. It needs `permissions: contents: write` and uses only `GITHUB_TOKEN`.
 
@@ -119,7 +119,7 @@ The workflow runs in one concurrency group with `cancel-in-progress: false`, so 
 
 - **AC-R1** A merge to `main` with version `X.Y.Z` produces tag `vX.Y.Z` on the merge commit and a published GitHub release on `ThatsTheEnd/lvpm` with `lvpm-X.Y.Z-windows-x64.zip`, `lvpm-X.Y.Z-linux-x64.tar.gz` and `SHA256SUMS`.
 - **AC-R2** Each archive contains the binary, `README.md` and the license files; `SHA256SUMS` matches both archives.
-- **AC-R3** With major version `0` the release is marked pre-release; from `1.0.0` it is not.
+- **AC-R3** A release is marked pre-release only when its version has a suffix (`0.4.0-rc.1`), which dist does by itself. *(Changed 2026-12-13: a `0.x` release used to be a pre-release; the installers pick the newest stable release, so v0.4.0 would not have been installable.)*
 - **AC-R4** If tag `vX.Y.Z` already exists, or `X.Y.Z` is not greater than the highest tag, the release workflow fails before building and creates no tag or release.
 - **AC-R5** A failure after the tag is created leaves at most an unpublished draft, never a published release with missing assets.
 - **AC-R6** The release workflow runs no tests.
@@ -155,7 +155,7 @@ The workflow runs in one concurrency group with `cancel-in-progress: false`, so 
 | A3 | Self-hosted or GitHub-hosted runners. | requires-stakeholder-input | **User:** GitHub-hosted, pull images every run. | Alt "self-hosted with cached images" — ruled out. |
 | A4 | Depth of "prove the CLI works". | requires-stakeholder-input | **User:** smoke flow in every cell, plus `@labview` scenarios on Windows 2026. | Alt "full roadmap E2E (relink, MassCompile, Caraya)" — ruled out; logged as not included. |
 | A5 | Which repo publishes: remote is `ThatsTheEnd/lvpm` (a fork of `Flydroid/lvpm`, which holds v0.2.1); installer points at Flydroid. | requires-stakeholder-input | **User:** publish in ThatsTheEnd, repoint installer, README, Cargo.toml. The fork has no tags yet. | Alt "publish to Flydroid" — ruled out. |
-| A6 | Pre-release or stable releases. | requires-stakeholder-input | **User:** pre-release while major is 0. | Alt "always stable" — ruled out. |
+| A6 | Pre-release or stable releases. | requires-stakeholder-input | **User:** pre-release while major is 0 (reversed 2026-12-13, see AC-R3). | Alt "always stable" — ruled out then. |
 | A7 | PRs that need no release (docs only). | requires-stakeholder-input | **User:** every PR bumps, no exceptions. | Alt "label to skip" — ruled out. |
 | A8 | Test again on main before release. | requires-stakeholder-input | **User:** build only; trust PR checks. Made safe by required up-to-date branches (Interfaces). | Alt "rerun tests on main" — ruled out. |
 | A9 | Compare against `main` only, or also tags. | inferable | Both. Tags guard against a version reused after a revert; `main` guards the first release on a fork with no tags. | Alt "main only" — a revert of a bump would re-release an old tag; AC-R4 catches that, so both is the consistent reading. |

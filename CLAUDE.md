@@ -10,12 +10,12 @@ ThatsTheEnd/lvpm's own.
 How to run a slice is in [docs/fork-adoption.md](docs/fork-adoption.md). In
 short:
 
-- Branch from `integration/fork`, and open the PR into it, never into `main`.
+- Branch from `main`, and open the PR into `main`.
 - Write the issue's Gherkin scenarios first, and see them fail.
 - The PR says `Part of #N`. Close the issue by hand after the merge.
 
 Name the repository when you use `gh` in a clone of a fork, where it may pick
-another one: `gh pr create -R labview-package-manager/lvpm --base integration/fork`.
+another one: `gh pr create -R labview-package-manager/lvpm --base main`.
 
 ## Build and test
 

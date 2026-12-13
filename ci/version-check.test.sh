@@ -70,10 +70,5 @@ if [ "$(bash "$script" --print-version)" = 0.3.0 ]; then echo "ok   print-versio
 else echo "FAIL print-version printed '$(bash "$script" --print-version)'"; failures=$((failures+1)); fi
 mode=
 
-for row in 0.3.0:true 0.99.99:true 1.0.0:false; do
-  got=$(bash "$script" --print-prerelease "${row%%:*}")
-  if [ "$got" = "${row#*:}" ]; then echo "ok   prerelease ${row%%:*} -> $got"
-  else echo "FAIL prerelease ${row%%:*}: got $got"; failures=$((failures+1)); fi
-done
 
 [ $failures = 0 ] && echo "all version-check scenarios passed" || { echo "$failures scenario(s) failed"; exit 1; }
