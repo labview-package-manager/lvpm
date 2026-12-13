@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/labview-package-manager/lvpm/compare/v0.3.1...v0.4.0) (2026-12-13)
+
+
+### Features
+
+* adopt ThatsTheEnd/lvpm as main ([#60](https://github.com/labview-package-manager/lvpm/issues/60)) ([edb8d64](https://github.com/labview-package-manager/lvpm/commit/edb8d64c2fce51fa53a9c0ddebb42acf5ab0aabe))
+
+
+### Bug Fixes
+
+* **install:** install the newest stable release by default ([#140](https://github.com/labview-package-manager/lvpm/issues/140)) ([911eed8](https://github.com/labview-package-manager/lvpm/commit/911eed895b594b33caff747a419b6c7903f3f046))
+
 ## [0.27.0](https://github.com/ThatsTheEnd/lvpm/compare/v0.26.0...v0.27.0) (2026-11-12)
 
 
