@@ -4,13 +4,12 @@
 # --release (on main, before a release) skips the base comparison and also
 # fails if tag v<version> already exists. PRs no longer raise the version
 # (release-please's release PR does); the <base-ref> mode is kept for local use.
-# Usage: version-check.sh <base-ref> | --release | --print-version | --print-prerelease <version>
+# Usage: version-check.sh <base-ref> | --release | --print-version
 set -euo pipefail
 
-usage="usage: version-check.sh <base-ref> | --release | --print-version | --print-prerelease <version>"
+usage="usage: version-check.sh <base-ref> | --release | --print-version"
 release=
 case "${1:-}" in
-  --print-prerelease) [ "${2%%.*}" = "0" ] && echo true || echo false; exit 0 ;;
   --print-version) ;;
   --release) release=1 ;;
   *) base="${1:?$usage}" ;;

@@ -172,8 +172,8 @@ push tag `v<version>`. The tag starts [release.yml](.github/workflows/release.ym
 which [dist](https://axodotdev.github.io/cargo-dist/) generates from
 `dist-workspace.toml`: it builds and publishes release `v<version>` with the
 Windows zip, a per-user MSI (`wix/main.wxs`), the Linux tar.gz and a
-`.sha256` per file. [mark-prerelease.yml](.github/workflows/mark-prerelease.yml)
-then marks a 0.x release a pre-release, which dist does not. Once the version is tagged, every other merge stops at
+`.sha256` per file. A release is stable unless its version has a suffix, so a
+0.x release counts as stable, which the installers' default depends on. Once the version is tagged, every other merge stops at
 tag.yml's guard and releases nothing. After a change to `dist-workspace.toml`,
 run `dist generate` to rewrite release.yml; `dist plan` shows what a tag would
 publish. On a PR, release.yml only runs `dist plan`.
@@ -190,8 +190,7 @@ release PR: `git tag vX.Y.Z <commit>` then `git push <remote> vX.Y.Z`, where `<r
 `Cargo.toml` must carry that version, because dist refuses a tag that matches
 no package version. A release candidate is `vX.Y.Z-rc.N` on a commit whose
 `Cargo.toml` carries `X.Y.Z-rc.N`; it needs no release PR. Either tag
-starts release.yml, and dist marks an rc a pre-release because of its suffix
-(mark-prerelease.yml only handles `vX.Y.Z` tags).
+starts release.yml, and dist marks an rc a pre-release because of its suffix.
 The tag-pushing account needs tag rules that allow `v*`. For a final release,
 check the version is free first with `git ls-remote --tags <remote>`
 (`ci/version-check.sh --release` also works in a clone that holds only this
