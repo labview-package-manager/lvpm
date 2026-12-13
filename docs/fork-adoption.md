@@ -1,10 +1,9 @@
 # Working on the fork adoption
 
 How to take one slice of [#43](https://github.com/labview-package-manager/lvpm/issues/43)
-from issue to merged PR. #43 replaces `main` with ThatsTheEnd/lvpm. Its
-sub-issues are the slices, and this branch, `integration/fork`, is where they
-land. It starts from the fork at `9b359fd`, which has upstream 0.3.1
-(`720822b`) in its history.
+from issue to merged PR. #43 replaced `main` with ThatsTheEnd/lvpm (PR #60, squashed). Its
+sub-issues are the slices, and they land on `main`. The `integration/fork`
+branch they used to land on is retired.
 
 The steps are a lighter form of the
 [agentic-dev-team](https://github.com/bdfinst/agentic-dev-team) workflow. The
@@ -25,7 +24,7 @@ are trying this form on
   `/ship`, `/autoship` or `--candidates`.
 - Slices are tracked in this repository, not on the fork's board that
   `docs/vision/build-slices.md` names.
-- PRs go into `integration/fork`. From a clone of a fork, GitHub and `gh` can
+- PRs go into `main`. From a clone of a fork, GitHub and `gh` can
   pick another repository or branch, so check the target before you open one.
 
 ## Set up, once
@@ -48,7 +47,7 @@ The prompts use #44. Put your issue number and a short name in their place.
 
 Start a new session and note `/usage`. Then:
 
-> Work on issue #44 on a branch `slice/44-bare-year` from `integration/fork`.
+> Work on issue #44 on a branch `slice/44-bare-year` from `main`.
 > Read the issue and only the code it needs. Don't use /specs, /plan or /build.
 > Write the scenarios as a feature file first, add it to `FEATURE_FILES` in
 > tests/acceptance.rs, run them, show me they fail, then stop.
@@ -85,7 +84,7 @@ with the diff, so small slices cost less.
 
 ### 5. PR
 
-> Open a PR into integration/fork that says "Part of #44".
+> Open a PR into main that says "Part of #44".
 
 The plugin stops Claude from running `gh pr create` in Bash until step 4 is
 done for the branch as it is.

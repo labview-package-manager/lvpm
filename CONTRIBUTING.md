@@ -198,14 +198,12 @@ check the version is free first with `git ls-remote --tags <remote>`
 repository's tags; it rejects rc versions). Never `git push --tags`: a clone
 may hold tags from the fork.
 
-The first release on `main` is v0.4.0. `release-please-config.json` pins it
-with `"release-as": "0.4.0"`, and the manifest and `Cargo.toml` stay at 0.3.1,
-the last tag before it, so merging `integration/fork` tags nothing (tag.yml's guard relies on tag `v0.3.1` existing in this repository) and
-release-please opens the `chore(main): release 0.4.0` PR. The workflow template `.github/workflow-templates/lvpm-release.yml` is left out of
-`extra-files` for this release, because its pin would move to 0.4.0 while it
-still downloads from the fork. After v0.4.0 is released, delete the `release-as`
-line (or it keeps proposing 0.4.0), repoint the template's download URL, and
-add the template back to `extra-files`.
+The first release on `main` was v0.4.0, pinned with `"release-as": "0.4.0"`
+until it was out; the pin is gone, so release-please now picks the version
+from the conventional commits. The workflow template
+`.github/workflow-templates/lvpm-release.yml` is still left out of
+`extra-files`: its `LVPM_VERSION` pin is 0.27.0. Raise the pin to a release
+published here and add the template back to `extra-files`.
 
 To release a different version than release-please picked, add a
 `Release-As: X.Y.Z` footer to a merged commit. Editing the version in the

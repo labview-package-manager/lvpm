@@ -116,7 +116,7 @@ root.
 
 ## CI
 
-- [pr.yml](../.github/workflows/pr.yml), on pull requests to `main` and `integration/fork`:
+- [pr.yml](../.github/workflows/pr.yml), on pull requests to `main`:
   `cargo test --workspace` on `windows-2022` and `ubuntu-latest`; the release
   build ([build.yml](../.github/workflows/build.yml), `windows-2022` /
   `ubuntu-22.04`) and packaging; the smoke flow from `ci/e2e/` in NI's Linux
