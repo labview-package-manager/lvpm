@@ -1,13 +1,13 @@
 Feature: On a headless machine a missing or outdated lock fails the job
 
   Background:
-    Given LV_RTE_HEADLESS is set
+    Given CI mode is on
     And a project with labview "2024" and a scratch destination "dest"
 
   Scenario Outline: sync and bare install fail on a missing or stale lock
     Given the lock is <state>
     When I run "<command> --prefix dest"
-    Then the first output line says headless mode implies --locked
+    Then the first output line says CI mode implies --locked
     And the command fails with "<hint>"
     And dest and lvpm.lock are unchanged
 
@@ -21,7 +21,7 @@ Feature: On a headless machine a missing or outdated lock fails the job
   Scenario: a current lock syncs and still prints the note
     Given a current lock
     When I run "lvpm sync --prefix dest"
-    Then the first output line says headless mode implies --locked
+    Then the first output line says CI mode implies --locked
     And dest matches the lock
 
   Scenario: --no-locked re-locks
@@ -29,10 +29,10 @@ Feature: On a headless machine a missing or outdated lock fails the job
     When I run "lvpm sync --no-locked --prefix dest"
     Then lvpm.lock is rewritten and dest matches it
 
-  Scenario: without LV_RTE_HEADLESS there is no note
-    Given LV_RTE_HEADLESS is not set and a stale lock
+  Scenario: without CI mode there is no note
+    Given CI mode is not on and a stale lock
     When I run "lvpm sync --prefix dest"
-    Then no output line mentions headless mode
+    Then no output line mentions CI mode
     And lvpm.lock is rewritten
 
   Scenario: --frozen still applies

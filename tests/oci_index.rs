@@ -363,6 +363,7 @@ alpha = {{ version = \"*\", index = \"a\" }}
         hooks_run: Vec::new(),
         local_sources: Vec::new(),
         venv_dir: ".lv-venv".into(),
+        ..Default::default()
     };
     let sink = RecordingSink::default();
     let env = OpEnv::new(&sink, config, Vec::new(), cwd.path().to_path_buf());

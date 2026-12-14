@@ -2013,6 +2013,7 @@ vipm_package_builder = "*"
                 hooks_run: Vec::new(),
                 local_sources: folders,
                 venv_dir: PathBuf::from(".lv-venv"),
+                ..Default::default()
             };
             OpEnv::new(sink, config, Vec::new(), self.root.clone())
         }

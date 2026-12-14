@@ -65,6 +65,7 @@ pub(super) fn scratch_env_at<'s>(
         hooks_run: Vec::new(),
         local_sources: Vec::new(),
         venv_dir: PathBuf::from(VENV_DIR),
+        ..Default::default()
     };
     let mut env = OpEnv::new(sink, config, Vec::new(), work_dir);
     env.flags.prefix = Some(dest);

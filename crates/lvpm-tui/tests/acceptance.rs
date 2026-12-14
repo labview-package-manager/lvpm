@@ -105,6 +105,7 @@ impl TuiWorld {
             hooks_run: Vec::new(),
             local_sources: Vec::new(),
             venv_dir: ".venv".into(),
+            ..Default::default()
         };
         let mut builder = EnvBuilder::new(config, self.targets.clone(), self.cwd.clone());
         builder.machine = Some(self.scratch.path().join("machine"));

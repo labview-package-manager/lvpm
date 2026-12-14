@@ -10,7 +10,7 @@ Feature: A project's packages go into the LabVIEW installation itself (#57)
   @labview @disposable-labview
   Scenario: packages are installed into, relinked in and removed from the LabVIEW installation
     Given a disposable LabVIEW 2026 and a project for it
-    And LV_RTE_HEADLESS is set
+    And CI mode is on
     And the e2e packages lvpm_linux_test and lvpm_linux_relink_test, and the caller VI in caller/caller.vi
     And lvpm.toml declares "lvpm_linux_test" in [dependencies]
     And an unrelated provider VI in LabVIEW's Framework/Providers folder

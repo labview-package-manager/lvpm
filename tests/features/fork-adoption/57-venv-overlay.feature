@@ -6,7 +6,9 @@ Feature: A venv overlays LabVIEW with its own packages (#57)
   LabVIEW on the sandbox's venv and never touch the installation. They name
   the package (install lvpm_linux_test --no-project) where e2e's venv_install
   installs a project's declared one: the relink and the ini they check are
-  the same.
+  the same. The two that run `lvpm launch` do not set CI mode: it turns multiple
+  instances off, and the harness's own LabVIEW is already open, so the launch
+  would be handed to it. They only need LabVIEW headless.
 
   Scenario: a venv bound to vipm.toml keeps what vipm.toml declares
     Given a stand-in LabVIEW 2099
@@ -27,7 +29,7 @@ Feature: A venv overlays LabVIEW with its own packages (#57)
   @labview
   Scenario: an install that relinks in the venv's LabVIEW leaves the venv's packages mounted in its ini
     Given a venv for LabVIEW 2026, the e2e caller package and its caller VI in caller/caller.vi
-    And LV_RTE_HEADLESS is set
+    And CI mode is on
     When I run "lvpm install lvpm_linux_test --relink --no-project"
     Then the exit code is 0
     And the venv holds "lvpm_linux_test/vi.lib/lvpm_linux_test/E2E Call VI.vi"
@@ -39,7 +41,7 @@ Feature: A venv overlays LabVIEW with its own packages (#57)
   @labview
   Scenario: a LabVIEW launched on the venv straight after an install answers on the venv's VI Server port
     Given a venv for LabVIEW 2026, the e2e caller package and its caller VI in caller/caller.vi
-    And LV_RTE_HEADLESS is set
+    And LabVIEW is headless and CI mode is off
     And "lvpm install lvpm_linux_test --relink --no-project" has succeeded
     When I run "lvpm launch"
     Then the exit code is 0
@@ -48,7 +50,7 @@ Feature: A venv overlays LabVIEW with its own packages (#57)
   @labview
   Scenario: a caller linked into <vilib> runs on the venv's LabVIEW, which finds the subVI in the venv
     Given a venv for LabVIEW 2026, the e2e caller package and its caller VI in caller/caller.vi
-    And LV_RTE_HEADLESS is set
+    And LabVIEW is headless and CI mode is off
     And "lvpm install lvpm_linux_test --relink --no-project" has succeeded
     And "lvpm launch" has succeeded
     And the venv's LabVIEW opens LabVIEW's General Error Handler.vi within a minute

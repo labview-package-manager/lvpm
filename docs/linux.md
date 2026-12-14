@@ -56,7 +56,7 @@ Windows runner in [CI](#ci).
 | Index cache | `%LOCALAPPDATA%\lvpm\cache` | `$XDG_CACHE_HOME/lvpm`, else `~/.cache/lvpm` | |
 | Relink VI, staged PostUninstall | `%TEMP%` | `/tmp` is shared, and a name another user wrote first is one this user cannot write | the per-user cache |
 | Target Dir tails | either separator | `<vi.lib>\addons\Foo` would be one directory named `addons\Foo` | split on both |
-| Headless | `LV_RTE_HEADLESS=1` (2026 and later) | the same switch, also from 2026. LabVIEW starts its own `Xvfb :99` and needs no `DISPLAY`; the log is `/tmp/labview_<version>_headless_<user>_cur.txt` | the hint names it |
+| Headless | `LV_RTE_HEADLESS=1` (2026 and later), for LabVIEW; `LVPM_CONFIG_CI=true`, for lvpm | the same LabVIEW switch, also from 2026. LabVIEW starts its own `Xvfb :99` and needs no `DISPLAY`; the log is `/tmp/labview_<version>_headless_<user>_cur.txt` | the hint names it |
 | `-pref <ini>` | yes | yes: a second instance on its own ini and port runs beside the first and shares its Xvfb. The Linux binary has no `AllowMultipleInstances` key | unchanged |
 | LVAddons | `C:\Program Files\NI\LVAddons` | `/usr/local/natinst/share/lvaddons` (NI's VI Analyzer support ships there). `LVAddons.AdditionalLocations` is honoured | the venv path goes with forward slashes |
 | Restarting on a port | immediate | **a LabVIEW started while its port holds a TIME_WAIT connection (up to 60 s after the last one closed) never serves VI Server**, and never retries | waits for the port, 65 s at most, before starting LabVIEW |
@@ -161,8 +161,8 @@ What Linux still needs, most important first.
    other distributions (RHEL, openSUSE); Community edition; an interactive IDE
    on a real display. Headless mode arrived with LabVIEW 2026: the 2025 Q3
    binary has no `LV_RTE_HEADLESS` and no `--headless` (its image sets
-   `EnableCICDFeaturesForLabVIEW` instead), so lvpm cannot tell that a 2025
-   machine is headless.
+   `EnableCICDFeaturesForLabVIEW` instead). lvpm's CI mode does not depend on
+   it: set `LVPM_CONFIG_CI=true` on a 2025 machine too.
 6. **Containers.** Start the container with `--init`. A LabVIEW that lvpm
    started is reparented to PID 1, and `sleep infinity` never reaps it. The
    TIME_WAIT rule applies to anything that restarts LabVIEW on a port within a

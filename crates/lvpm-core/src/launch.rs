@@ -766,7 +766,7 @@ mod tests {
     #[test]
     fn write_ini_sets_multiple_instances_to_the_requested_value() {
         let scratch = tempfile::tempdir().unwrap();
-        let mut venv = crate::ops::testing::venv_in(scratch.path());
+        let venv = crate::ops::testing::venv_in(scratch.path());
         // The venv's own ini is the base once it exists; the target's lives
         // under $HOME on Linux, which a test must not write.
         std::fs::create_dir_all(venv.ini_path().parent().unwrap()).unwrap();

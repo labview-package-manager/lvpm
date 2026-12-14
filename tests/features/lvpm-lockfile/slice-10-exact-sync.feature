@@ -195,7 +195,7 @@ Feature: lvpm sync makes the destination equal the lock
 
   @labview @unsafe
   Scenario: headless sync into the manifest's LabVIEW is exact
-    Given LV_RTE_HEADLESS is set, no venv, a current lock
+    Given CI mode is on, no venv, a current lock
     And that LabVIEW has an lvpm-installed package the lock does not list
     When I run "lvpm sync"
     Then that package is uninstalled and the locked set is installed

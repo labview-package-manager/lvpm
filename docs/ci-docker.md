@@ -21,6 +21,7 @@ same test without installing anything, for a cheap first step.
 ```dockerfile
 FROM nationalinstruments/labview:latest-windows
 ENV LV_RTE_HEADLESS=1
+ENV LVPM_CONFIG_CI=true
 COPY lvpm.exe relink-package.vi build-app.vi C:/lvpm/
 COPY . C:/src
 WORKDIR C:/src
@@ -34,24 +35,30 @@ then gets a LabVIEW of its own, runs every test under `Tests`, writes JUnit
 and quits (121 cases of Caraya's own suite in 90 s). The mass compile takes
 47 s.
 
-`LV_RTE_HEADLESS=1` is NI's own switch, not lvpm's. It makes every LabVIEW
-start headless: no activation, no dialogs, errors to
-`%TEMP%\LabVIEW_*_headless_*_cur.txt` instead. Without it a LabVIEW started
-in a container blocks forever on an activation prompt nobody can see. Nobody
-sets it on a workstation, so its presence is a reliable sign of an
-automation machine with no developer at it, and lvpm reads it as exactly
-that. On a headless machine these decisions go the other way, each announced
-on one line and each overridable (the relink pass is the same on both: off,
-except with `--relink` or for a package marked `relink = true`):
+Two variables, for two readers:
 
-|                                    | developer's machine                                                                 | headless (`LV_RTE_HEADLESS`)                                                                                                         | override                         |
+- `LV_RTE_HEADLESS=1` is NI's own switch, read by LabVIEW and not by lvpm. It
+  makes every LabVIEW start headless: no activation, no dialogs, errors to
+  `%TEMP%\LabVIEW_*_headless_*_cur.txt` instead. Without it a LabVIEW started
+  in a container blocks forever on an activation prompt nobody can see.
+- `LVPM_CONFIG_CI=true` is lvpm's own: CI mode, the `ci` setting
+  ([Configuration](usage.md#configuration)). It tells lvpm that no developer
+  is at the machine. lvpm no longer infers that from `LV_RTE_HEADLESS`, so set
+  both in a container; outside a container, `lvpm config set ci true` does the
+  same.
+
+In CI mode these decisions go the other way, each announced on one line and
+each overridable (the relink pass is the same on both: off, except with
+`--relink` or for a package marked `relink = true`):
+
+|                                    | developer's machine                                                                 | CI mode (`ci`)                                                                                                                      | override                         |
 | ---------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
 | `lvpm.toml` with no venv beside it | refused: a developer inside a project must not install into the machine by accident | the machine is the sandbox: install into the LabVIEW the manifest's `labview` names (a newer one may stand in, an older one may not) | `--global` (with `--labview-version YYYY` to pick the year), `--project` |
 | install hooks                      | run only for packages allowed by `hooks = "run"` or `hooks.run`; the rest are skipped with a warning | skipped, and `lvpm list` says so: the hooks measured write a marker file and add a palette entry, IDE furniture                      | `--hooks`                        |
 | palettes and menus                 | rebuilt after the install                                                           | not rebuilt: no one sees a palette                                                                                                   | `lvpm refresh`                   |
 | `lvpm sync` or bare `lvpm install` | a missing or out-of-date `lvpm.lock` is locked again first                          | acts as `--locked`: a missing or out-of-date `lvpm.lock` fails, after a note saying so. `--frozen` still applies. `lock`, a named `install` and a named `uninstall` are not affected | `--no-locked`                    |
 
-Together those mean a headless `lvpm install` into the LabVIEW installation,
+Together those mean an `lvpm install` in CI mode into the LabVIEW installation,
 without `--hooks` or `--relink` and with no package marked `relink = true`,
 never starts LabVIEW: it is downloads, MD5
 checks, file copies and linkfix, and takes seconds. (A headless install into

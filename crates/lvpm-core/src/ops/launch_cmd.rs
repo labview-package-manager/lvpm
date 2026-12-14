@@ -78,6 +78,7 @@ pub fn launch(
         }
         None => None,
     };
+    let allow_multiple_instances = multiple_instances(allow_multiple_instances, env.config.ci);
     let ini = launch::write_ini(&venv, &ini_overrides, allow_multiple_instances)?;
     let child = launch::spawn(&venv, &ini, lvproj.as_deref(), env.sink)?;
     start_watcher(env, &venv, child.id());
@@ -87,6 +88,12 @@ pub fn launch(
         lvproj,
         ini_overrides,
     })
+}
+
+/// Whether the venv's LabVIEW may run beside another one. CI mode runs one
+/// LabVIEW: nobody is there to pick between instances.
+fn multiple_instances(allowed: bool, ci: bool) -> bool {
+    allowed && !ci
 }
 
 /// Start the hidden `lvpm title-watch` beside the LabVIEW with process id
@@ -329,6 +336,14 @@ mod tests {
     }
 
     #[test]
+    fn ci_mode_turns_multiple_instances_off_and_the_flag_does_only_outside_it() {
+        assert!(multiple_instances(true, false));
+        assert!(!multiple_instances(false, false));
+        assert!(!multiple_instances(true, true));
+        assert!(!multiple_instances(false, true));
+    }
+
+    #[test]
     fn only_an_allowed_package_with_a_pending_or_failed_post_install_blocks_launch() {
         let project = crate::project::parse(
             "[dependencies]
@@ -347,6 +362,7 @@ old = { version = \"1\", hooks = \"run\" }
             hooks_run: Vec::new(),
             local_sources: Vec::new(),
             venv_dir: PathBuf::from(".lv-venv"),
+            ..Default::default()
         };
         let allow = HookAllow::for_command(&config, Some(&project));
         let with = |name: &str, state| Manifest {

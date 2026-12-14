@@ -258,7 +258,17 @@ fn run_suite(run: &Run, suite: Suite) -> Result<bool> {
     );
     let mut args: Vec<String> = ["run", "-d", "--name", &id].map(String::from).into();
     args.extend(options);
-    args.extend(["-e", "LV_RTE_HEADLESS=1", "-e", &format!("{MARKER}=1")].map(String::from));
+    args.extend(
+        [
+            "-e",
+            "LV_RTE_HEADLESS=1",
+            "-e",
+            "LVPM_CONFIG_CI=true",
+            "-e",
+            &format!("{MARKER}=1"),
+        ]
+        .map(String::from),
+    );
     args.extend([
         "-v".into(),
         format!("{}:{inside}", work.display()),

@@ -201,7 +201,7 @@ impl Lab {
             .env("LVPM_CONFIG_SOURCES_LOCAL", self.root.join("packages"))
             .env("LVPM_CONFIG_VENV_DIR", ".lv-venv")
             .env("LVPM_CONFIG_LOG_DIR", self.root.join("logs"))
-            .env_remove("LV_RTE_HEADLESS")
+            .env_remove("LVPM_CONFIG_CI")
             .env_remove("LVPM_LOG")
             .env_remove("LVPM_TEST_LABVIEW")
             .env_remove("GH_TOKEN")

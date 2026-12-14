@@ -99,15 +99,11 @@ pub struct OpEnv<'a> {
     pub refresh: bool,
     /// The directory the command was run from.
     pub cwd: PathBuf,
-    /// Is LabVIEW headless on this machine? `LV_RTE_HEADLESS` is NI's own
-    /// global override (LabVIEW 2026+): every LabVIEW start becomes
-    /// non-interactive — no activation, no dialogs. Nobody sets it on a
-    /// workstation, since the IDE would stop opening, so its presence says
-    /// "automation machine, no developer present" more reliably than any flag
-    /// of ours could. lvpm reads it for the three decisions that hinge on
-    /// exactly that: whether a manifest without a venv means the machine,
-    /// whether to relink, whether to rebuild palettes. The front end reads the
-    /// variable; operations only read this.
+    /// Is this an automation machine, with no developer present (CI mode, the
+    /// `ci` setting)? lvpm decides on exactly that whether a manifest without
+    /// a venv means the machine, whether to relink, whether to rebuild
+    /// palettes and whether install hooks run. The front end reads the
+    /// setting; operations only read this.
     pub headless: bool,
     pub config: Config,
     /// The LabVIEW installations detected on this machine: the detected list;
@@ -876,6 +872,7 @@ mod tests {
             venv_dir: PathBuf::from(".lv-venv"),
             log_dir: Default::default(),
             venv_title: Default::default(),
+            ..Default::default()
         }
     }
 

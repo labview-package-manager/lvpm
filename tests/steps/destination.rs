@@ -133,6 +133,7 @@ fn resolve(world: &mut CliWorld, settle: impl FnOnce(&OpEnv) -> anyhow::Result<D
         hooks_run: Vec::new(),
         local_sources: Vec::new(),
         venv_dir: PathBuf::from(VENV_DIR),
+        ..Default::default()
     };
     let sink = RecordingSink::default();
     let mut env = OpEnv::new(&sink, config, state.targets.clone(), state.cwd.clone());

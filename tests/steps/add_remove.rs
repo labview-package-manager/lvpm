@@ -165,6 +165,7 @@ impl CliWorld {
             hooks_run: Vec::new(),
             local_sources: vec![self.sandbox.root().join(LOCAL_PACKAGES_DIR)],
             venv_dir: PathBuf::from(CONFIG_VENV_DIR),
+            ..Default::default()
         };
         OpEnv::new(sink, config, Vec::new(), self.sandbox.work_dir())
     }

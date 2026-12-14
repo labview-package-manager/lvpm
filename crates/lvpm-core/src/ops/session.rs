@@ -350,6 +350,7 @@ mod tests {
                 hooks_run: Vec::new(),
                 local_sources: Vec::new(),
                 venv_dir: "venv".into(),
+                ..Default::default()
             },
             Vec::new(),
             PathBuf::from("."),
@@ -397,6 +398,7 @@ mod tests {
                 hooks_run: Vec::new(),
                 local_sources: Vec::new(),
                 venv_dir: "venv".into(),
+                ..Default::default()
             },
             Vec::new(),
             PathBuf::from("."),
@@ -448,6 +450,7 @@ mod tests {
             hooks_run: Vec::new(),
             local_sources: Vec::new(),
             venv_dir: "venv".into(),
+            ..Default::default()
         };
         let env = OpEnv::new(&NullSink, config, Vec::new(), PathBuf::from("."));
         let downloads = Downloads::open(&env).unwrap();
@@ -498,6 +501,7 @@ mod tests {
             hooks_run: Vec::new(),
             local_sources: Vec::new(),
             venv_dir: "venv".into(),
+            ..Default::default()
         };
         let mut env = OpEnv::new(&NullSink, config, Vec::new(), PathBuf::from("."));
         let (url, server) = serve_once("200 OK", b"bytes");

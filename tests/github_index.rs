@@ -555,6 +555,7 @@ fn env<'a>(dir: &Path, sink: &'a RecordingSink, fake: &GitHubFake) -> OpEnv<'a> 
         hooks_run: Vec::new(),
         local_sources: Vec::new(),
         venv_dir: ".lv-venv".into(),
+        ..Default::default()
     };
     let mut env = OpEnv::new(sink, config, Vec::new(), dir.to_path_buf());
     env.github = GitHub {

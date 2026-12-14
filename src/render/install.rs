@@ -853,11 +853,11 @@ mod tests {
         ]);
         assert_eq!(
             out,
-            "\nrelink: skipped — LabVIEW runs headless here (LV_RTE_HEADLESS); a compile or build\n      \
+            "\nrelink: skipped — CI mode is on (`ci` setting); a compile or build\n      \
              resolves the links as it loads. --relink forces the pass, `lvpm relink --all` runs it later.\n\
-             \nhooks: skipped — LabVIEW runs headless here (LV_RTE_HEADLESS). Install hooks mostly add\n      \
+             \nhooks: skipped — CI mode is on (`ci` setting). Install hooks mostly add\n      \
              palettes, menus or markers for the IDE; a package whose hook does real setup needs --hooks.\n\
-             \npalettes and menus: not refreshed — LabVIEW runs headless here (`lvpm refresh` if wanted)\n"
+             \npalettes and menus: not refreshed — CI mode is on (`lvpm refresh` if wanted)\n"
         );
         assert_eq!(err, "");
     }

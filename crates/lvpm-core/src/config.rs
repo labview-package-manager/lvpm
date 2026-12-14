@@ -13,12 +13,17 @@ use std::path::{Path, PathBuf};
 pub(crate) const DEFAULT_VENV_DIR: &str = ".lv-venv";
 
 /// The keys `config set` and `config get` accept, as the errors list them.
-const SUPPORTED_KEYS: &str = "cache, hooks.run, log.dir, sources.local, venv.dir, venv.title";
+const SUPPORTED_KEYS: &str = "cache, ci, hooks.run, log.dir, sources.local, venv.dir, venv.title";
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Config {
     /// Where downloaded indexes (and later, packages) are cached.
     pub cache: PathBuf,
+    /// CI mode: no developer is present, so nothing prompts or opens an IDE.
+    /// It makes an install act as `--locked`, skips relinks, palette rebuilds
+    /// and install hooks (unless `--hooks`), takes the installation when a project
+    /// has no venv, and starts `lvpm launch` without multiple instances.
+    pub ci: bool,
     /// Names of the packages whose install hooks may run in a global install with no project.
     pub hooks_run: Vec<String>,
     /// Where lvpm writes its logs: one per venv, `lvpm.log`, `tui.log`.
@@ -80,6 +85,7 @@ pub fn load() -> Result<Config> {
 #[serde(default)]
 struct FileConfig {
     cache: Option<String>,
+    ci: Option<bool>,
     hooks: HooksConfig,
     log: LogConfig,
     sources: SourcesConfig,
@@ -141,14 +147,27 @@ fn resolve(file: &FileConfig, env: impl Fn(&str) -> Option<String>) -> Result<Co
         Some(v) => v.parse()?,
         None => TitlePosition::default(),
     };
+    let ci = match env_value(&env, "ci") {
+        Some(v) => parse_bool("ci", &v)?,
+        None => file.ci.unwrap_or(false),
+    };
     Ok(Config {
         cache,
+        ci,
         hooks_run,
         log_dir,
         local_sources,
         venv_dir: PathBuf::from(venv_dir),
         venv_title,
     })
+}
+
+fn parse_bool(key: &str, s: &str) -> Result<bool> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" | "on" => Ok(true),
+        "false" | "0" | "no" | "off" => Ok(false),
+        _ => bail!("{key} {s:?}: expected true or false"),
+    }
 }
 
 /// Write one setting to the user's config file. The local source directories
@@ -168,6 +187,7 @@ pub fn set(key: &str, values: &[String], cwd: &Path) -> Result<()> {
 fn apply(file: &mut FileConfig, key: &str, values: &[String], cwd: &Path) -> Result<()> {
     match key {
         "cache" if values.len() == 1 => file.cache = Some(values[0].clone()),
+        "ci" if values.len() == 1 => file.ci = Some(parse_bool("ci", &values[0])?),
         "hooks.run" => file.hooks.run = values.iter().flat_map(|v| split_names(v)).collect(),
         "log.dir" if values.len() == 1 => {
             file.log.dir = Some(
@@ -192,6 +212,7 @@ fn apply(file: &mut FileConfig, key: &str, values: &[String], cwd: &Path) -> Res
             file.venv.title = Some(pos.as_str().to_string())
         }
         "cache" => bail!("`config set cache` expects one value"),
+        "ci" => bail!("`config set ci` expects one value: true or false"),
         "log.dir" => bail!("`config set log.dir` expects one value"),
         "venv.dir" => bail!("`config set venv.dir` expects one value"),
         "venv.title" => bail!(
@@ -206,6 +227,7 @@ fn apply(file: &mut FileConfig, key: &str, values: &[String], cwd: &Path) -> Res
 pub fn get(cfg: &Config, key: &str) -> Result<Vec<String>> {
     match key {
         "cache" => Ok(vec![cfg.cache.to_string_lossy().into_owned()]),
+        "ci" => Ok(vec![cfg.ci.to_string()]),
         "hooks.run" => Ok(cfg.hooks_run.clone()),
         "log.dir" => Ok(vec![cfg.log_dir.to_string_lossy().into_owned()]),
         "sources.local" => Ok(cfg
@@ -327,6 +349,40 @@ mod tests {
     }
 
     #[test]
+    fn ci_is_off_until_set_and_the_environment_wins() {
+        let none = |_: &str| None;
+        let cfg = resolve(&FileConfig::default(), none).unwrap();
+        assert!(!cfg.ci);
+
+        let file = FileConfig {
+            ci: Some(true),
+            ..FileConfig::default()
+        };
+        let cfg = resolve(&file, none).unwrap();
+        assert!(cfg.ci);
+
+        let env = |k: &str| (k == "LVPM_CONFIG_CI").then(|| "off".to_string());
+        assert!(!resolve(&file, env).unwrap().ci);
+        let bad = |k: &str| (k == "LVPM_CONFIG_CI").then(|| "maybe".to_string());
+        assert!(
+            resolve(&file, bad)
+                .unwrap_err()
+                .to_string()
+                .contains("expected true or false")
+        );
+    }
+
+    #[test]
+    fn config_set_takes_one_boolean_for_ci() {
+        let mut file = FileConfig::default();
+        let cwd = Path::new(".");
+        apply(&mut file, "ci", &["true".into()], cwd).unwrap();
+        assert_eq!(file.ci, Some(true));
+        assert!(apply(&mut file, "ci", &[], cwd).is_err());
+        assert!(apply(&mut file, "ci", &["x".into()], cwd).is_err());
+    }
+
+    #[test]
     fn venv_title_defaults_to_end_reads_the_environment_first_and_refuses_others() {
         let file = FileConfig {
             venv: VenvConfig {
@@ -407,6 +463,7 @@ mod tests {
         let file = FileConfig {
             cache: Some("from-file".into()),
             hooks: HooksConfig::default(),
+            ci: None,
             log: LogConfig::default(),
             sources: SourcesConfig {
                 local: vec!["packages-a".into()],
@@ -458,6 +515,7 @@ mod tests {
         let file = FileConfig {
             cache: None,
             hooks: HooksConfig::default(),
+            ci: None,
             log: LogConfig::default(),
             sources: SourcesConfig {
                 local: vec!["one".into(), "two".into()],
@@ -529,7 +587,8 @@ mod tests {
 
     #[test]
     fn config_get_hooks_run_lists_the_names_and_unknown_keys_list_the_supported_ones() {
-        let keys = "supported keys: cache, hooks.run, log.dir, sources.local, venv.dir, venv.title";
+        let keys =
+            "supported keys: cache, ci, hooks.run, log.dir, sources.local, venv.dir, venv.title";
         let cfg = resolve(&file_running(&["a", "b"]), |_| None).unwrap();
         assert_eq!(get(&cfg, "hooks.run").unwrap(), ["a", "b"]);
         let why = get(&cfg, "hooks.allow").unwrap_err().to_string();

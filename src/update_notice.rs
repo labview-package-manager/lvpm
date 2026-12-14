@@ -69,7 +69,7 @@ pub fn start(cache: &Path) -> Option<UpdateNotice> {
 fn enabled(stdout_terminal: bool, stderr_terminal: bool, env_set: impl Fn(&str) -> bool) -> bool {
     stdout_terminal
         && stderr_terminal
-        && !["LVPM_NO_UPDATE_CHECK", "CI", "LV_RTE_HEADLESS"]
+        && !["LVPM_NO_UPDATE_CHECK", "CI", "LVPM_CONFIG_CI"]
             .iter()
             .any(|key| env_set(key))
 }
@@ -439,7 +439,7 @@ mod tests {
         assert!(enabled(true, true, |_| false));
         assert!(!enabled(false, true, |_| false));
         assert!(!enabled(true, false, |_| false));
-        for key in ["LVPM_NO_UPDATE_CHECK", "CI", "LV_RTE_HEADLESS"] {
+        for key in ["LVPM_NO_UPDATE_CHECK", "CI", "LVPM_CONFIG_CI"] {
             assert!(!enabled(true, true, |env| env == key), "{key}");
         }
     }

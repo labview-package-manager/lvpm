@@ -14,7 +14,8 @@ $labview = if ($env:LVPM_SMOKE_LABVIEW) { $env:LVPM_SMOKE_LABVIEW } else { "C:\P
 $installed = Join-Path $labview 'user.lib\_OpenG.lib\boolean\boolean.llb'
 $total = 7; $script:n = 0; $script:out = ''
 $summary = $env:GITHUB_STEP_SUMMARY
-$env:LV_RTE_HEADLESS = '1'
+$env:LV_RTE_HEADLESS = '1'   # for LabVIEW
+$env:LVPM_CONFIG_CI = 'true'  # for lvpm
 
 $work = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
 Copy-Item -Recurse $Fixture (Join-Path $work 'project')

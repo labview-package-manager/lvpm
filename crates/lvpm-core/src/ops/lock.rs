@@ -1788,6 +1788,7 @@ caraya = \"*\"
                 hooks_run: Vec::new(),
                 local_sources: vec![self.root.join("packages")],
                 venv_dir: PathBuf::from(".lv-venv"),
+                ..Default::default()
             };
             OpEnv::new(sink, config, Vec::new(), self.root.clone())
         }
@@ -1965,6 +1966,7 @@ caraya = \"*\"
                 hooks_run: Vec::new(),
                 local_sources: Vec::new(),
                 venv_dir: PathBuf::from(".lv-venv"),
+                ..Default::default()
             },
             Vec::new(),
             bare.clone(),
@@ -2588,6 +2590,7 @@ caraya = \"*\"
                 hooks_run: Vec::new(),
                 local_sources: Vec::new(),
                 venv_dir: PathBuf::from(".lv-venv"),
+                ..Default::default()
             },
             Vec::new(),
             bare.clone(),
