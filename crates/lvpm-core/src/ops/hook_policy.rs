@@ -249,6 +249,7 @@ mod tests {
             hooks_run: hooks_run.iter().map(|n| n.to_string()).collect(),
             local_sources: Vec::new(),
             venv_dir: PathBuf::from(".lv-venv"),
+            ..Default::default()
         }
     }
 

@@ -121,6 +121,7 @@ pub(crate) fn env_on<'a>(sink: &'a dyn EventSink, cwd: &Path) -> OpEnv<'a> {
         hooks_run: Vec::new(),
         local_sources: Vec::new(),
         venv_dir: PathBuf::from(".lv-venv"),
+        ..Default::default()
     };
     OpEnv::new(sink, config, vec![labview_2026()], cwd.to_path_buf())
 }

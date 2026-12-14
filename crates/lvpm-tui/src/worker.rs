@@ -298,6 +298,7 @@ mod tests {
             hooks_run: Vec::new(),
             local_sources: Vec::new(),
             venv_dir: ".lv-venv".into(),
+            ..Default::default()
         };
         let targets = targets
             .iter()

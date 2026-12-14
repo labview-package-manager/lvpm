@@ -10,7 +10,8 @@ pkg=oglib_boolean version=6.0.0.9
 installed=${LVPM_SMOKE_NATINST:-/usr/local/natinst}/LabVIEW-$year-64/user.lib/_OpenG.lib/boolean/boolean.llb
 total=7 n=0 out=
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
-export LV_RTE_HEADLESS=1
+export LV_RTE_HEADLESS=1   # for LabVIEW
+export LVPM_CONFIG_CI=true  # for lvpm
 
 work=$(mktemp -d)
 seen=$work/.labview-seen

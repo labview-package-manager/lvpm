@@ -63,7 +63,7 @@ impl Lab {
             .stdin(Stdio::null());
         for key in [
             "CI",
-            "LV_RTE_HEADLESS",
+            "LVPM_CONFIG_CI",
             "LVPM_NO_UPDATE_CHECK",
             "LVPM_LOG",
             "LVPM_TEST_TERMINAL",
@@ -143,7 +143,7 @@ fn a_cached_newer_release_is_shown_in_a_terminal_and_respects_opt_outs() {
         ("LVPM_NO_UPDATE_CHECK", "1"),
         ("LVPM_NO_UPDATE_CHECK", ""),
         ("CI", "1"),
-        ("LV_RTE_HEADLESS", "1"),
+        ("LVPM_CONFIG_CI", "1"),
     ] {
         lacks(
             &lab.interactive(&["config", "get", "cache"], &[env]),

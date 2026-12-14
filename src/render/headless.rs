@@ -1,4 +1,4 @@
-//! The wording of what a headless machine (`LV_RTE_HEADLESS`) changes: the
+//! The wording of what CI mode (the `ci` setting) changes: the
 //! defaults lvpm picks there, and the phases it leaves out, in one place.
 
 use super::{Renderer, Stream};
@@ -9,13 +9,13 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
         Event::HeadlessInstallationChosen { repo, labview } => r.line(
             Stream::Err,
             &format!(
-                "headless (LV_RTE_HEADLESS): {} has a manifest and no venv — using {labview} itself",
+                "CI mode (`ci` setting): {} has a manifest and no venv — using {labview} itself",
                 repo.display()
             ),
         ),
         Event::HeadlessImpliesLocked => r.line(
             Stream::Err,
-            "note: headless mode implies --locked (LV_RTE_HEADLESS is set): lvpm.lock must \
+            "note: CI mode implies --locked (the `ci` setting is on): lvpm.lock must \
              exist and be current; --no-locked re-locks instead",
         ),
         _ => unreachable!("routed here by Renderer::render: {event:?}"),
@@ -27,15 +27,15 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
 pub(super) fn phase_skipped(r: &mut Renderer, phase: Phase) {
     let text = match phase {
         Phase::Relink => {
-            "\nrelink: skipped — LabVIEW runs headless here (LV_RTE_HEADLESS); a compile or build\n      \
+            "\nrelink: skipped — CI mode is on (`ci` setting); a compile or build\n      \
              resolves the links as it loads. --relink forces the pass, `lvpm relink --all` runs it later."
         }
         Phase::Hooks => {
-            "\nhooks: skipped — LabVIEW runs headless here (LV_RTE_HEADLESS). Install hooks mostly add\n      \
+            "\nhooks: skipped — CI mode is on (`ci` setting). Install hooks mostly add\n      \
              palettes, menus or markers for the IDE; a package whose hook does real setup needs --hooks."
         }
         Phase::Refresh => {
-            "\npalettes and menus: not refreshed — LabVIEW runs headless here (`lvpm refresh` if wanted)"
+            "\npalettes and menus: not refreshed — CI mode is on (`lvpm refresh` if wanted)"
         }
         _ => return,
     };
@@ -59,7 +59,7 @@ mod tests {
         assert_eq!(
             err.text(),
             format!(
-                "headless (LV_RTE_HEADLESS): {} has a manifest and no venv — using LabVIEW 2026 (64-bit)  v26.3 itself\n",
+                "CI mode (`ci` setting): {} has a manifest and no venv — using LabVIEW 2026 (64-bit)  v26.3 itself\n",
                 repo.display()
             )
         );
@@ -73,7 +73,7 @@ mod tests {
         let note = err.text();
         assert_eq!(note.lines().count(), 1, "{note:?}");
         assert!(note.ends_with('\n'), "{note:?}");
-        assert!(note.contains("headless mode implies --locked"), "{note}");
+        assert!(note.contains("CI mode implies --locked"), "{note}");
         assert!(note.contains("--no-locked"), "{note}");
         assert_eq!(out.text(), "");
     }

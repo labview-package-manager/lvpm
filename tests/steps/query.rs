@@ -411,6 +411,7 @@ async fn core_reads_details(world: &mut CliWorld, name: String) {
         hooks_run: Vec::new(),
         local_sources: vec![world.sandbox.root().join(LOCAL_PACKAGES_DIR)],
         venv_dir: PathBuf::from(VENV_DIR),
+        ..Default::default()
     };
     let env = OpEnv::new(&sink, config, Vec::new(), world.sandbox.work_dir());
     world.info = Some(query::info(&env, &name).expect("core reads the details"));

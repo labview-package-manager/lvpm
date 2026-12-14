@@ -101,8 +101,8 @@ only says which LabVIEW. This holds for every command that writes there:
 
 Reading needs no `--global`: `list`, `launch`, `linkfix`, `vi-probe`, `vi-save`
 and `vi-run` take `--labview-version` alone. `venv create`, `init`,
-`refresh` and `start` are unchanged too. On a headless machine
-(`LV_RTE_HEADLESS`) `--global` is not needed either: the container's LabVIEW is
+`refresh` and `start` are unchanged too. In CI mode
+(the `ci` setting) `--global` is not needed either: the container's LabVIEW is
 the sandbox ([CI in a container](ci-docker.md)). `lvpm tui` installs nothing
 into LabVIEW itself outside a venv; it says to run `lvpm install <name> --global`.
 
@@ -797,7 +797,8 @@ $ lvpm launch MyProject.lvproj    # a LabVIEW that sees the venv
   own, handed over with `-pref`. Your primary LabVIEW, if open, is untouched.
   `--no-multiple-instances` writes `AllowMultipleInstances=False` instead of
   the default `True`; if another LabVIEW is running, it may receive the project
-  instead of the venv instance.
+  instead of the venv instance. CI mode does the same, so a LabVIEW that is
+  already open (the job's own, say) receives the project too.
   When using G-CLI, this workaround makes it pick up the currently open
   LabVIEW instance instead of launching a new, empty one. G-CLI is not
   currently supported by lvpm (see
@@ -1246,7 +1247,7 @@ make the venv differ. A package the lock does not list does. The errors for
 3. lvpm closes the LabVIEW it started, whether the build worked or not.
 4. lvpm writes `bom.cdx.json`.
 
-With `LV_RTE_HEADLESS` set, LabVIEW starts headless. It shows no window and
+In a container, where `LV_RTE_HEADLESS` is set for LabVIEW, it starts headless. It shows no window and
 looks idle while it builds. App Builder can take minutes; wait for the
 `built` line.
 
@@ -1888,6 +1889,7 @@ value is kept and turns the file's list off. Precedence, highest first:
 | `LVPM_CONFIG_SOURCES_LOCAL` | Empty | Local package directories (`.vip`, `.lvpkg`); separate paths with `;` on Windows or `:` on Linux |
 | `LVPM_CONFIG_VENV_DIR` | `.lv-venv` | Project-relative venv directory (or an absolute path) |
 | `LVPM_CONFIG_VENV_TITLE` | `end` | Where `lvpm launch` puts the venv's name in LabVIEW's window titles (Windows): `end`, `start` or `off` ([Window titles, icon and taskbar](#window-titles-icon-and-taskbar)) |
+| `LVPM_CONFIG_CI` | `false` | CI mode: no developer is at the machine. An install acts as `--locked`, skips relinks, palette rebuilds and install hooks (unless `--hooks`), installs into the LabVIEW a manifest names when there is no venv, and `lvpm launch` starts LabVIEW without multiple instances ([CI in a container](ci-docker.md)). `true` or `false`. NI's `LV_RTE_HEADLESS` is read by LabVIEW only; set both in a container |
 | `LVPM_CONFIG_HOOKS_RUN` | Empty | Packages whose install hooks may run in an install outside a project ([Install hooks](#install-hooks)); separate names with commas or spaces |
 
 ```powershell
@@ -1898,6 +1900,7 @@ lvpm config set venv.dir .venv
 lvpm config get venv.dir
 lvpm config set venv.title start              # [MyProject] Main.vi Front Panel ...
 lvpm config set hooks.run pilot_a pilot_b     # replaces the list; no names clears it
+lvpm config set ci true                       # CI mode
 lvpm config get hooks.run
 # Or set LVPM_CONFIG_SOURCES_LOCAL for this shell; it overrides config.toml.
 $env:LVPM_CONFIG_SOURCES_LOCAL = 'D:\LabVIEW\Packages;E:\MorePackages'
@@ -1927,7 +1930,7 @@ release is out, with the releases page to get it from. It asks GitHub at most
 once a day, in the background, and caches the answer as `update-check.json`
 in the `cache` folder; a slow answer never delays the command by more than a
 moment. It stays silent under `--json`, when output is redirected, and when
-`LVPM_NO_UPDATE_CHECK`, `CI` or `LV_RTE_HEADLESS` is set. It reads the
+`LVPM_NO_UPDATE_CHECK`, `CI` or `LVPM_CONFIG_CI` is set. It reads the
 releases of upstream lvpm (`labview-package-manager/lvpm`).
 
 `LVPM_CONFIG_HOOKS_RUN` wins over the file. While it is set, the

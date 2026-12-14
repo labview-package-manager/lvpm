@@ -654,6 +654,7 @@ mod tests {
                 hooks_run: Vec::new(),
                 local_sources: Vec::new(),
                 venv_dir: ".venv".into(),
+                ..Default::default()
             },
             Vec::new(),
             ".".into(),

@@ -27,7 +27,7 @@
   some need a hook run by hand (AsciiDoc for LabVIEW).
   [Package notes](package-notes.md) lists them.
 - G-CLI is not currently supported with lvpm. As a workaround, launch with
-  `lvpm launch --no-multiple-instances`, which sets
+  `lvpm launch --no-multiple-instances` (CI mode does this too), which sets
   `AllowMultipleInstances=False`; G-CLI then uses the currently open LabVIEW
   instance instead of launching a new, empty one. This remains a workaround,
   not full G-CLI support.

@@ -92,7 +92,7 @@ the manifest's `labview`.
 - `lvpm venv create` binds the venv to `--labview-version` when given, else to
   `labview`. A version newer than `labview` is accepted; an older one is
   refused. With neither, `venv create` asks for one.
-- On a headless machine (`LV_RTE_HEADLESS` set) with no venv beside the
+- In CI mode (the `ci` setting) with no venv beside the
   manifest, `lvpm install` targets the LabVIEW `labview` names, or a newer
   installed one, instead of refusing (see the README's
   [CI in a container](ci-docker.md)).

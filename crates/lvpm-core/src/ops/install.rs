@@ -1329,6 +1329,7 @@ mod tests {
                 hooks_run: Vec::new(),
                 local_sources: Vec::new(),
                 venv_dir: PathBuf::from(".lv-venv"),
+                ..Default::default()
             };
             let mut env = OpEnv::new(sink, config, Vec::new(), self.root.clone());
             env.flags.prefix = Some(self.root.join("dest"));

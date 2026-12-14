@@ -423,6 +423,7 @@ mod tests {
             hooks_run: Vec::new(),
             local_sources: vec![PathBuf::from("packages-a"), PathBuf::from("packages-b")],
             venv_dir: PathBuf::from(venv_dir),
+            ..Default::default()
         };
         OpEnv::new(&NullSink, config, targets, PathBuf::from("."))
     }
@@ -548,6 +549,7 @@ mod tests {
             hooks_run: Vec::new(),
             local_sources: Vec::new(),
             venv_dir: PathBuf::from(".lv-venv"),
+            ..Default::default()
         };
         let env = OpEnv::new(&NullSink, config, Vec::new(), cwd.clone());
         let imports = cache_add(&env, Path::new("pkgs")).unwrap();
@@ -589,6 +591,7 @@ mod tests {
             hooks_run: Vec::new(),
             local_sources,
             venv_dir: PathBuf::from(".lv-venv"),
+            ..Default::default()
         };
         let env = OpEnv::new(&NullSink, config, Vec::new(), cwd.clone());
         (cwd, env)

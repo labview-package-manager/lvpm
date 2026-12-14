@@ -125,6 +125,7 @@ mod tests {
             hooks_run: Vec::new(),
             local_sources: Vec::new(),
             venv_dir: ".venv".into(),
+            ..Default::default()
         };
         let mut builder = EnvBuilder::new(config, Vec::new(), ".".into());
         let login = Credential::basic(Origin::Auths, "user", "secret");

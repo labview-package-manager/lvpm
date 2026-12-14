@@ -102,6 +102,7 @@ impl CliWorld {
                     hooks_run: Vec::new(),
                     local_sources: vec![self.sandbox.root().join(LOCAL_PACKAGES_DIR)],
                     venv_dir: PathBuf::from(".lv-venv"),
+                    ..Default::default()
                 };
                 let env = OpEnv::new(&sink, config, Vec::new(), self.sandbox.work_dir());
                 let built = lvpm_core::ops::build::build(&env, !args.contains(&"--no-check"));

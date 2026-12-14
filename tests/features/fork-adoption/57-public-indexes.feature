@@ -16,7 +16,7 @@ Feature: Real packages from the public indexes go in and out cleanly (#57)
   @labview @disposable-labview
   Scenario: LUnit and G-Image are installed, relinked and removed globally and in a venv, leaving LabVIEW as it was
     Given a disposable LabVIEW 2026 and a project for it asking the public indexes for LUnit and G-Image
-    And LV_RTE_HEADLESS is set
+    And CI mode is on
     And "lvpm start --global --labview-version 2026" has succeeded
     And LabVIEW 2026 is closed
     And a snapshot of the LabVIEW tree

@@ -103,6 +103,7 @@ mod tests {
             hooks_run: Vec::new(),
             local_sources: vec![repo.join("packages")],
             venv_dir: PathBuf::from(".lv-venv"),
+            ..Default::default()
         };
         OpEnv::new(
             sink,

@@ -1155,7 +1155,7 @@ Feature: lvpm sync makes the destination equal the lock
 
   @labview @unsafe
   Scenario: headless sync into the manifest's LabVIEW is exact
-    Given LV_RTE_HEADLESS is set, no venv, a current lock
+    Given CI mode is on, no venv, a current lock
     And that LabVIEW has an lvpm-installed package the lock does not list
     When I run "lvpm sync"
     Then that package is uninstalled and the locked set is installed
@@ -1227,7 +1227,7 @@ they always use `--prefix` with a named package.
 Feature: On a headless machine a missing or outdated lock fails the job
 
   Background:
-    Given LV_RTE_HEADLESS is set
+    Given CI mode is on
     And a project with labview "2024" and a scratch destination "dest"
 
   Scenario Outline: sync and bare install fail on a missing or stale lock
@@ -1256,7 +1256,7 @@ Feature: On a headless machine a missing or outdated lock fails the job
     Then lvpm.lock is rewritten and dest matches it
 
   Scenario: without LV_RTE_HEADLESS there is no note
-    Given LV_RTE_HEADLESS is not set and a stale lock
+    Given CI mode is not on and a stale lock
     When I run "lvpm sync --prefix dest"
     Then no output line mentions headless mode
     And lvpm.lock is rewritten

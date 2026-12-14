@@ -164,8 +164,7 @@ struct ApplyArgs {
     /// Run every package's install hooks for this command. They are package
     /// code, run inside LabVIEW with your rights, and are off by default for
     /// any package not allowed by `hooks = "run"` in lvpm.toml or `hooks.run`
-    /// in the user config. A headless LabVIEW (LV_RTE_HEADLESS is set) runs
-    /// none without this: most hooks add palettes, menus or markers for an IDE
+    /// in the user config. In CI mode (the `ci` setting) none run without this: most hooks add palettes, menus or markers for an IDE
     /// nobody opens there.
     #[arg(long = "hooks")]
     run_hooks: bool,
@@ -211,16 +210,16 @@ impl ApplyArgs {
 /// How `sync`, and `install` with no package in a project, treat lvpm.lock.
 #[derive(clap::Args, Clone)]
 struct SyncArgs {
-    /// Fail, and change nothing, if lvpm.lock is missing or out of date. Where
-    /// LabVIEW runs headless (LV_RTE_HEADLESS is set) this is the default.
+    /// Fail, and change nothing, if lvpm.lock is missing or out of date. In
+    /// CI mode (the `ci` setting) this is the default.
     #[arg(long, conflicts_with_all = ["frozen", "no_locked"])]
     locked: bool,
     /// Sync lvpm.lock as it is, even out of date, without making a new one.
     /// Fails if there is no lock.
     #[arg(long, conflicts_with = "no_locked")]
     frozen: bool,
-    /// Make a new lvpm.lock first if it is missing or out of date, even where
-    /// LabVIEW runs headless (LV_RTE_HEADLESS is set) and --locked is the default.
+    /// Make a new lvpm.lock first if it is missing or out of date, even in
+    /// CI mode, where --locked is the default.
     #[arg(long)]
     no_locked: bool,
     /// Also install this dependency group (repeatable); [dependencies] is installed by default
@@ -581,6 +580,7 @@ enum Cmd {
         ini_keys: Vec<String>,
         /// Disable LabVIEW's multiple-instance mode. If another LabVIEW is
         /// running, it may receive the project instead of the venv instance.
+        /// CI mode does this too.
         #[arg(long)]
         no_multiple_instances: bool,
         /// Start even when the venv does not hold what lvpm.lock lists
@@ -859,7 +859,7 @@ fn op_env<'a>(cli: &Cli, sink: &'a dyn EventSink) -> Result<OpEnv<'a>> {
     );
     env.flags = destination_flags(cli);
     env.refresh = cli.refresh;
-    env.headless = std::env::var_os("LV_RTE_HEADLESS").is_some();
+    env.headless = env.config.ci;
     env.github = GitHub::from_lookup(|name| std::env::var(name).ok(), gh_auth_token)
         .with_gh_runner(gh::real_runner());
     env.oci = Arc::new(Oci::with_credentials(logins::from_lookup(|name| {

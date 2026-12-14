@@ -1,6 +1,6 @@
 //! Steps of the headless scenarios: the same project and sync as the exact-sync
 //! scenarios, with the sandbox's children run as a headless machine's would be
-//! (`LV_RTE_HEADLESS` set in their environment, and only theirs).
+//! (`LVPM_CONFIG_CI` set in their environment, and only theirs).
 //!
 //! Every sync here goes to the `--prefix` tree `dest`; the sandbox refuses one
 //! that would reach a real LabVIEW installation, headless or not.
@@ -39,7 +39,15 @@ impl CliWorld {
 
 // ---- the machine, and the project ----
 
-#[given("LV_RTE_HEADLESS is set")]
+/// NI's switch, for the LabVIEW lvpm starts, with lvpm's own CI mode left off:
+/// for a scenario that launches a venv's LabVIEW beside the harness's, which
+/// CI mode (one instance) would hand the launch to.
+#[given("LabVIEW is headless and CI mode is off")]
+async fn labview_headless_ci_off(world: &mut CliWorld) {
+    world.sandbox.set_child_env("LV_RTE_HEADLESS", "1");
+}
+
+#[given("CI mode is on")]
 async fn headless_is_set(world: &mut CliWorld) {
     world.sandbox.set_headless(true);
 }
@@ -80,7 +88,7 @@ async fn a_stale_lock(world: &mut CliWorld) {
     world.make_the_lock_stale();
 }
 
-#[given("LV_RTE_HEADLESS is not set and a stale lock")]
+#[given("CI mode is not on and a stale lock")]
 async fn not_headless_and_a_stale_lock(world: &mut CliWorld) {
     world.sandbox.set_headless(false);
     world.make_the_lock_stale();
@@ -90,22 +98,22 @@ async fn not_headless_and_a_stale_lock(world: &mut CliWorld) {
 
 /// The note is the first line lvpm writes to stderr, where it says what it
 /// reads and where it goes; stdout and stderr have no common order to read.
-#[then("the first output line says headless mode implies --locked")]
+#[then("the first output line says CI mode implies --locked")]
 async fn the_first_line_is_the_note(world: &mut CliWorld) {
     let first = world.output().stderr.lines().next().unwrap_or_default();
     assert!(
-        first.contains("headless mode implies --locked"),
+        first.contains("CI mode implies --locked"),
         "the first line is {first:?}, in:\n{}",
         world.printed()
     );
 }
 
-#[then("no output line mentions headless mode")]
+#[then("no output line mentions CI mode")]
 async fn no_line_mentions_headless(world: &mut CliWorld) {
     let printed = world.printed();
     let mentions: Vec<&str> = printed
         .lines()
-        .filter(|line| line.to_lowercase().contains("headless"))
+        .filter(|line| line.to_lowercase().contains("ci mode"))
         .collect();
     assert!(mentions.is_empty(), "{mentions:?}");
 }

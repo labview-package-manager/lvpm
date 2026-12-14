@@ -104,7 +104,7 @@ Feature: The current CLI's output is recorded so later changes can be compared a
   @labview
   Scenario Outline: LabVIEW-bound command output on a headless venv LabVIEW matches its recording
     Given <setup>
-    And LV_RTE_HEADLESS is set
+    And CI mode is on
     When I run "<command>"
     And I list the files under "<files>"
     Then stdout, stderr and the exit code equal the recording "<name>"

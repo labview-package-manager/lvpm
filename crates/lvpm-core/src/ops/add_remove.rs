@@ -1134,6 +1134,7 @@ alpha = \"1.0\"
                 venv_dir: PathBuf::from(".lv-venv"),
                 log_dir: Default::default(),
                 venv_title: Default::default(),
+                ..Default::default()
             };
             let mut env = OpEnv::new(sink, config, Vec::new(), self.root.clone());
             env.flags.prefix = Some(self.root.join("dest"));

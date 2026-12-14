@@ -67,12 +67,16 @@ const TEMP_DIR_PREFIX: &str = "lvpm-acceptance-";
 /// No lvpm command takes this long; a hang is a bug. A venv install with
 /// `--resave` took over 2 minutes in a real LabVIEW for the pilots' 4 packages.
 const RUN_TIMEOUT: Duration = Duration::from_secs(600);
-/// The variable that makes lvpm treat the machine as headless. A child has it
+/// The variable that puts lvpm in CI mode. A child has it
 /// only when its sandbox was told so.
-const HEADLESS_ENV_VAR: &str = "LV_RTE_HEADLESS";
+const HEADLESS_ENV_VAR: &str = "LVPM_CONFIG_CI";
+/// NI's own switch, read by the LabVIEW a headless child starts (a resave, a
+/// load check): without it that LabVIEW blocks on an activation prompt. lvpm
+/// does not read it.
+const LABVIEW_HEADLESS_ENV_VAR: &str = "LV_RTE_HEADLESS";
 /// The only variables a child inherits from the test process: enough for
 /// Windows and the Rust runtime to work, and nothing that names a person, a
-/// machine or a configuration, but the switch NI's Linux image gives LabVIEW.
+/// machine or a configuration,.
 const INHERITED_ENV_VARS: &[&str] = &[
     "SystemRoot",
     "windir",
@@ -229,6 +233,7 @@ pub fn real_installation_risk(
         hooks_run: Vec::new(),
         local_sources: Vec::new(),
         venv_dir: PathBuf::from(VENV_DIR),
+        ..Default::default()
     };
     let mut env = OpEnv::new(&sink, config, targets.to_vec(), cwd.to_path_buf());
     env.flags = flags;
@@ -298,7 +303,7 @@ pub struct Sandbox {
     learned: Mutex<Learned>,
     /// Folders configured as local sources after the sandbox's own.
     more_local_sources: Mutex<Vec<PathBuf>>,
-    /// Whether the children run with `LV_RTE_HEADLESS` set: only the scenarios
+    /// Whether the children run with `LVPM_CONFIG_CI` set: only the scenarios
     /// that ask for it, and only their own children.
     headless: AtomicBool,
     /// The GitHub API the children use and the token they carry, once a
@@ -592,7 +597,7 @@ impl Sandbox {
         self.root().join(HOME_DIR).join(labview_conf_below_home())
     }
 
-    /// From now on, run the sandbox's children with `LV_RTE_HEADLESS` set (or
+    /// From now on, run the sandbox's children with `LVPM_CONFIG_CI` set (or
     /// not). The test process's own environment is never touched.
     pub fn set_headless(&self, headless: bool) {
         self.headless.store(headless, Ordering::SeqCst);
@@ -722,7 +727,8 @@ impl Sandbox {
             command.env(name, "");
         }
         if self.is_headless() {
-            command.env(HEADLESS_ENV_VAR, "1");
+            command.env(HEADLESS_ENV_VAR, "true");
+            command.env(LABVIEW_HEADLESS_ENV_VAR, "1");
         }
         for (name, value) in &*self
             .child_env
@@ -1365,7 +1371,8 @@ mod tests {
         assert!(
             !INHERITED_ENV_VARS
                 .iter()
-                .any(|name| name.eq_ignore_ascii_case("LV_RTE_HEADLESS"))
+                .any(|name| name.eq_ignore_ascii_case(HEADLESS_ENV_VAR)
+                    || name.eq_ignore_ascii_case(LABVIEW_HEADLESS_ENV_VAR))
         );
     }
 
@@ -1392,8 +1399,12 @@ mod tests {
     #[test]
     fn a_child_has_the_headless_switch_only_when_its_sandbox_was_told_to() {
         let sandbox = Sandbox::new();
-        let has_switch =
-            |sandbox: &Sandbox| variable(&child_environment(sandbox), HEADLESS_ENV_VAR).is_some();
+        // lvpm's CI mode and NI's switch for the LabVIEW it starts, together.
+        let has_switch = |sandbox: &Sandbox| {
+            let env = child_environment(sandbox);
+            variable(&env, HEADLESS_ENV_VAR).is_some()
+                && variable(&env, LABVIEW_HEADLESS_ENV_VAR).is_some()
+        };
         assert!(!has_switch(&sandbox));
         sandbox.set_headless(true);
         assert!(has_switch(&sandbox));

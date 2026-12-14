@@ -147,7 +147,7 @@ The [linkfix reference](linkfix.md) describes the
 changes, boundaries and inspection commands.
 
 The separate LabVIEW load/save pass is off by default and enabled by
-`--relink`, regardless of `LV_RTE_HEADLESS`. It replaces linkfix rather than
+`--relink`, regardless of CI mode. It replaces linkfix rather than
 running after it. The hidden legacy `--no-relink`
 is accepted and ignored; it does not disable linkfix. Hooks are off by default everywhere and
 `--hooks` runs them for one command ([Hooks](labview-integration.md#hooks)).

@@ -438,6 +438,7 @@ mod tests {
             hooks_run: Vec::new(),
             local_sources: Vec::new(),
             venv_dir: PathBuf::from(".lv-venv"),
+            ..Default::default()
         };
         let mut env = OpEnv::new(sink, config, Vec::new(), dir.to_path_buf());
         env.flags.prefix = Some(dir.to_path_buf());
