@@ -150,7 +150,8 @@ fn ini_path(p: &Path) -> String {
 
 /// Write the ini a LabVIEW on this venv starts with, with the venv mounted,
 /// VI Server moved to the venv's port, and the compiled-object cache and
-/// `LabVIEW Data` moved into the venv.
+/// `LabVIEW Data` moved into the venv, and multiple instances enabled or
+/// disabled as requested.
 ///
 /// The base is the venv's own ini, copied from the target's at the venv's
 /// first LabVIEW start; the target's is read again only when that file is
@@ -163,7 +164,11 @@ fn ini_path(p: &Path) -> String {
 /// `extra` are further `key=value` overrides applied after lvpm's own, for
 /// debug switches (`NIER=True`, `DPrintfLogging=True`, ...); like any option
 /// they stay in the venv's ini until removed from it.
-pub fn write_ini(v: &Venv, extra: &[(String, String)]) -> Result<PathBuf> {
+pub fn write_ini(
+    v: &Venv,
+    extra: &[(String, String)],
+    allow_multiple_instances: bool,
+) -> Result<PathBuf> {
     let dest = v.ini_path();
     let own = dest.is_file();
     let src = match own {
@@ -195,6 +200,11 @@ pub fn write_ini(v: &Venv, extra: &[(String, String)]) -> Result<PathBuf> {
     let objcache = ini_value(&ini_path(&objcache))?;
     let data = ini_value(&ini_path(&data))?;
     let port = v.port.to_string();
+    let allow_multiple_instances = if allow_multiple_instances {
+        "True"
+    } else {
+        "False"
+    };
     let extra = extra
         .iter()
         .map(|(k, val)| Ok((ini_value(k)?, ini_value(val)?)))
@@ -206,7 +216,7 @@ pub fn write_ini(v: &Venv, extra: &[(String, String)]) -> Result<PathBuf> {
         // `-pref` with its own ini already yields a separate process; this
         // keeps a second launch from being forwarded to the primary IDE,
         // which would open the project with no venv at all.
-        ("AllowMultipleInstances", "True"),
+        ("AllowMultipleInstances", allow_multiple_instances),
         // Both measured on LabVIEW 2025: LabVIEW creates its versioned
         // subfolders (`25.0.0r0\objFileDB.vidb`, `2025(64-bit)\…`) under
         // these and writes nothing to the user's `LabVIEW Data`.
@@ -542,7 +552,7 @@ pub fn ensure_instance(
          `lvpm venv remove`, then `lvpm venv create`.",
         v.port
     );
-    let ini = write_ini(v, &[])?;
+    let ini = write_ini(v, &[], true)?;
     sink.emit(Event::VenvLabviewStarting {
         labview: v.target.label(),
         port: v.port,
@@ -751,6 +761,29 @@ mod tests {
     #[test]
     fn override_of_an_empty_ini_is_just_the_keys() {
         assert_eq!(override_keys("", &[("a", "1")]), format!("a=1{EOL}"));
+    }
+
+    #[test]
+    fn write_ini_sets_multiple_instances_to_the_requested_value() {
+        let scratch = tempfile::tempdir().unwrap();
+        let mut venv = crate::ops::testing::venv_in(scratch.path());
+        // The venv's own ini is the base once it exists; the target's lives
+        // under $HOME on Linux, which a test must not write.
+        std::fs::create_dir_all(venv.ini_path().parent().unwrap()).unwrap();
+        std::fs::write(
+            venv.ini_path(),
+            format!("[LabVIEW]{EOL}AllowMultipleInstances=True{EOL}"),
+        )
+        .unwrap();
+
+        let path = write_ini(&venv, &[], false).unwrap();
+        let text = read_ini_file(&path).unwrap();
+        assert!(text.contains(&format!("AllowMultipleInstances=False{EOL}")));
+
+        let path = write_ini(&venv, &[], true).unwrap();
+        let text = read_ini_file(&path).unwrap();
+        assert!(text.contains(&format!("AllowMultipleInstances=True{EOL}")));
+        assert_eq!(text.matches("AllowMultipleInstances=").count(), 1);
     }
 
     #[test]

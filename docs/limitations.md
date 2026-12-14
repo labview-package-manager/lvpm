@@ -26,6 +26,11 @@
 - Some packages don't work in a venv yet (Panther Dashboard for DQMH), and
   some need a hook run by hand (AsciiDoc for LabVIEW).
   [Package notes](package-notes.md) lists them.
+- G-CLI is not currently supported with lvpm. As a workaround, launch with
+  `lvpm launch --no-multiple-instances`, which sets
+  `AllowMultipleInstances=False`; G-CLI then uses the currently open LabVIEW
+  instance instead of launching a new, empty one. This remains a workaround,
+  not full G-CLI support.
 - `lvpm launch` checks install records, not file contents: a package VI
   edited or resaved since install is not detected.
 - In NI's 2025 LabVIEW Linux image CI runs only the smoke flow and the install.sh check

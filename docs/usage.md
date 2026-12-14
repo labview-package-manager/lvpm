@@ -31,7 +31,7 @@
 | `lvpm refresh`                                       | Rebuild palettes and the File/Tools/Help menus from disk (`install` does this itself)                                                        |
 | `lvpm start`                                         | Start the selected LabVIEW and wait until its VI Server answers                                                                              |
 | `lvpm venv create` / `status` / `remove` / `shortcut` | Manage the project's venv (see [Per-project dependencies](#per-project-dependencies-venvs))                                                  |
-| `lvpm launch [<lvproj>] [--no-check]`                | Start a LabVIEW on the project's venv                                                                                                        |
+| `lvpm launch [<lvproj>] [--no-check] [--no-multiple-instances]` | Start a LabVIEW on the project's venv                                                                                         |
 | `lvpm build`                                         | Check the library's members as `lvpm check` does, then package the library as `dist/<name>-<version>.lvpkg`, from `[distribution]`; `--no-check` skips the check ([Building a package](#building-a-package)). Then build the application `[application]` names in the venv's LabVIEW and write its SBOM; `--package` or `--app` builds one kind only ([Building an application](#building-an-application)) |
 | `lvpm publish --to <folder>`                         | Copy the built package into a folder feed; a published file is never replaced ([Publishing a package](#publishing-a-package))                |
 | `lvpm publish --to oci://host/prefix`                 | Push the built package to an OCI registry as `<prefix>/<name>:<version>`; a published tag is never replaced ([OCI registries](#oci-registries)) |
@@ -795,6 +795,13 @@ $ lvpm launch MyProject.lvproj    # a LabVIEW that sees the venv
 - `lvpm launch [<lvproj>]` starts a LabVIEW on the venv: a copy of the
   target's `LabVIEW.ini` with the venv mounted and VI Server on a port of its
   own, handed over with `-pref`. Your primary LabVIEW, if open, is untouched.
+  `--no-multiple-instances` writes `AllowMultipleInstances=False` instead of
+  the default `True`; if another LabVIEW is running, it may receive the project
+  instead of the venv instance.
+  When using G-CLI, this workaround makes it pick up the currently open
+  LabVIEW instance instead of launching a new, empty one. G-CLI is not
+  currently supported by lvpm (see
+  [Known limitations](limitations.md#known-limitations)).
   `--ini KEY=VALUE` (repeatable) writes extra keys into the venv's
   `labview.ini` first, for diagnosis: `--ini NIER=True` for a crash minidump,
   `--ini DPrintfLogging=True` for a verbose log. They stay in that ini until
