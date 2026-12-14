@@ -41,7 +41,13 @@ fn ini_override(kv: &str) -> Result<(String, String)> {
 /// (`KEY=VALUE`) written into the venv's ini first. With `check`, refuse first
 /// when the venv does not hold what `lvpm.lock` lists ([`problems`]) or holds a
 /// package the root manifest allows to run hooks whose PostInstall is owed.
-pub fn launch(env: &OpEnv, lvproj: Option<&Path>, ini: &[String], check: bool) -> Result<Launched> {
+pub fn launch(
+    env: &OpEnv,
+    lvproj: Option<&Path>,
+    ini: &[String],
+    check: bool,
+    allow_multiple_instances: bool,
+) -> Result<Launched> {
     let ini_overrides = ini
         .iter()
         .map(|kv| ini_override(kv))
@@ -72,7 +78,7 @@ pub fn launch(env: &OpEnv, lvproj: Option<&Path>, ini: &[String], check: bool) -
         }
         None => None,
     };
-    let ini = launch::write_ini(&venv, &ini_overrides)?;
+    let ini = launch::write_ini(&venv, &ini_overrides, allow_multiple_instances)?;
     let child = launch::spawn(&venv, &ini, lvproj.as_deref(), env.sink)?;
     start_watcher(env, &venv, child.id());
     Ok(Launched {
@@ -419,7 +425,7 @@ old = { version = \"1\", hooks = \"run\" }
         let empty = scratch_dir("launch-none");
         let mut env = testing::env(&empty);
         env.flags.labview_version = Some("2026".into());
-        let why = launch(&env, None, &[], true).unwrap_err().to_string();
+        let why = launch(&env, None, &[], true, true).unwrap_err().to_string();
         assert!(why.starts_with("launch needs a venv:"), "{why}");
         let _ = std::fs::remove_dir_all(&empty);
     }
@@ -435,7 +441,7 @@ old = { version = \"1\", hooks = \"run\" }
         .unwrap();
         let env = testing::env(&repo);
 
-        let why = launch(&env, None, &[], true).unwrap_err().to_string();
+        let why = launch(&env, None, &[], true, true).unwrap_err().to_string();
         assert!(why.starts_with("the venv does not match"), "{why}");
         assert!(why.contains("no lvpm.lock beside the manifest"), "{why}");
         assert!(
@@ -444,7 +450,7 @@ old = { version = \"1\", hooks = \"run\" }
         );
 
         // --no-check gets past the check, to the next refusal.
-        let why = launch(&env, Some(Path::new("missing.lvproj")), &[], false)
+        let why = launch(&env, Some(Path::new("missing.lvproj")), &[], false, true)
             .unwrap_err()
             .to_string();
         assert!(why.starts_with("no such project file:"), "{why}");
@@ -458,7 +464,7 @@ old = { version = \"1\", hooks = \"run\" }
         let venv = testing::venv_in(&repo);
         let env = testing::env(&repo);
 
-        let why = launch(&env, Some(Path::new("missing.lvproj")), &[], true)
+        let why = launch(&env, Some(Path::new("missing.lvproj")), &[], true, true)
             .unwrap_err()
             .to_string();
         assert_eq!(

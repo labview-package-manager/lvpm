@@ -885,7 +885,7 @@ mod tests {
         }
 
         std::fs::write(v.ini_path(), "[LabVIEW]\ncustom=True\n").unwrap();
-        crate::launch::write_ini(&v, &[]).unwrap();
+        crate::launch::write_ini(&v, &[], true).unwrap();
         let ini = std::fs::read_to_string(v.ini_path()).unwrap();
         let location = v.packages_dir().to_string_lossy().into_owned();
         let location = if location.contains(' ') {

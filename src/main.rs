@@ -579,6 +579,10 @@ enum Cmd {
         /// verbose log. Repeatable; the keys stay in that ini until removed.
         #[arg(long = "ini", value_name = "KEY=VALUE")]
         ini_keys: Vec<String>,
+        /// Disable LabVIEW's multiple-instance mode. If another LabVIEW is
+        /// running, it may receive the project instead of the venv instance.
+        #[arg(long)]
+        no_multiple_instances: bool,
         /// Start even when the venv does not hold what lvpm.lock lists
         /// (a package missing or at another version, files gone, a relink owed).
         #[arg(long)]
@@ -1394,10 +1398,17 @@ fn dispatch(cli: &Cli, mut env: OpEnv<'_>, rerun: &str) -> Result<Report> {
         Cmd::Launch {
             lvproj,
             ini_keys,
+            no_multiple_instances,
             no_check,
             ..
         } => {
-            let launched = ops::launch_cmd::launch(&env, lvproj.as_deref(), ini_keys, !no_check)?;
+            let launched = ops::launch_cmd::launch(
+                &env,
+                lvproj.as_deref(),
+                ini_keys,
+                !no_check,
+                !no_multiple_instances,
+            )?;
             Ok(Report::said(render::launch::launched(&launched), "launch"))
         }
         Cmd::Lock {
@@ -2253,6 +2264,19 @@ fn cmd_vi_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_can_disable_multiple_instances() {
+        let given = |args: &[&str]| match Cli::try_parse_from(args).unwrap().cmd {
+            Cmd::Launch {
+                no_multiple_instances,
+                ..
+            } => no_multiple_instances,
+            _ => unreachable!("a launch command"),
+        };
+        assert!(!given(&["lvpm", "launch"]));
+        assert!(given(&["lvpm", "launch", "--no-multiple-instances"]));
+    }
 
     #[test]
     fn a_relink_flag_on_a_direct_uninstall_is_refused_like_the_other_sync_flags() {
