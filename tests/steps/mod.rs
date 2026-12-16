@@ -24,6 +24,7 @@ pub mod init;
 pub mod install;
 pub mod installation;
 pub mod json;
+pub mod keep_source_only;
 pub mod lock;
 pub mod manifest;
 pub mod oci_ghcr;

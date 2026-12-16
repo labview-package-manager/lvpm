@@ -188,7 +188,11 @@ impl Rsrc {
     /// order; the section-names list follows it and is kept as is. A table
     /// that is not laid out like that, or a named section in a dropped block,
     /// is refused.
-    fn edit_blocks(&mut self, drop: &[[u8; 4]], add: Option<([u8; 4], Vec<u8>)>) -> Result<usize> {
+    pub fn edit_blocks(
+        &mut self,
+        drop: &[[u8; 4]],
+        add: Option<([u8; 4], Vec<u8>)>,
+    ) -> Result<usize> {
         let old = &self.info;
         let base = (be32(old, 12)? as usize)
             .checked_sub(32)
@@ -306,9 +310,10 @@ const SOURCE_ONLY_TAG: &[u8] = b"NI.LV.All.SourceOnly";
 /// true, with no attributes. Same bytes in every file from LabVIEW 2012 to 2024.
 const SOURCE_ONLY_TRUE: [u8; 17] = [0, 0, 0, 1, 0, 4, 0, 0x21, 0, 1, 0, 0, 1, 0, 0, 0, 0];
 
-/// Blocks a VI carries only while its compiled code is embedded: measured on
-/// 97 VIPM packages, present in embedded VIs and in at most 0.1% of separate
-/// ones.
+/// Blocks a VI carries while its compiled code is embedded: measured on 97
+/// VIPM packages, present in embedded VIs and in few source-only VIs (139 of
+/// 4626 in 51 cached packages, 2026-12-06), but kept by LabVIEW 2012 to 2020
+/// in most source-only typedefs (970 of 976 `.ctl`).
 const COMPILED_BLOCKS: [[u8; 4]; 23] = [
     *b"VICD", *b"DFDS", *b"LIds", *b"TM80", *b"GCPR", *b"CCST", *b"CCSG", *b"CPMp", *b"DLDR",
     *b"FPTD", *b"SCSR", *b"BFAL", *b"BNID", *b"NUID", *b"SUID", *b"CNST", *b"LPIN", *b"IPSR",
@@ -454,8 +459,15 @@ fn tag_source_only(rsrc: &mut Rsrc) -> Result<bool> {
 /// Make a VI that embeds its compiled code source-only, as LabVIEW saves
 /// such a VI: set the "separate compiled code" flag, add the matching
 /// [`SOURCE_ONLY_TAG`], and remove the [`COMPILED_BLOCKS`]. Returns false when
-/// there is nothing to do. A VI an earlier lvpm left flagged and stripped but
-/// untagged gets the tag.
+/// there is nothing to do.
+///
+/// A file LabVIEW already flagged is left exactly as LabVIEW saved it, even
+/// when it still holds compiled blocks: LabVIEW 2012 to 2020 keep them in
+/// most source-only typedefs (970 of 976 flagged `.ctl` in 51 cached
+/// packages, 2026-12-06), and stripping them crashed LabVIEW 2026 on DQMH's
+/// CML project template. That holds for a flagged file without the
+/// [`SOURCE_ONLY_TAG`] too: none was found in those packages, and only an
+/// earlier lvpm wrote one.
 ///
 /// `BDPW` hashes `LVSR` (not the tags or the removed blocks), so both of its
 /// hashes are recomputed — with the salt recovered from, and the heap hash
@@ -464,8 +476,8 @@ fn tag_source_only(rsrc: &mut Rsrc) -> Result<bool> {
 pub fn separate_compiled_code(rsrc: &mut Rsrc) -> Result<bool> {
     let lvsr = rsrc.section(b"LVSR").context("no LVSR block")?.data.clone();
     let flags = be32(&lvsr, 8)?;
-    if rsrc.section(b"VICD").is_none() {
-        return Ok(flags & SOURCE_ONLY != 0 && tag_source_only(rsrc)?);
+    if flags & SOURCE_ONLY != 0 || rsrc.section(b"VICD").is_none() {
+        return Ok(false);
     }
     ensure!(
         rsrc.version()? >= (10, 0),
@@ -479,10 +491,6 @@ pub fn separate_compiled_code(rsrc: &mut Rsrc) -> Result<bool> {
         "block diagram is absent; keeping compiled code so the VI can still run"
     );
     tag_source_only(rsrc)?;
-    if flags & SOURCE_ONLY != 0 {
-        rsrc.edit_blocks(&COMPILED_BLOCKS, None)?;
-        return Ok(true);
-    }
     let mut new_lvsr = lvsr.clone();
     new_lvsr[8..12].copy_from_slice(&(flags | SOURCE_ONLY).to_be_bytes());
 
@@ -2586,14 +2594,15 @@ pub fn summarize(outcomes: &[Outcome]) -> BTreeMap<&'static str, usize> {
     m
 }
 
-/// A real VI with a compiled-code block added, which linkfix separates.
+/// A real VI LabVIEW saved with its compiled code embedded, which linkfix
+/// separates.
 #[cfg(test)]
 pub(crate) fn vi_with_compiled_code() -> Vec<u8> {
-    let vi = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lv-src/relink-package.vi");
-    let mut r = Rsrc::parse(&std::fs::read(vi).unwrap()).unwrap();
-    r.edit_blocks(&[], Some((*b"VICD", b"synthetic compiled block".to_vec())))
-        .unwrap();
-    r.write()
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/check/project/NotSeparated.vi"),
+    )
+    .unwrap()
 }
 
 #[cfg(test)]
@@ -2970,21 +2979,21 @@ mod tests {
         assert_eq!(again.sections.len(), r.sections.len() + 1);
     }
 
+    fn flags_of(rsrc: &Rsrc) -> u32 {
+        be32(&rsrc.section(b"LVSR").unwrap().data, 8).unwrap()
+    }
+
     #[test]
     fn source_only_preserves_source_sections_and_saved_version() {
-        let bytes = sample().expect("the real VI fixture is present");
-        let original = Rsrc::parse(&bytes).unwrap();
-        let mut with_compiled_block = original.clone();
-        with_compiled_block
-            .edit_blocks(&[], Some((*b"VICD", b"synthetic compiled block".to_vec())))
-            .unwrap();
+        let original = Rsrc::parse(&vi_with_compiled_code()).unwrap();
+        assert_eq!(flags_of(&original) & SOURCE_ONLY, 0);
         let tree = Tree {
             files: HashMap::new(),
             owner: HashMap::new(),
             by_name: HashMap::new(),
         };
         let (prepared, changes) = fix_vi(
-            &with_compiled_block.write(),
+            &original.write(),
             "vi.lib/Fixture.vi",
             &tree,
             Methods::of(&[Method::SourceOnly], None),
@@ -2992,6 +3001,7 @@ mod tests {
         .unwrap();
         assert_eq!(changes.separated, 1);
         let prepared = Rsrc::parse(&prepared.unwrap()).unwrap();
+        assert_ne!(flags_of(&prepared) & SOURCE_ONLY, 0);
         assert_eq!(prepared.version().unwrap(), original.version().unwrap());
         assert_eq!(prepared.head[8..12], original.head[8..12]);
         assert!(
@@ -3010,6 +3020,86 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(source_sections(&prepared), source_sections(&original));
+    }
+
+    /// LabVIEW 2012 to 2020 keep the compiled blocks in most source-only
+    /// typedefs (970 of 976 flagged `.ctl` in 51 cached packages, 2026-12-06),
+    /// and stripping them crashed LabVIEW 2026 on DQMH's CML project template.
+    #[test]
+    fn a_file_labview_flagged_source_only_keeps_its_compiled_blocks() {
+        let mut flagged = Rsrc::parse(&sample().expect("the real VI fixture is present")).unwrap();
+        assert_ne!(flags_of(&flagged) & SOURCE_ONLY, 0);
+        flagged
+            .edit_blocks(&[], Some((*b"VICD", b"compiled block".to_vec())))
+            .unwrap();
+        flagged
+            .edit_blocks(&[], Some((*b"TM80", b"type map".to_vec())))
+            .unwrap();
+        let before = flagged.write();
+
+        assert!(!separate_compiled_code(&mut flagged).unwrap());
+        assert_eq!(flagged.write(), before);
+
+        let tree = Tree {
+            files: HashMap::new(),
+            owner: HashMap::new(),
+            by_name: HashMap::new(),
+        };
+        let (prepared, changes) = fix_vi(
+            &before,
+            "vi.lib/Fixture.vi",
+            &tree,
+            Methods::of(&[Method::SourceOnly], None),
+        )
+        .unwrap();
+        assert_eq!(changes.separated, 0);
+        assert!(
+            prepared.is_none(),
+            "linkfix rewrote a file it left as saved"
+        );
+    }
+
+    /// One typedef as LabVIEW saved it (tests/fixtures/source-only).
+    const TYPEDEF_EMBEDDED: &str = "Typedef_ClusterWithEnum_IncludesCompiledCode.ctl";
+    const TYPEDEF_SEPARATE: &str = "Typedef_ClusterWithEnum_SeparateCompiledCode.ctl";
+    const TYPEDEF_SEPARATE_2020: &str = "Typedef_ClusterWithEnum_SeparateCompiledCode_LV2020.ctl";
+
+    fn typedef(name: &str) -> Vec<u8> {
+        std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/fixtures/source-only")
+                .join(name),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_separated_typedef_has_the_blocks_labview_2026_saves() {
+        let mut embedded = Rsrc::parse(&typedef(TYPEDEF_EMBEDDED)).unwrap();
+        let labview = Rsrc::parse(&typedef(TYPEDEF_SEPARATE)).unwrap();
+        assert!(separate_compiled_code(&mut embedded).unwrap());
+        let idents = |rsrc: &Rsrc| {
+            let mut v: Vec<_> = rsrc.sections.iter().map(|s| s.ident).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(idents(&embedded), idents(&labview));
+        assert_eq!(flags_of(&embedded) & SOURCE_ONLY, SOURCE_ONLY);
+    }
+
+    /// LabVIEW 2020 keeps `DFDS`, `TM80`, `LIds` and more in a source-only
+    /// typedef; 2026 drops them. Either way the file stays as saved.
+    #[test]
+    fn a_typedef_labview_saved_source_only_is_left_alone() {
+        for name in [TYPEDEF_SEPARATE, TYPEDEF_SEPARATE_2020] {
+            let bytes = typedef(name);
+            let mut rsrc = Rsrc::parse(&bytes).unwrap();
+            assert_ne!(flags_of(&rsrc) & SOURCE_ONLY, 0, "{name}");
+            assert!(!separate_compiled_code(&mut rsrc).unwrap(), "{name}");
+            assert_eq!(rsrc.write(), bytes, "{name}");
+        }
+        let lv2020 = Rsrc::parse(&typedef(TYPEDEF_SEPARATE_2020)).unwrap();
+        assert!(lv2020.section(b"TM80").is_some());
     }
 
     #[test]
