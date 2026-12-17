@@ -1,0 +1,30 @@
+name: Feature request
+description: A new command, flag, setting or behavior, or a change to an existing one.
+title: "feat: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you cannot do today, or what is awkward, and who it affects.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: What lvpm should do instead. Name the command, flag or setting if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: scenarios
+    attributes:
+      label: Scenarios
+      description: Optional. Gherkin scenarios that say when the change is done, as they would go in `tests/features/`.
+      render: gherkin
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and open questions
+      description: What else you considered, and what is still undecided.
