@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/labview-package-manager/lvpm/compare/v0.4.0...v0.5.0) (2026-12-17)
+
+
+### Features
+
+* **config:** add ci setting in place of LV_RTE_HEADLESS ([ffe10db](https://github.com/labview-package-manager/lvpm/commit/ffe10db98ad28740626c64b74ea92ec8ef69bed5))
+* **core:** add initial support for LabVIEW 2027 ([e5cbd98](https://github.com/labview-package-manager/lvpm/commit/e5cbd985dc3a0c7836db88d0deaaac6cdfdc3985))
+* **launch:** add single-instance option ([a4875b3](https://github.com/labview-package-manager/lvpm/commit/a4875b3bcdde7cd5caa1e494e527dd3ec0efbdc6))
+
+
+### Bug Fixes
+
+* **linkfix:** leave files LabVIEW saved source-only as they are ([#156](https://github.com/labview-package-manager/lvpm/issues/156)) ([107e3d4](https://github.com/labview-package-manager/lvpm/commit/107e3d4cd51022d90519e559fc4ed92e30e90575))
+
 ## [0.4.0](https://github.com/labview-package-manager/lvpm/compare/v0.3.1...v0.4.0) (2026-12-13)
 
 
