@@ -49,26 +49,18 @@ This is required for the default `x86_64-pc-windows-msvc` Rust target; the boots
 
 ## Tests
 
-`cargo test --workspace` runs the unit tests and the integration tests in `tests/`.
-`tests/venv.rs` drives the venv workflow end to end through the lvpm binary
-(create, install, the manifest, uninstall, groups, the launch check,
-shadowing, import, the log) without LabVIEW: a debug build of lvpm takes
-`LVPM_FAKE_LABVIEW=<version>,<bitness>,<dir>` as the one LabVIEW installed,
-and each test makes a fake one. A release build never reads it, so the file
-runs only in a debug build. Tests for behaviour the fork has not taken over yet
-are `#[ignore]`d with the number of the issue that brings it. This is not
-`LVPM_TEST_LABVIEW=1`, which turns on the `@labview` scenarios on a machine
-with a real LabVIEW. `@disposable-labview` scenarios also need
-`LVPM_TEST_DISPOSABLE_LABVIEW=1`, set only in a container thrown away
-afterwards, and take no golden recordings: the e2e jobs' recording rerun
-skips them. What needs a running
-LabVIEW (relink, hooks, the overlay loading) is covered by the suite in `ci/e2e/`, which CI runs on every pull
-request that changes code (a docs-only pull request skips it).
+`cargo test --workspace` needs no LabVIEW: a debug build takes
+`LVPM_FAKE_LABVIEW=<version>,<bitness>,<dir>` as the one installed LabVIEW.
+CI also runs the e2e suite in `ci/e2e/` for PRs that change code.
 
-Scenarios tagged `@registry` write your registry (`HKCU`) and run only on Windows
-with `LVPM_TEST_REGISTRY=1`; each saves the keys it touches and puts them back.
-`@msi` ones also need `LVPM_TEST_MSI=1` and the WiX Toolset v3 (found through
-`WIX`), and refuse to run while an lvpm MSI is installed for you. CI sets both.
+These scenarios are off unless you set a variable. Set one only where noted:
+
+| Variable                         | Turns on              | Notes                                                    |
+| -------------------------------- | --------------------- | -------------------------------------------------------- |
+| `LVPM_TEST_LABVIEW=1`            | `@labview`            | Needs a real LabVIEW                                     |
+| `LVPM_TEST_REGISTRY=1`           | `@registry`           | Windows only; writes `HKCU` and restores it              |
+| `LVPM_TEST_MSI=1`                | `@msi`                | Needs WiX v3 (found through `WIX`); refuses to run while an lvpm MSI is installed |
+| `LVPM_TEST_DISPOSABLE_LABVIEW=1` | `@disposable-labview` | Only in a container you throw away                       |
 
 ## Contribution workflow
 
@@ -132,15 +124,15 @@ Only PRs that followed the agentic dev-team workflow (`/specs`, then
   jobs take the count from the harness, so they keep no total of their own to
   update.
 
-A PR without them is closed without review. CI does not check this rule;
-maintainers apply it when they review.
+### PR titles
 
-### Give the PR a conventional-commit title
-
-Do not touch the version in `Cargo.toml`. PRs are squash-merged, and
+Write the title in the [commit message](#commit-messages) format. Do not touch
+the version in `Cargo.toml`. PRs may be squash-merged, and
 [release-please](https://github.com/googleapis/release-please) reads the
-squashed titles to pick the next version. The `conventional title` check
-fails on a title it cannot read; fixing the title re-runs only that check.
+squashed title to pick the next version. The `conventional title` check fails
+on a title it cannot read; fixing the title re-runs only that check.
+
+What the type does to the version:
 
 - `fix:`, `perf:`, `revert:`: patch (0.4.0 → 0.4.1).
 - `docs:`, `test:`, `ci:`, `chore:`, `refactor:`, `build:`, `style:`: release
@@ -149,8 +141,6 @@ fails on a title it cannot read; fixing the title re-runs only that check.
 - `feat!: ...` or a `BREAKING CHANGE:` footer: a breaking change to commands,
   `lvpm.toml` or `lvpm.lock`. While the major version is 0, this raises the
   minor version.
-
-A scope is optional: `feat(sources): ...`.
 
 ### Main moved while my PR was open
 
@@ -316,41 +306,5 @@ For an isolated test without changing your installed lvpm or user PATH:
 An existing release zip can also be installed with `-Archive <FILE>` and
 `-Sha256 <EXPECTED-HASH>` instead of building it. Local modes cannot be
 combined with GitHub release selection options.
-
-## Layout
-
-lvpm is two crates. `lvpm-core` (`crates/lvpm-core/`) holds the package
-management and does no terminal I/O; `lvpm` (`src/`) is the CLI over it.
-Modules are in `crates/lvpm-core/src/`, except `main.rs` and `render/` (in
-`src/`) and the rows that give a path.
-
-| Module                         | Responsibility                                                                                                          |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `main.rs`                      | The CLI: flags, building the `OpEnv` core runs in, calling `ops`, the VI Server diagnostic commands                    |
-| `render/`                      | The CLI's output: one file per core module words that module's events and what its queries return                      |
-| `ops/`                         | The operations a front end calls, each taking an `OpEnv` and reporting through events: `install`, `uninstall`, `lock`, `sync`, `add_remove`, `route` (what an `install` means), `venv_cmd`, `query`, `relink`, `hooks`, `refresh`, `start`, `launch_cmd`; `env` settles the destination |
-| `events.rs`                    | What core reports while it works, as typed data, and the `EventSink` that receives it                                   |
-| `errors.rs`                    | Errors that carry what went wrong as data, worded without naming a command or flag                                      |
-| `cancel.rs`                    | The `CancelToken`: a cancel is honoured until an operation writes its first file                                        |
-| `config.rs`                    | lvpm's settings: `LVPM_CONFIG_<KEY>` over built-in defaults                                                             |
-| `lockfile.rs`                  | `lvpm.lock`: the resolved set, its text and its staleness                                                               |
-| `solve.rs`                     | The PubGrub solver that picks one set of versions for a manifest                                                        |
-| `manifest_edit.rs`             | Edit one entry of `lvpm.toml` and leave every other byte as it was                                                      |
-| `index.rs`                     | Fetch and parse package directories (`.ogpd` / `index.vipr`), resolve names to versions                                |
-| `fetch.rs`                     | Acquire package bytes: cache lookup, downloads, integrity verification, and cache population                            |
-| `cache.rs`                     | The cache: the SQLite index of known sources and the content-addressed store of what they served                        |
-| `spec.rs`                      | The `spec` manifest inside a package (the OGPT `.ogp` format and VIPM's `.vip` dialect)                                 |
-| `project.rs`                   | The project manifest `lvpm.toml`: dependencies and their constraints, sources, minimum LabVIEW, lookup from a directory |
-| `target.rs`                    | LabVIEW detection, and where each `Target Dir` token points                                                             |
-| `install.rs`                   | Plan, unpack, extract hook VIs, record a manifest, uninstall                                                            |
-| `venv.rs`                      | A project's `.lv-venv/` venv by default: binding, lookup from the working directory, `lvpm venv`                       |
-| `launch.rs`                    | Start LabVIEW on a venv: the `-pref` ini, readiness by handshake, detached spawning                                     |
-| `relink.rs`                    | Drive the shipped relink VI over installed folders; folder collapsing and retries                                       |
-| `refresh.rs`                   | Rebuild palettes and menus through LabVIEW's own shipping VIs                                                           |
-| `viserver.rs`                  | The VI Server TCP protocol: connection, methods, flattened data                                                         |
-| `version.rs`                   | Package version ordering: OGPT `version-release`, VIPM's four-part form; not semver                                     |
-| `crates/lvpm-core/src/lv-src/relink-package.vi` | The relink VI, shipped beside the executable (LabVIEW 2020)                                                            |
-| `crates/lvpm-core/src/lv-src/build-app.vi` | The `build --app` wrapper VI, shipped beside the executable (LabVIEW 2026)                                           |
-| `scripts/install.ps1`          | Download, verify and install the latest release                                                                         |
 
 Thank you for helping improve lvpm.
