@@ -206,6 +206,25 @@ target's port from its `LabVIEW.ini` (LabVIEW 2025 defaults to 3363, 2026 to 336
 and a venv's resave need LabVIEW; everything else runs without any LabVIEW
 process.
 
+## LabVIEW 2027 on Windows
+
+LabVIEW 2027 keeps its preferences in
+`<USERPROFILE>\Documents\LabVIEW Data\LabVIEW.ini` instead of beside
+`LabVIEW.exe`. lvpm 2027 and later reads that file for VI Server and copies it
+to a venv's `labview.ini` when the venv starts for the first time. LabVIEW 2026
+and earlier keep using `LabVIEW.ini` beside the executable.
+
+When no preferences file exists, the venv starts with an empty `[LabVIEW]`
+section and lvpm's own keys. A global install or uninstall for a 2027 or later
+target also requires an elevated Windows process, because writing the
+installation folders under Program Files needs administrator rights. lvpm
+checks elevation before it writes and stops with a clear error otherwise.
+
+This documents the beta-layout assumption used by lvpm: the exact per-user
+folder, per-bitness layout and 2027 `-pref` behavior still need verification on
+the real 2027 release. In particular, elevation may give lvpm an administrator
+profile rather than the interactive user's `LabVIEW Data` folder.
+
 For diagnosis the primitives are exposed directly:
 
 - `lvpm vi-probe <VI>` opens a reference and releases it, proving the

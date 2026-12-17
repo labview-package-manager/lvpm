@@ -11,7 +11,7 @@
 //! `LVPM_TEST_REGISTRY=1`; `@msi` ones also need `LVPM_TEST_MSI=1` and WiX v3.
 //! `@disposable-labview` scenarios change or stop the LabVIEW installation, and
 //! run only with `LVPM_TEST_DISPOSABLE_LABVIEW=1`, which only CI's throwaway
-//! containers set.
+//! containers set. `@windows` scenarios run only on Windows.
 //! A failed step fails the run, and so does a skipped one: every step has a
 //! definition.
 
@@ -38,7 +38,7 @@ use support::selection::{
     DISPOSABLE_LABVIEW_ENV_VAR, DISPOSABLE_TAG, Env, GHCR_ENV_VAR, GHCR_TAG, GLOBAL_TAG,
     INTERACTIVE_TAG, LABVIEW_TAG, MSI_ENV_VAR, MSI_TAG, PENDING_TAG_PREFIX, PILOT_A_ENV_VAR,
     PILOT_B_ENV_VAR, PILOT_B_SOURCE_TAG, PILOT_SOURCE_TAG, REGISTRY_ENV_VAR, REGISTRY_TAG,
-    Selection, UNSAFE_TAG, pilot_not_run_line, select,
+    Selection, UNSAFE_TAG, WINDOWS_TAG, pilot_not_run_line, select,
 };
 
 /// The features the harness runs, relative to the package root. Later slices
@@ -125,6 +125,7 @@ const FEATURE_FILES: &[&str] = &[
     "tests/features/fork-adoption/139-uninstall-keeps-shared-file.feature",
     "tests/features/fork-adoption/144-preserve-labview-version.feature",
     "tests/features/fork-adoption/143-keep-flagged-source-only.feature",
+    "tests/features/fork-adoption/148-labview-2027.feature",
 ];
 const TEST_LABVIEW_ENV_VAR: &str = "LVPM_TEST_LABVIEW";
 const ONLY_LABVIEW_ENV_VAR: &str = "LVPM_TEST_ONLY_LABVIEW";
@@ -291,6 +292,7 @@ struct ScenarioCounts {
     registry_not_run: usize,
     msi_not_run: usize,
     disposable_not_run: usize,
+    windows_not_run: usize,
 }
 
 /// Whatever a scenario started on its venv is stopped, and the MSI and registry
@@ -346,6 +348,8 @@ fn run_feature(
     let counted_msi = msi_not_run.clone();
     let disposable_not_run = Arc::new(AtomicUsize::new(0));
     let counted_disposable = disposable_not_run.clone();
+    let windows_not_run = Arc::new(AtomicUsize::new(0));
+    let counted_windows = windows_not_run.clone();
     let env = Env {
         test_labview: env_flag(TEST_LABVIEW_ENV_VAR),
         only_labview: env_flag(ONLY_LABVIEW_ENV_VAR),
@@ -357,6 +361,7 @@ fn run_feature(
         registry: cfg!(windows) && env_flag(REGISTRY_ENV_VAR),
         msi: env_flag(MSI_ENV_VAR),
         disposable_labview: env_flag(DISPOSABLE_LABVIEW_ENV_VAR),
+        windows: cfg!(windows),
     };
     let writer = futures::executor::block_on(
         CliWorld::cucumber()
@@ -396,6 +401,7 @@ fn run_feature(
                     Selection::NeedsRegistry => (&counted_registry, false),
                     Selection::NeedsMsi => (&counted_msi, false),
                     Selection::NeedsDisposable => (&counted_disposable, false),
+                    Selection::NeedsWindows => (&counted_windows, false),
                 };
                 counter.fetch_add(1, Ordering::SeqCst);
                 runs
@@ -422,6 +428,7 @@ fn run_feature(
         registry_not_run: registry_not_run.load(Ordering::SeqCst),
         msi_not_run: msi_not_run.load(Ordering::SeqCst),
         disposable_not_run: disposable_not_run.load(Ordering::SeqCst),
+        windows_not_run: windows_not_run.load(Ordering::SeqCst),
     };
     (counts, outcome)
 }
@@ -468,7 +475,7 @@ fn run_features() {
     let (mut labview_ran, mut interactive_not_run, mut pilot_source_not_run) = (0, 0, 0);
     let (mut pilot_b_source_not_run, mut ghcr_not_run) = (0, 0);
     let (mut registry_not_run, mut msi_not_run) = (0, 0);
-    let mut disposable_not_run = 0;
+    let (mut disposable_not_run, mut windows_not_run) = (0, 0);
     for feature in FEATURE_FILES {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(feature);
         let (counts, outcome) = run_feature(path, mode, global_busy.is_some());
@@ -483,6 +490,7 @@ fn run_features() {
         registry_not_run += counts.registry_not_run;
         msi_not_run += counts.msi_not_run;
         disposable_not_run += counts.disposable_not_run;
+        windows_not_run += counts.windows_not_run;
         if let Err(why) = outcome {
             failures.push(format!("{feature}: {why}"));
         }
@@ -542,6 +550,9 @@ fn run_features() {
         println!(
             "{msi_not_run} @{MSI_TAG} scenarios not run (set {MSI_ENV_VAR}=1; they need the WiX Toolset v3)"
         );
+    }
+    if windows_not_run > 0 {
+        println!("{windows_not_run} @{WINDOWS_TAG} scenarios not run: they are about Windows only");
     }
     if pending_not_run > 0 {
         println!(

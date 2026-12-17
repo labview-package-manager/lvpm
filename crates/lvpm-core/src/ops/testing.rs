@@ -42,11 +42,11 @@ impl FakeInstallation {
             path: scratch.join("LabVIEW 2099"),
         };
         std::fs::create_dir_all(target.path.join("vi.lib")).unwrap();
-        std::fs::write(
-            target.path.join("LabVIEW.ini"),
-            "server.tcp.enabled=False\r\n",
-        )
-        .unwrap();
+        let ini = target.path.join("LabVIEW.ini");
+        std::fs::write(&ini, "server.tcp.enabled=False\r\n").unwrap();
+        // 2099 is past 2027, whose ini is the user's own in LabVIEW Data:
+        // this one is read in its place.
+        crate::target::test_ini::set(&target.path, &ini);
         assert!(
             viserver::check_vi_server(&target).is_err(),
             "the fake installation must have no VI Server to reach"
