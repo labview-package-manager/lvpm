@@ -1,0 +1,36 @@
+name: Bug report
+description: Something lvpm does that it should not, or fails to do.
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens
+      description: What went wrong, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The commands you ran, in order, and the output you got. A manifest or package that triggers it helps.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: lvpm version
+      description: The output of `lvpm --version`.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS and LabVIEW version
+      description: For example, Windows 11 and LabVIEW 2026 64-bit. Leave empty if LabVIEW is not involved.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Where in the code the cause might be, what you tried, what you did not check.
