@@ -47,6 +47,9 @@ pub const MSI_ENV_VAR: &str = "LVPM_TEST_MSI";
 /// thrown away after the run, which only CI's container scripts set.
 pub const DISPOSABLE_TAG: &str = "disposable-labview";
 pub const DISPOSABLE_LABVIEW_ENV_VAR: &str = "LVPM_TEST_DISPOSABLE_LABVIEW";
+/// A scenario about behaviour only Windows has (elevation, Program Files): it
+/// is not run elsewhere.
+pub const WINDOWS_TAG: &str = "windows";
 
 /// Whether a scenario runs, and if not, why.
 #[derive(Debug, PartialEq, Eq)]
@@ -75,6 +78,8 @@ pub enum Selection {
     NeedsMsi,
     /// A `@disposable-labview` scenario without `LVPM_TEST_DISPOSABLE_LABVIEW=1`.
     NeedsDisposable,
+    /// A `@windows` scenario off Windows.
+    NeedsWindows,
 }
 
 /// What the environment of a run allows.
@@ -100,6 +105,8 @@ pub struct Env {
     pub msi: bool,
     /// `LVPM_TEST_DISPOSABLE_LABVIEW=1`.
     pub disposable_labview: bool,
+    /// This run is on Windows.
+    pub windows: bool,
 }
 
 pub fn select(tags: &[String], env: &Env) -> Selection {
@@ -108,6 +115,7 @@ pub fn select(tags: &[String], env: &Env) -> Selection {
         _ if has(UNSAFE_TAG) => Selection::Unsafe,
         _ if tags.iter().any(|tag| tag.starts_with(PENDING_TAG_PREFIX)) => Selection::Pending,
         _ if has(DISPOSABLE_TAG) && !env.disposable_labview => Selection::NeedsDisposable,
+        _ if has(WINDOWS_TAG) && !env.windows => Selection::NeedsWindows,
         _ if has(LABVIEW_TAG) && !env.test_labview => Selection::NeedsLabview,
         _ if has(PILOT_SOURCE_TAG) && !env.pilot_a => Selection::NeedsPilotSource,
         _ if has(PILOT_B_SOURCE_TAG) && !env.pilot_b => Selection::NeedsPilotBSource,
@@ -133,6 +141,17 @@ mod tests {
 
     fn tags(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| name.to_string()).collect()
+    }
+
+    #[test]
+    fn a_windows_scenario_runs_only_on_windows() {
+        let env = |windows| Env {
+            windows,
+            ..Env::default()
+        };
+        assert_eq!(select(&tags(&["windows"]), &env(false)), Selection::NeedsWindows);
+        assert_eq!(select(&tags(&["windows"]), &env(true)), Selection::Run);
+        assert_eq!(select(&tags(&[]), &env(false)), Selection::Run);
     }
 
     #[test]
