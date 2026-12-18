@@ -37,6 +37,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use md5::{Digest, Md5};
 use quick_xml::Reader;
+use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Cursor, Read, Write};
@@ -2189,19 +2190,19 @@ fn is_library_xml(p: &Path) -> bool {
     )
 }
 
-fn source_only_property(start: &BytesStart<'_>, reader: &Reader<Cursor<&[u8]>>) -> Result<bool> {
-    if start.name().as_ref() != b"Property" {
+fn source_only_property(start: &BytesStart<'_>) -> Result<bool> {
+    if start.name().as_ref() != "Property" {
         return Ok(false);
     }
     let mut is_source_only = false;
     let mut is_bool = false;
     for attr in start.attributes() {
         let attr = attr?;
-        if attr.key.as_ref() == b"Name" {
-            is_source_only = attr.decode_and_unescape_value(reader.decoder())?.as_ref()
+        if attr.key.as_ref() == "Name" {
+            is_source_only = attr.normalized_value(XmlVersion::Implicit1_0)?.as_ref()
                 == "NI.LV.All.SourceOnly";
-        } else if attr.key.as_ref() == b"Type" {
-            is_bool = attr.decode_and_unescape_value(reader.decoder())?.as_ref() == "Bool";
+        } else if attr.key.as_ref() == "Type" {
+            is_bool = attr.normalized_value(XmlVersion::Implicit1_0)?.as_ref() == "Bool";
         }
     }
     if is_source_only {
@@ -2210,14 +2211,14 @@ fn source_only_property(start: &BytesStart<'_>, reader: &Reader<Cursor<&[u8]>>) 
     Ok(is_source_only)
 }
 
-fn xml_tag_range(bytes: &[u8], from: usize, closing: bool, name: &[u8]) -> Result<(usize, usize)> {
+fn xml_tag_range(bytes: &[u8], from: usize, closing: bool, name: &str) -> Result<(usize, usize)> {
     let mut token = Vec::with_capacity(name.len() + 3);
     if closing {
         token.extend_from_slice(b"</");
     } else {
         token.push(b'<');
     }
-    token.extend_from_slice(name);
+    token.extend_from_slice(name.as_bytes());
     token.push(b'>');
     let start = bytes[from..]
         .windows(token.len())
@@ -2232,10 +2233,10 @@ fn xml_tag_range(bytes: &[u8], from: usize, closing: bool, name: &[u8]) -> Resul
     Ok((start, start + token.len()))
 }
 
-fn xml_empty_tag_range(bytes: &[u8], from: usize, name: &[u8]) -> Result<(usize, usize)> {
+fn xml_empty_tag_range(bytes: &[u8], from: usize, name: &str) -> Result<(usize, usize)> {
     let mut token = Vec::with_capacity(name.len() + 4);
     token.push(b'<');
-    token.extend_from_slice(name);
+    token.extend_from_slice(name.as_bytes());
     token.extend_from_slice(b"/>");
     let start = bytes[from..]
         .windows(token.len())
@@ -2276,14 +2277,14 @@ fn set_xml_source_only(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
                 raw_position = tag_end;
                 if !root_seen {
                     ensure!(
-                        matches!(name.as_ref(), b"Library" | b"LVClass"),
+                        matches!(name.as_ref(), "Library" | "LVClass"),
                         "unexpected XML root"
                     );
                     root_seen = true;
                     depth = 1;
                 } else {
                     if depth == 1 {
-                        if source_only_property(&start, &reader)? {
+                        if source_only_property(&start)? {
                             property_open = Some(tag_end);
                         } else if insertion.is_none() {
                             insertion = Some(tag_start);
@@ -2309,7 +2310,7 @@ fn set_xml_source_only(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
                     xml_empty_tag_range(bytes, raw_position, start.as_ref())?;
                 raw_position = tag_end;
                 if root_seen && depth == 1 {
-                    if source_only_property(&start, &reader)? {
+                    if source_only_property(&start)? {
                         property_element = Some((tag_start, tag_end));
                     } else if insertion.is_none() {
                         insertion = Some(tag_start);
@@ -2330,7 +2331,7 @@ fn set_xml_source_only(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
                     xml_tag_range(bytes, raw_position, true, end.name().as_ref())?;
                 raw_position = tag_end;
                 if let Some(content_start) = property_open
-                    && end.name().as_ref() == b"Property"
+                    && end.name().as_ref() == "Property"
                     && depth == 2
                 {
                     property_content = Some((content_start, tag_start));
