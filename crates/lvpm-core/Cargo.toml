@@ -8,13 +8,13 @@ repository.workspace = true
 
 [dependencies]
 anyhow = "1.0.104"
-base64 = "0.22.1"
+base64 = "0.23.1"
 flate2 = "1.1.9"
 md-5 = "0.11.0"
 pubgrub = "0.4.0"
-quick-xml = "0.38.3"
+quick-xml = "0.42.0"
 reqwest = { version = "0.13.4", default-features = false, features = ["blocking", "default-tls"] }
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 sha2 = "0.11.0"
@@ -29,5 +29,5 @@ md-5 = "0.11.0"
 
 [target."cfg(windows)".dependencies]
 mslnk = "0.1.8"
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Threading"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Threading"] }
 winreg = "0.56.0"
