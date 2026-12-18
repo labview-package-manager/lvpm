@@ -94,6 +94,7 @@ const FEATURE_FILES: &[&str] = &[
     "tests/features/lvpm-min-release-age/slice-1-versions-younger-than-the-limit-are-held-back.feature",
     "tests/features/lvpm-min-release-age/slice-2-report-held-back-versions-and-the-docs.feature",
     "tests/features/fork-adoption/44-bare-labview-year.feature",
+    "tests/features/gitlab/171-gitlab.feature",
     "tests/features/fork-adoption/106-lock-records-no-source.feature",
     "tests/features/fork-adoption/106-oci-by-digest-without-a-source.feature",
     "tests/features/fork-adoption/145-canonical-dev-group.feature",
@@ -129,6 +130,8 @@ const FEATURE_FILES: &[&str] = &[
 ];
 const TEST_LABVIEW_ENV_VAR: &str = "LVPM_TEST_LABVIEW";
 const ONLY_LABVIEW_ENV_VAR: &str = "LVPM_TEST_ONLY_LABVIEW";
+/// Run only the feature files whose path contains this text.
+const FEATURE_FILTER_ENV_VAR: &str = "LVPM_TEST_FEATURE";
 /// The LabVIEW here is headless (a container): its `@interactive-labview`
 /// scenarios cannot run, and their headless copies stand in for them.
 const HEADLESS_LABVIEW_ENV_VAR: &str = "LVPM_TEST_LABVIEW_HEADLESS";
@@ -195,6 +198,8 @@ pub struct CliWorld {
     pub init: steps::init::InitState,
     /// What a GitHub scenario has set up.
     pub github: steps::github::GitHubState,
+    /// What a GitLab scenario has set up.
+    pub gitlab: steps::gitlab::GitLabState,
     /// What a community-index scenario has set up.
     pub community: steps::community::CommunityState,
     /// What a `.lvpkg` file-type scenario saved, installed and ran.
@@ -234,6 +239,7 @@ impl CliWorld {
             listings: Default::default(),
             init: Default::default(),
             github: Default::default(),
+            gitlab: Default::default(),
             community: Default::default(),
             file_type: Default::default(),
         }
@@ -442,6 +448,8 @@ fn main() {
     lvpm_testkit::helper::run_if_helper();
     // So is one under the name `gh`.
     lvpm_testkit::gh::run_if_gh();
+    // And one under the name `glab`.
+    lvpm_testkit::glab::run_if_glab();
     let runner = std::thread::Builder::new()
         .name("cucumber".to_string())
         .stack_size(RUNNER_STACK_BYTES)
@@ -476,7 +484,11 @@ fn run_features() {
     let (mut pilot_b_source_not_run, mut ghcr_not_run) = (0, 0);
     let (mut registry_not_run, mut msi_not_run) = (0, 0);
     let (mut disposable_not_run, mut windows_not_run) = (0, 0);
-    for feature in FEATURE_FILES {
+    let filter = std::env::var(FEATURE_FILTER_ENV_VAR).unwrap_or_default();
+    for feature in FEATURE_FILES
+        .iter()
+        .filter(|feature| feature.contains(&filter))
+    {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(feature);
         let (counts, outcome) = run_feature(path, mode, global_busy.is_some());
         labview_ran += counts.labview_ran;
