@@ -943,8 +943,24 @@ fn tui_gets_options(cli: &Cli) -> bool {
         || cli.json
 }
 
-/// Exit codes: 0 done, 1 the command failed or `check` found a problem, 2 the arguments are wrong (clap's).
+/// Stack for the thread that runs lvpm. Parsing the command tree needs more than the 1 MiB a
+/// Windows main thread has in a debug build (clap_derive 4.6.8 and later overflow it). The
+/// stack is reserved address space, committed only as it is used.
+const STACK_BYTES: usize = 8 * 1024 * 1024;
+
 fn main() -> std::process::ExitCode {
+    let worker = std::thread::Builder::new()
+        .stack_size(STACK_BYTES)
+        .spawn(run_cli)
+        .expect("a thread with a larger stack");
+    match worker.join() {
+        Ok(code) => code,
+        Err(panic) => std::panic::resume_unwind(panic),
+    }
+}
+
+/// Exit codes: 0 done, 1 the command failed or `check` found a problem, 2 the arguments are wrong (clap's).
+fn run_cli() -> std::process::ExitCode {
     use std::process::ExitCode;
     let cli = Cli::parse();
     if cli.json && cli.cmd.is_diagnostic() {
