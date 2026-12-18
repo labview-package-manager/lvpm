@@ -45,7 +45,7 @@ jobs:
       # one that rewrote the branch, so re-running the workflow repairs a
       # failed push. Pushed with the same token, so the push runs CI on the
       # release PR.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
       - name: Refresh Cargo.lock on the release branch

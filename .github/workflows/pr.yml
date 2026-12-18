@@ -24,7 +24,7 @@ jobs:
       docs_only: ${{ steps.diff.outputs.docs_only }}
       skip_tests: ${{ steps.diff.outputs.skip_tests }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -56,7 +56,7 @@ jobs:
         # A docs-only PR tests on Linux only; Windows-only code is not in its diff.
         os: ${{ fromJSON(needs.changes.outputs.docs_only == 'true' && '["ubuntu-latest"]' || '["windows-2022","ubuntu-latest"]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
@@ -118,11 +118,11 @@ jobs:
       IMAGE: ${{ matrix.image }}
       YEAR: ${{ matrix.year }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: lvpm-${{ matrix.os }}
           path: bin
@@ -190,7 +190,7 @@ jobs:
       - name: Make /src/lvpm for the acceptance tests
         if: matrix.acceptance && matrix.os == 'linux'
         run: sudo mkdir -p /src/lvpm && sudo chown "$USER" /src/lvpm
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: matrix.acceptance
         with:
           name: lvpm-acceptance-${{ matrix.os }}
@@ -209,7 +209,7 @@ jobs:
         run: |
           chmod +x /src/lvpm/target/acceptance /src/lvpm/target/debug/lvpm
           bash ci/e2e/labview-acceptance.sh "$IMAGE" "$YEAR"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure() && matrix.acceptance
         with:
           name: golden-${{ matrix.os }}-${{ matrix.year }}
@@ -237,11 +237,11 @@ jobs:
     env:
       IMAGE: ${{ matrix.image }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: lvpm-${{ matrix.os }}
           path: bin
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: lvpm-e2e-${{ matrix.os }}
           path: bin
@@ -281,7 +281,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
@@ -310,7 +310,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
