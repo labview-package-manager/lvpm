@@ -31,7 +31,7 @@ jobs:
           # newer glibc than theirs may not start there.
           - { os: linux, runner: ubuntu-22.04, bin: lvpm }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
@@ -40,7 +40,7 @@ jobs:
         shell: bash
       # Keyed on the runner image, not the os: C objects in a target/ built
       # against a newer glibc do not link on an older one.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -74,7 +74,7 @@ jobs:
           ./scripts/install.ps1 -Archive $zip -Sha256 (Get-FileHash $zip).Hash -InstallDir $prefix -NoPath
           $type = (Get-Item 'HKCU:\Software\Classes\.lvpkg' -ErrorAction Stop).GetValue('')
           if ($type -ne 'lvpm.lvpkg') { throw ".lvpkg is registered as '$type', not lvpm.lvpkg" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: lvpm-${{ matrix.os }}
           path: |
@@ -89,7 +89,7 @@ jobs:
       - name: cargo build --release -p lvpm-e2e
         run: cargo build --release --locked -p lvpm-e2e
         shell: bash
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: lvpm-e2e-${{ matrix.os }}
           path: target/release/lvpm-e2e${{ matrix.os == 'windows' && '.exe' || '' }}
@@ -113,7 +113,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not $exe) { throw 'cargo reported no acceptance test executable' }
           Copy-Item $exe C:/src/lvpm/target/acceptance.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: inputs.acceptance && matrix.os == 'windows'
         with:
           name: lvpm-acceptance-windows
@@ -137,7 +137,7 @@ jobs:
             jq -r 'select(.reason == "compiler-artifact" and .target.name == "acceptance" and .executable) | .executable' | tail -n 1)
           [ -n "$exe" ] || { echo "::error::cargo reported no acceptance test executable"; exit 1; }
           cp "$exe" /src/lvpm/target/acceptance
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: inputs.acceptance && matrix.os == 'linux'
         with:
           name: lvpm-acceptance-linux
@@ -156,7 +156,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
