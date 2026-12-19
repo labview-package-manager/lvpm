@@ -1715,7 +1715,7 @@ dependencies = [
 [[package]]
 name = "lv-viserver"
 version = "0.1.0"
-source = "git+https://github.com/labview-package-manager/lv-viserver?rev=44016cc5812cace8f47c188c558e0f5f1f3089e6#44016cc5812cace8f47c188c558e0f5f1f3089e6"
+source = "git+https://github.com/labview-package-manager/lv-viserver?rev=d0db568f27bd4c11eb0a63de29cae29e3aa268c1#d0db568f27bd4c11eb0a63de29cae29e3aa268c1"
 dependencies = [
  "anyhow",
  "lv-file-format",
