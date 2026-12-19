@@ -42,7 +42,8 @@
 //! an older one.
 
 use crate::errors::LockError;
-use crate::index::{GITHUB_SCHEME, INDEX_SCHEME};
+use crate::git_host::{GitLabValueError, RepoRef, parse_gitlab};
+use crate::index::GITHUB_SCHEME;
 use crate::manifest_edit::DependencyTable;
 use crate::oci::{self, FeedUrl, UrlError};
 use crate::verify::Policy;
@@ -223,6 +224,9 @@ pub struct Project {
     /// The `github = "owner/repo"` of every dependency that has one, in any
     /// table, by the name the line is written under.
     pub github: BTreeMap<String, String>,
+    /// The `gitlab = "<project>"` of every dependency that has one, in any
+    /// table, as written: `group/project` on gitlab.com, or the project's URL.
+    pub gitlab: BTreeMap<String, String>,
     /// The `index = "<source>"` of every dependency that has one, in any table,
     /// by the name the line is written under: the `[sources]` name that
     /// package comes from and from no other.
@@ -266,6 +270,7 @@ impl Default for Project {
             groups: Vec::new(),
             group_includes: BTreeMap::new(),
             github: BTreeMap::new(),
+            gitlab: BTreeMap::new(),
             source_pins: BTreeMap::new(),
             hooks_allowed: BTreeSet::new(),
             hooks_skip: BTreeMap::new(),
@@ -286,9 +291,9 @@ pub enum Feed {
     /// A registry prefix (`oci://host/prefix`). A registry has no catalogue,
     /// so only the packages pinned to it with `index = "<source>"` are asked.
     Oci(FeedUrl),
-    /// A community index repo (`github:owner/repo`), asked for the packages
-    /// the project wants.
-    Index { owner: String, repo: String },
+    /// A community index repo (`github:owner/repo`, or `gitlab:` and a
+    /// GitLab project), asked for the packages the project wants.
+    Index(RepoRef),
     /// A folder inside the project (`{ path = "deps" }`), as written, relative
     /// to `lvpm.toml`. Read live: [`crate::index::path_sources`] resolves it.
     Path(String),
@@ -302,7 +307,7 @@ impl Feed {
         match self {
             Feed::Hosted(folder) => feed_url(folder),
             Feed::Oci(url) => url.to_string(),
-            Feed::Index { owner, repo } => format!("{INDEX_SCHEME}{owner}/{repo}"),
+            Feed::Index(repo) => repo.index_source(),
             Feed::Path(folder) => format!("{PATH_SCHEME}{folder}"),
         }
     }
@@ -361,7 +366,7 @@ fn feed_of(name: &str, url: &str) -> Result<Feed> {
     if url.starts_with(oci::SCHEME) {
         return oci_feed(name, url).map(Feed::Oci);
     }
-    if url.starts_with(GITHUB_SCHEME) {
+    if url.starts_with(GITHUB_SCHEME) || url.starts_with(GITLAB_SCHEME) {
         return index_feed(name, url);
     }
     if !url.starts_with("http://") && !url.starts_with("https://") {
@@ -398,14 +403,26 @@ pub(crate) fn split_owner_repo(value: &str) -> Option<(&str, &str)> {
     })
 }
 
-/// `github:owner/repo`.
+/// What a `[sources]` value starts with when it is a GitLab index project.
+const GITLAB_SCHEME: &str = "gitlab:";
+
+/// `github:owner/repo`, or `gitlab:` and a GitLab project as a `gitlab`
+/// dependency line writes it.
 fn index_feed(name: &str, value: &str) -> Result<Feed> {
+    if let Some(project) = value.strip_prefix(GITLAB_SCHEME) {
+        return match parse_gitlab(project) {
+            Ok(repo) => Ok(Feed::Index(repo)),
+            Err(GitLabValueError::Credentials) => bail!(
+                "[sources] {name}: credentials do not belong in lvpm.toml; remove the user:password@ part and set GITLAB_TOKEN"
+            ),
+            Err(_) => bail!(
+                "[sources] {name}: {value:?} is not gitlab:group/project or gitlab:https://host/group/project"
+            ),
+        };
+    }
     let named = (value.strip_prefix(GITHUB_SCHEME)).and_then(split_owner_repo);
     match named {
-        Some((owner, repo)) => Ok(Feed::Index {
-            owner: owner.to_string(),
-            repo: repo.to_string(),
-        }),
+        Some((owner, repo)) => Ok(Feed::Index(RepoRef::github(&format!("{owner}/{repo}")))),
         None => bail!("[sources] {name}: {value:?} is not github:owner/repo"),
     }
 }
@@ -436,6 +453,28 @@ impl Project {
     /// case either is written in.
     pub fn source_pin_of(&self, name: &str) -> Option<&str> {
         stated_for(&self.source_pins, name).map(String::as_str)
+    }
+
+    /// Every dependency with a `github` or `gitlab` line, by the name it is
+    /// written under, and the repo its releases are in.
+    pub fn git_deps(&self) -> Vec<(&str, RepoRef)> {
+        let github =
+            (self.github.iter()).map(|(name, repo)| (name.as_str(), RepoRef::github(repo)));
+        let gitlab = (self.gitlab.iter()).filter_map(|(name, project)| {
+            // Checked as the manifest was read.
+            Some((name.as_str(), parse_gitlab(project).ok()?))
+        });
+        github.chain(gitlab).collect()
+    }
+
+    /// The repo `name`'s `github` or `gitlab` line names, whatever the case.
+    pub fn git_dep_of(&self, name: &str) -> Option<RepoRef> {
+        (self.git_deps().into_iter()).find_map(|(own, repo)| same_name(own, name).then_some(repo))
+    }
+
+    /// Whether `name` comes from a git host's releases.
+    pub fn is_git_dep(&self, name: &str) -> bool {
+        self.git_dep_of(name).is_some()
     }
 
     /// Whether a dependency line says `hooks = "run"` for `name`, in any
@@ -587,7 +626,7 @@ pub(crate) fn parse(text: &str) -> Result<Project> {
                 if s.starts_with(oci::SCHEME) {
                     oci_feed(&key, &s)?;
                 }
-                if s.starts_with(GITHUB_SCHEME) {
+                if s.starts_with(GITHUB_SCHEME) || s.starts_with(GITLAB_SCHEME) {
                     index_feed(&key, &s)?;
                 }
                 p.sources.push((key, s))
@@ -608,6 +647,9 @@ pub(crate) fn parse(text: &str) -> Result<Project> {
     check_source_pins(&p.sources, &stated.index)?;
     p.github = (stated.github.into_iter())
         .map(|(name, (repo, _))| (name, repo))
+        .collect();
+    p.gitlab = (stated.gitlab.into_iter())
+        .map(|(name, (project, _))| (name, project))
         .collect();
     p.source_pins = (stated.index.into_iter())
         .map(|(name, (source, _))| (name, source))
@@ -883,6 +925,8 @@ fn parse_groups(groups: toml::Table, stated: &mut Stated) -> Result<Vec<(String,
 struct Stated {
     /// Name to its repo and the table that line is in.
     github: BTreeMap<String, (String, String)>,
+    /// Name to its GitLab project, as written, and the table that line is in.
+    gitlab: BTreeMap<String, (String, String)>,
     /// Name to the source it is pinned to and the table that line is in.
     index: BTreeMap<String, (String, String)>,
     /// Names whose line says `hooks = "run"`, as written.
@@ -901,6 +945,11 @@ fn stated_for<'a, V>(stated: &'a BTreeMap<String, V>, name: &str) -> Option<&'a 
 impl Stated {
     /// `name = { github = repo }` in `table`.
     fn state_github(&mut self, table: &str, name: &str, repo: String) -> Result<()> {
+        if let Some((_, gitlab_in)) = stated_for(&self.gitlab, name) {
+            bail!(
+                "[{table}] {name}: github and gitlab cannot be used together; {name} has gitlab in [{gitlab_in}], and a dependency comes from one repo"
+            );
+        }
         if let Some((_, pinned_in)) = stated_for(&self.index, name) {
             bail!(
                 "[{table}] {name}: github and index cannot be used together; {name} has an index in [{pinned_in}], and a github dependency comes only from its repo"
@@ -919,11 +968,41 @@ impl Stated {
         Ok(())
     }
 
+    /// `name = { gitlab = project }` in `table`.
+    fn state_gitlab(&mut self, table: &str, name: &str, project: String) -> Result<()> {
+        if let Some((_, pinned_in)) = stated_for(&self.index, name) {
+            bail!(
+                "[{table}] {name}: gitlab and index cannot be used together; {name} has an index in [{pinned_in}], and a gitlab dependency comes only from its project"
+            );
+        }
+        if let Some((_, github_in)) = stated_for(&self.github, name) {
+            bail!(
+                "[{table}] {name}: github and gitlab cannot be used together; {name} has github in [{github_in}], and a dependency comes from one repo"
+            );
+        }
+        match stated_for(&self.gitlab, name) {
+            Some((other, _)) if !other.eq_ignore_ascii_case(&project) => bail!(
+                "[{table}] {name}: gitlab = {project:?} differs from {other:?} in the other dependency table"
+            ),
+            Some(_) => {}
+            None => {
+                self.gitlab
+                    .insert(name.to_string(), (project, table.to_string()));
+            }
+        }
+        Ok(())
+    }
+
     /// `name = { index = source }` in `table`.
     fn state_index(&mut self, table: &str, name: &str, source: String) -> Result<()> {
         if let Some((_, github_in)) = stated_for(&self.github, name) {
             bail!(
                 "[{table}] {name}: github and index cannot be used together; {name} has github in [{github_in}], and a github dependency comes only from its repo"
+            );
+        }
+        if let Some((_, gitlab_in)) = stated_for(&self.gitlab, name) {
+            bail!(
+                "[{table}] {name}: gitlab and index cannot be used together; {name} has gitlab in [{gitlab_in}], and a gitlab dependency comes only from its project"
             );
         }
         match stated_for(&self.index, name) {
@@ -954,6 +1033,9 @@ fn parse_dependencies(
             let (constraint, keys) = dependency(table, &name, value)?;
             if let Some(repo) = keys.github {
                 stated.state_github(table, &name, repo)?;
+            }
+            if let Some(project) = keys.gitlab {
+                stated.state_gitlab(table, &name, project)?;
             }
             if let Some(source) = keys.index {
                 stated.state_index(table, &name, source)?;
@@ -1014,6 +1096,8 @@ fn check_source_pins(
 #[derive(Default)]
 struct LineKeys {
     github: Option<String>,
+    /// As written, checked to be a project.
+    gitlab: Option<String>,
     index: Option<String>,
     hooks: Option<HooksKey>,
     /// `relink = true`.
@@ -1036,7 +1120,7 @@ fn dependency(table: &str, name: &str, value: toml::Value) -> Result<(Constraint
 }
 
 /// The keys a table-form dependency line may have.
-const LINE_KEYS: [&str; 5] = ["version", "github", "index", "hooks", "relink"];
+const LINE_KEYS: [&str; 6] = ["version", "github", "gitlab", "index", "hooks", "relink"];
 
 /// The values `hooks` may have: `"run"` allows the package's hooks, and
 /// `"skip"`, which the 0.3.x docs describe, is read as no key.
@@ -1062,6 +1146,14 @@ fn dependency_table(
             "{at}: github and index cannot be used together; a github dependency comes only from its repo"
         );
     }
+    if fields.contains_key("github") && fields.contains_key("gitlab") {
+        bail!("{at}: github and gitlab cannot be used together; a dependency comes from one repo");
+    }
+    if fields.contains_key("index") && fields.contains_key("gitlab") {
+        bail!(
+            "{at}: gitlab and index cannot be used together; a gitlab dependency comes only from its project"
+        );
+    }
     if let Some(key) = fields.keys().find(|k| !LINE_KEYS.contains(&k.as_str())) {
         let (last, rest) = LINE_KEYS.split_last().expect("LINE_KEYS is not empty");
         bail!(
@@ -1083,6 +1175,10 @@ fn dependency_table(
     let github = fields
         .remove("github")
         .map(|value| github_repo(&at, value))
+        .transpose()?;
+    let gitlab = fields
+        .remove("gitlab")
+        .map(|value| gitlab_project(&at, value))
         .transpose()?;
     let index = fields
         .remove("index")
@@ -1109,6 +1205,7 @@ fn dependency_table(
         version,
         LineKeys {
             github,
+            gitlab,
             index,
             hooks,
             relink,
@@ -1127,6 +1224,29 @@ fn hooks_key(at: &str, value: toml::Value) -> Result<HooksKey> {
     bail!(
         "{at}: hooks must be \"{HOOKS_RUN}\" or \"{HOOKS_SKIP}\" (leave the key out to keep hooks off), got {got}"
     )
+}
+
+/// `value` as a GitLab project (see [`parse_gitlab`]), as written. A value
+/// with a password is refused without a word of it in the message.
+fn gitlab_project(at: &str, value: toml::Value) -> Result<String> {
+    let toml::Value::String(text) = value else {
+        bail!(
+            "{at}: expected gitlab to be a quoted project, got {}",
+            value.type_str()
+        );
+    };
+    match parse_gitlab(&text) {
+        Ok(_) => Ok(text),
+        Err(GitLabValueError::Credentials) => bail!(
+            "{at}: credentials do not belong in lvpm.toml; remove the user:password@ part and set GITLAB_TOKEN"
+        ),
+        Err(GitLabValueError::NotHttps) => {
+            bail!("{at}: gitlab = {text:?} must be https; plain http is only for this machine")
+        }
+        Err(GitLabValueError::NotAProject) => bail!(
+            "{at}: gitlab = {text:?} is not a GitLab project, e.g. gitlab = \"group/project\" or \"https://gitlab.example.com/group/project\""
+        ),
+    }
 }
 
 /// `value` as `owner/repo`: a string of two non-empty parts around one `/`,
@@ -1493,10 +1613,10 @@ v = \"path:deps\"
     fn a_github_source_is_an_index_feed_owned_by_github_index() {
         let p = parse("[sources]\ncommunity = \"github:labview-package-manager/package-index\"\n")
             .unwrap();
-        let feed = Feed::Index {
-            owner: "labview-package-manager".into(),
-            repo: "package-index".into(),
-        };
+        let feed = Feed::Index(crate::git_host::RepoRef::github(&format!(
+            "{}/{}",
+            "labview-package-manager", "package-index"
+        )));
         assert_eq!(
             p.resolved_sources().unwrap(),
             [("community".to_string(), feed.clone())]
@@ -1733,7 +1853,7 @@ v = \"path:deps\"
             ),
             (
                 "pkg = { github = \"o/r\", version = \"*\", foo = \"x\" }",
-                "[dependencies] pkg: unknown key \"foo\"; expected version, github, index, hooks or relink",
+                "[dependencies] pkg: unknown key \"foo\"; expected version, github, gitlab, index, hooks or relink",
             ),
             ("pkg = { github = \"o/r\" }", a_table_needs_version),
             ("pkg = {}", a_table_needs_version),
@@ -2721,7 +2841,7 @@ vipm_package_builder = "*"
         for (text, said) in [
             (
                 "foo = { version = \"1\", hook = \"run\" }",
-                "[dependencies] foo: unknown key \"hook\"; expected version, github, index, hooks or relink",
+                "[dependencies] foo: unknown key \"hook\"; expected version, github, gitlab, index, hooks or relink",
             ),
             (
                 "foo = { hooks = \"skip\" }",

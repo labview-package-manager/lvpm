@@ -14,9 +14,12 @@ use super::resave::Resaver;
 use super::staging::Staging;
 use crate::cache::{Cache, Stored};
 use crate::cancel::CancelToken;
+use crate::errors::IndexUrlRefused;
 use crate::events::Event;
-use crate::fetch;
+use crate::fetch::{self, Route};
+use crate::git_host::{GitHost, GitHostKind, RepoRef};
 use crate::github::{self, GitHub};
+use crate::gitlab::GitLab;
 use crate::index::{self, Entry};
 use crate::oci::{self, Access, Oci};
 use crate::target::{LvTarget, Roots};
@@ -35,6 +38,7 @@ pub(super) struct Downloads {
     cache: Cache,
     cancel: CancelToken,
     github: GitHub,
+    gitlab: GitLab,
     oci: Arc<Oci>,
 }
 
@@ -56,6 +60,7 @@ impl Downloads {
             cache: Cache::open(cache)?,
             cancel: env.cancel.clone(),
             github: env.github.clone(),
+            gitlab: env.gitlab.clone(),
             oci: env.oci.clone(),
         })
     }
@@ -84,38 +89,91 @@ impl Downloads {
         entry: &Entry,
         retrying: &mut dyn FnMut(&anyhow::Error, std::time::Duration),
     ) -> Result<Vec<u8>> {
-        fetch::check_index_url(entry, &self.github.web_base())?;
+        self.check_index_url(entry)?;
         if entry.url.starts_with(oci::SCHEME) {
             return fetch::oci_package(&self.cache, &self.oci, entry, &self.cancel);
         }
-        let repo = index::github_repo(entry);
-        let token = || repo.and_then(|_| self.github.auth.token());
+        // The repo a token may go to: a git host's release entry's, or the
+        // GitLab publisher of an index entry, whose files may be private. A
+        // GitHub index entry is public, and downloaded with no token.
+        let gitlab_publisher = (entry.index_pin.as_ref())
+            .filter(|pin| pin.host == GitHostKind::GitLab)
+            .map(|pin| pin.publisher_repo(&entry.source));
+        let repo = index::git_repo(entry).or(gitlab_publisher);
+        let access = || match &repo {
+            Some(repo) => {
+                let (url, credential) = self.host(repo.kind).download(&entry.url);
+                Route {
+                    url: Some(url),
+                    credential,
+                }
+            }
+            None => Route::none(),
+        };
         let bytes = fetch::package_noting(
             &self.cache,
             &self.client,
             entry,
-            token,
+            access,
             &self.cancel,
             retrying,
         );
-        match repo {
-            Some(repo) => bytes
-                .map_err(|why| github::download_error(why, &entry.name, repo, &self.github.auth)),
+        match &repo {
+            Some(repo) => {
+                bytes.map_err(|why| self.host(repo.kind).download_error(why, &entry.name, repo))
+            }
             None => bytes,
         }
     }
 
-    /// The releases of a GitHub dependency's repo, from the cache unless
-    /// `refresh` says to ask GitHub; see [`github::releases_cached`].
+    /// The host `kind` names.
+    fn host(&self, kind: GitHostKind) -> &dyn GitHost {
+        match kind {
+            GitHostKind::GitHub => &self.github,
+            GitHostKind::GitLab => &self.gitlab,
+        }
+    }
+
+    /// An index entry's url, refused unless it is a release file of its
+    /// publisher (R4), before anything is read from it; any other entry passes.
+    ///
+    /// A GitLab publisher's is checked only when the file is not cached: a link
+    /// that names the project by id is compared through the API, and a cached
+    /// file, whose bytes the index pins, reads nothing from the url.
+    fn check_index_url(&self, entry: &Entry) -> Result<()> {
+        let Some(pin) = (entry.index_pin.as_ref()).filter(|pin| pin.host == GitHostKind::GitLab)
+        else {
+            return Ok(fetch::check_index_url(entry, &self.github.web_base())?);
+        };
+        if fetch::on_hand(&self.cache, entry)?.is_some() {
+            return Ok(());
+        }
+        let publisher = pin.publisher_repo(&entry.source);
+        if self
+            .gitlab
+            .is_release_file(&self.client, &entry.url, &publisher)
+        {
+            return Ok(());
+        }
+        Err(IndexUrlRefused {
+            name: entry.name.clone(),
+            version: entry.version.to_string(),
+            index: entry.source.clone(),
+            publisher: publisher.repo,
+            host: pin.host,
+        }
+        .into())
+    }
+
+    /// The releases of a git host's dependency's repo, from the cache unless
+    /// `refresh` says to ask the host; see [`GitHost::releases`].
     pub(super) fn releases(
         &self,
-        api: &str,
-        repo: &str,
+        repo: &RepoRef,
         name: &str,
         refresh: bool,
     ) -> Result<github::Listing> {
-        let (cache, client, auth) = (&self.cache, &self.client, &self.github.auth);
-        github::releases_cached(cache, client, api, repo, name, auth, refresh)
+        (self.host(repo.kind)).releases(&self.cache, &self.client, repo, name, refresh)
     }
 
     /// The attestation outcome for the archive of `repo` (`owner/repo`) held in
@@ -517,6 +575,7 @@ mod tests {
             listed.index_pin = Some(index::IndexPin {
                 sha256: crate::cache::sha256_hex(b"bytes"),
                 publisher: "someone/Serializer".into(),
+                host: crate::git_host::GitHostKind::GitHub,
             });
             listed
         };

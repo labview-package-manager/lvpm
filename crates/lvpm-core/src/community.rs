@@ -9,6 +9,7 @@
 
 use crate::cache::sha256_hex;
 use crate::fetch::check_index_url;
+use crate::git_host::{GitHostKind, parse_gitlab};
 use crate::github::MAX_ENTRY_BYTES;
 use crate::index::{Entry, IndexPin, Requirement, is_file_key, parse_lv_gate, parse_requires};
 use crate::project::{name_key, split_owner_repo};
@@ -56,15 +57,21 @@ const RESERVED_DEVICE_NAMES: [&str; 22] = [
 /// How much of an unknown key an error repeats.
 const MAX_SHOWN_KEY_CHARS: usize = 32;
 
-const TOP_LEVEL_KEYS: [&str; 3] = [KEY_NAME, KEY_GITHUB, KEY_VERSION];
+const TOP_LEVEL_KEYS: [&str; 4] = [KEY_NAME, KEY_GITHUB, KEY_GITLAB, KEY_VERSION];
+/// The key of a GitLab publisher, in place of `github`: a project as a
+/// `gitlab` dependency line writes it. Only a project's own index takes one:
+/// the public index refuses it (R4, R6).
+const KEY_GITLAB: &str = "gitlab";
 const VERSION_KEYS: [&str; 5] = [KEY_VERSION, KEY_URL, KEY_SHA256, KEY_LABVIEW, KEY_REQUIRES];
 
 /// One entry file: a package name, the repo that owns it, and its versions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntryFile {
     pub name: String,
-    /// `owner/repo` that owns the name.
+    /// `owner/repo` that owns the name; empty when `gitlab` does.
     pub github: String,
+    /// The GitLab project that owns the name, as written, in place of `github`.
+    pub gitlab: Option<String>,
     pub versions: Vec<FileVersion>,
 }
 
@@ -164,6 +171,10 @@ pub enum Problem {
     Duplicate,
     #[error("must be owner/repo")]
     NotOwnerRepo,
+    #[error("must be a GitLab project, group/project or https://host/group/project")]
+    NotAProject,
+    #[error("is given with github; one of them names the owner")]
+    TwoOwners,
     #[error("cannot be read")]
     Unreadable,
     #[error("cannot be installed")]
@@ -200,9 +211,25 @@ impl EntryFile {
         if key.is_some() && !installable_name(name) {
             return Err(top.error(KEY_NAME, Problem::NotInstallable));
         }
+        let gitlab = match table.get(KEY_GITLAB) {
+            None => None,
+            Some(_) if table.contains_key(KEY_GITHUB) => {
+                return Err(top.error(KEY_GITLAB, Problem::TwoOwners));
+            }
+            Some(_) => {
+                let project = top.required_str(KEY_GITLAB)?;
+                parse_gitlab(project).map_err(|_| top.error(KEY_GITLAB, Problem::NotAProject))?;
+                Some(project.to_string())
+            }
+        };
+        let github = match gitlab {
+            Some(_) => String::new(),
+            None => top.owner_repo(KEY_GITHUB)?.to_string(),
+        };
         let mut file = EntryFile {
             name: name.to_string(),
-            github: top.owner_repo(KEY_GITHUB)?.to_string(),
+            github,
+            gitlab,
             versions: Vec::new(),
         };
         let tables = match table.get(KEY_VERSION) {
@@ -251,7 +278,10 @@ impl EntryFile {
         });
         let mut table = toml::Table::new();
         table.insert(KEY_NAME.into(), text(&self.name));
-        table.insert(KEY_GITHUB.into(), text(&self.github));
+        match &self.gitlab {
+            Some(project) => table.insert(KEY_GITLAB.into(), text(project)),
+            None => table.insert(KEY_GITHUB.into(), text(&self.github)),
+        };
         table.insert(KEY_VERSION.into(), toml::Value::Array(versions.collect()));
         toml::to_string(&table).expect("strings, lists and tables always serialise")
     }
@@ -289,6 +319,21 @@ impl EntryFile {
             .collect()
     }
 
+    /// What an entry of this file pins: its SHA-256 and the publisher.
+    fn pin(&self, sha256: &str) -> IndexPin {
+        // A GitLab project as written: a bare path is on the index's own
+        // host, which only the entry's source says (see `IndexPin::publisher_repo`).
+        let (publisher, host) = match &self.gitlab {
+            Some(project) => (project.clone(), GitHostKind::GitLab),
+            None => (self.github.clone(), GitHostKind::GitHub),
+        };
+        IndexPin {
+            sha256: sha256.to_string(),
+            publisher,
+            host,
+        }
+    }
+
     /// `version` of this file, listed by `source`.
     fn entry(&self, v: &FileVersion, source: &str) -> Entry {
         Entry {
@@ -302,10 +347,7 @@ impl EntryFile {
                 .collect(),
             lv_min: v.labview.as_deref().and_then(parse_lv_gate),
             source: source.to_string(),
-            index_pin: Some(IndexPin {
-                sha256: v.sha256.clone(),
-                publisher: self.github.clone(),
-            }),
+            index_pin: Some(self.pin(&v.sha256)),
             ..Entry::default()
         }
     }
@@ -932,6 +974,7 @@ impl NewVersion {
         let file = EntryFile {
             name: self.name.clone(),
             github: self.github.clone(),
+            gitlab: None,
             versions: Vec::new(),
         };
         file.entry(&self.version, "")
@@ -1265,7 +1308,8 @@ labview = ">=20.0"
                     "github-index:o/r",
                     IndexPin {
                         sha256: SHA_A.into(),
-                        publisher: "a/x".into()
+                        publisher: "a/x".into(),
+                        host: crate::git_host::GitHostKind::GitHub,
                     }
                 ),
                 (
@@ -1273,7 +1317,8 @@ labview = ">=20.0"
                     "github-index:o/r",
                     IndexPin {
                         sha256: SHA_B.into(),
-                        publisher: "a/x".into()
+                        publisher: "a/x".into(),
+                        host: crate::git_host::GitHostKind::GitHub,
                     }
                 ),
             ]
@@ -1357,6 +1402,7 @@ labview = ">=20.0"
         let written = EntryFile {
             name: "foo".into(),
             github: "a/x".into(),
+            gitlab: None,
             versions: vec![version],
         };
 
@@ -1518,6 +1564,7 @@ github = \"a/x\"
         let file = EntryFile {
             name: "foo".into(),
             github: "a/x".into(),
+            gitlab: None,
             versions: vec![listed],
         };
         let back = EntryFile::parse("foo", &file.write()).unwrap().entries("");

@@ -108,7 +108,7 @@ public defaults, and OCI registries that a dependency pins with `index`
 
 | Key        | Type    | Meaning                                                                           |
 | ---------- | ------- | --------------------------------------------------------------------------------- |
-| `<name>`   | string  | An `http://` or `https://` folder holding an `index.vipr`, an `oci://host[:port]/prefix` registry, or `github:owner/repo`. The name is a label, and what `index` names. |
+| `<name>`   | string  | An `http://` or `https://` folder holding an `index.vipr`, an `oci://host[:port]/prefix` registry, `github:owner/repo`, or `gitlab:` and a GitLab project ([below](#a-dependency-from-gitlab)). The name is a label, and what `index` names. |
 | `<name>`   | table   | `{ path = "Dependencies" }`: a folder inside the project, relative to `lvpm.toml`, holding `.vip` and `.lvpkg` files (not its subfolders). Read live, never copied into the cache; `lvpm.lock` has each archive's SHA-256, which sync checks. It ranks ahead of `sources.local` and every other source. An absolute path, any `..` segment, a path that leaves the project (links followed), a file or a missing folder is an error. |
 | `defaults` | boolean | `true` (default): also use the public indexes. `false`: only the sources listed. |
 | `min-age-days` | integer | Skip versions released fewer than this many days ago. `0` (default) is off. A negative value, a non-integer, or a value larger than 4294967295 is an error. See [A minimum release age](#a-minimum-release-age). |
@@ -288,13 +288,62 @@ and `lvpm build` writes this name. Other assets are ignored.
 - `github` together with `index`: a GitHub dependency comes only from its repo.
   This holds across tables too: a name with `github` in one table and `index`
   in another is refused, naming both tables.
-- Any key besides `version`, `github`, `index`, `hooks` and `relink`: `unknown key "foo"; expected version, github, index, hooks or relink`.
+- Any key besides `version`, `github`, `gitlab`, `index`, `hooks` and `relink`: `unknown key "foo"; expected version, github, gitlab, index, hooks or relink`.
 - A table without `version`.
 - A `github` value that is not `owner/repo`, such as `"https://github.com/o/r"`
   (drop the `https://github.com/`).
 
 Tokens, rate limits and the commands that call GitHub are in
 [usage.md](usage.md#github-dependencies).
+
+### A dependency from GitLab
+
+A `gitlab` line takes a package from a GitLab project's releases, the same
+way `github` takes it from a GitHub repo's:
+
+```toml
+[dependencies]
+acme_motion = { gitlab = "acme/lv/motion", version = ">=2.0" }                     # on gitlab.com
+acme_daq    = { gitlab = "https://gitlab.example.com/lv/daq", version = "*" }      # on your own instance
+```
+
+| Key      | Meaning                                                                                                   |
+| -------- | --------------------------------------------------------------------------------------------------------- |
+| `gitlab` | `group/project` (subgroups too: `group/sub/project`) on gitlab.com, or `https://host[:port]/group/project` on another instance. The package comes from that project's releases and from nowhere else. |
+
+What the [GitHub section](#a-dependency-from-github) says about `[sources]`,
+the version, the file's name and contents, and the pinned SHA-256 holds for
+GitLab too. These differ:
+
+- **The release file is an asset link.** A release's package is one of its
+  links whose URL ends in `<name>-<version>.lvpkg` or `.vip`. The link's own
+  name is a label and is not read. A file dragged into the release notes is
+  not a link, and is not found: publish it as a link
+  ([usage](usage.md#gitlab-dependencies)).
+- **Only links on the project's host count**: an upload, a file of its generic
+  package registry, or a release permalink. A link to another host is skipped,
+  and when no release has a file, the error says how many were.
+- **Upcoming releases** (a `released_at` in the future) are skipped, as GitHub
+  pre-releases are.
+- **The lock records the value as written**, under `[inputs.gitlab]`. Changing
+  it, the host included, makes the lock stale.
+- **`[policy]` refuses a GitLab package.** GitLab releases have no attestation
+  lvpm can check, so `require-signature = true` or a `trusted-publishers` list
+  refuses them.
+
+**What is refused**, as the manifest is read:
+
+- `gitlab` together with `github` or `index`, on one line or across tables.
+- A value that is not a project: one segment, an empty or `..` segment, a
+  query, or anything but letters, digits, `-`, `_` and `.` in the path.
+- `http://`, except to `127.0.0.1` and `localhost`.
+- A URL with `user:password@`. The token comes from the environment
+  ([usage](usage.md#gitlab-dependencies)).
+
+A `[sources]` entry `gitlab:<project>` is an index in a GitLab project, read
+like a [`github:` index](usage.md#a-github-source-is-a-community-index). Its
+entry files name a GitLab publisher with `gitlab = "<project>"` in place of
+`github`; a bare `group/project` there is on the index's own host.
 
 ### A dependency from one source
 

@@ -1,6 +1,6 @@
-//! GitHub dependencies in the lock's index.
+//! Git host dependencies in the lock's index: GitHub's and GitLab's.
 //!
-//! A dependency with a `github` line comes from its repo's releases and from
+//! A dependency with a `github` or `gitlab` line comes from its repo's releases and from
 //! nowhere else, so each one first loses every entry of its name that a feed
 //! listed. The feed's index lists every version without downloading any; a
 //! repo only lists file names, so the entries the solver sees are made here,
@@ -19,6 +19,7 @@ use super::session::Downloads;
 use crate::cache::Stored;
 use crate::errors::{Cancelled, GitHubError, GitHubFault, LockError};
 use crate::events::Event;
+use crate::git_host::RepoRef;
 use crate::github::{Listing, ReleaseFile};
 use crate::index::{self, Entry, Index};
 use crate::lockfile::{Lockfile, constraint_text};
@@ -32,12 +33,11 @@ use std::path::Path;
 /// the solver, which has the entries that were read.
 const MAX_WALK: usize = 5;
 
-/// One dependency with a `github` line.
+/// One dependency with a `github` or `gitlab` line.
 struct Dependency<'a> {
     /// As the manifest writes it.
     name: &'a str,
-    /// `owner/repo`.
-    repo: &'a str,
+    repo: RepoRef,
     /// What the manifest's dependency tables ask of it.
     constraints: Vec<&'a Constraint>,
 }
@@ -52,18 +52,18 @@ impl Dependency<'_> {
     fn fail(&self, fault: GitHubFault) -> LockError {
         let error = GitHubError {
             name: self.name.to_string(),
-            repo: self.repo.to_string(),
+            repo: Box::new(self.repo.clone()),
             fault,
         };
         LockError::Other(error.into())
     }
 }
 
-/// `index`, with every GitHub dependency of `project` taken from its repo.
+/// `index`, with every git host dependency of `project` taken from its repo.
 /// `previous` is the lock the run starts from and `moving` says which of its
 /// versions may move; the releases are listed again for a package that may
 /// move, and when the run refreshes.
-pub(super) fn with_github(
+pub(super) fn with_git_hosts(
     env: &OpEnv,
     downloads: &Downloads,
     project: &Project,
@@ -71,11 +71,12 @@ pub(super) fn with_github(
     moving: &Moving,
     mut index: Index,
 ) -> Result<Index, LockError> {
-    if project.github.is_empty() {
+    let deps = project.git_deps();
+    if deps.is_empty() {
         return Ok(index);
     }
     let gate = lv_gate(project.labview.as_deref().ok_or(LockError::NoLabview)?)?;
-    for (name, repo) in &project.github {
+    for (name, repo) in deps {
         if env.cancel.is_cancelled() {
             return Err(Cancelled.into());
         }
@@ -108,8 +109,8 @@ fn locked_version(
         .iter()
         .find(|package| same_name(&package.name, dependency.name))?;
     let version = Version::parse(&package.version);
-    let from_repo = (previous?.inputs.github_of(dependency.name))
-        .is_some_and(|repo| repo.eq_ignore_ascii_case(dependency.repo));
+    let from_repo =
+        (previous?.inputs.repo_of(dependency.name)).is_some_and(|repo| repo == dependency.repo);
     let keeps = from_repo && !moving.moves(dependency.name) && dependency.admits(&version);
     keeps.then(|| (version, package.sha256.to_lowercase()))
 }
@@ -139,9 +140,8 @@ fn entries_of(
     }
 
     let list = |refresh| {
-        let (api, repo, name) = (&env.github.api, dependency.repo, dependency.name);
         downloads
-            .releases(api, repo, name, refresh)
+            .releases(&dependency.repo, dependency.name, refresh)
             .map_err(lock_error)
     };
     let mut listing = list(env.refresh || moving.moves(dependency.name))?;
@@ -220,6 +220,7 @@ fn from_listing(
             None => GitHubFault::NoReleaseFile {
                 name: dependency.name.to_string(),
                 skipped,
+                foreign: listing.foreign,
             },
         };
         return Err(dependency.fail(fault));
@@ -267,14 +268,14 @@ fn download(
     dependency: &Dependency,
     file: &ReleaseFile,
 ) -> Result<Entry, LockError> {
-    let asked = listed(dependency.name, dependency.repo, file);
+    let asked = listed(dependency.name, &dependency.repo, file);
     let bytes = downloads.fetch(&asked).map_err(lock_error)?;
     entry_of(dependency, &bytes, &file.url, &file.file, &file.version)
 }
 
 /// The entry a release file is before its bytes are read: where to get it, and
 /// nothing the file itself says.
-pub(super) fn listed(name: &str, repo: &str, file: &ReleaseFile) -> Entry {
+pub(super) fn listed(name: &str, repo: &RepoRef, file: &ReleaseFile) -> Entry {
     Entry {
         name: name.to_string(),
         version: file.version.clone(),
@@ -284,7 +285,7 @@ pub(super) fn listed(name: &str, repo: &str, file: &ReleaseFile) -> Entry {
         requires: Vec::new(),
         lv_min: None,
         released: None,
-        source: index::github_source(repo),
+        source: repo.source(),
         index_pin: None,
         imported_from: None,
     }
@@ -304,7 +305,7 @@ fn entry_of(
 ) -> Result<Entry, LockError> {
     let mut entry = index::entry_from_bytes(Path::new(url), bytes).with_context(|| {
         format!(
-            "{} (github.com/{}): {file} is not a package lvpm can read",
+            "{} ({}): {file} is not a package lvpm can read",
             dependency.name, dependency.repo
         )
     })?;
@@ -317,7 +318,7 @@ fn entry_of(
     }
     entry.version = version.clone();
     entry.md5 = Some(index::md5_hex(bytes));
-    entry.source = index::github_source(dependency.repo);
+    entry.source = dependency.repo.source();
     Ok(entry)
 }
 
@@ -419,7 +420,7 @@ mod tests {
         let constraint = Constraint::Any;
         let dependency = Dependency {
             name: "pkg",
-            repo: "o/r",
+            repo: RepoRef::github("o/r"),
             constraints: vec![&constraint],
         };
         let pinned =
@@ -441,13 +442,16 @@ mod tests {
             LockError::Other(
                 GitHubError {
                     name: "pkg".into(),
-                    repo: "o/r".into(),
+                    repo: Box::new(RepoRef::github("o/r")),
                     fault,
                 }
                 .into(),
             )
         };
-        let not_found = github(GitHubFault::NotFound { token_source: None });
+        let not_found = github(GitHubFault::NotFound {
+            host: crate::git_host::GitHostKind::GitHub,
+            token_source: None,
+        });
         let other = github(GitHubFault::Unreadable { cause: "x".into() });
 
         assert!(is_not_found::<()>(&Err(not_found)));

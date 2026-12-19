@@ -27,6 +27,9 @@
 //! [inputs.github]                      # only when a dependency names a repo
 //! beta = "owner/repo"
 //!
+//! [inputs.gitlab]                      # only when a dependency names a GitLab project
+//! gamma = "group/project"
+//!
 //! [inputs.index]                       # only when a dependency has index = "<source>"
 //! beta = "second"
 //!
@@ -50,6 +53,7 @@
 //! required_by = "beta"
 //! ```
 
+use crate::git_host::{RepoRef, parse_gitlab};
 use crate::manifest_edit::DependencyTable;
 use crate::project::{Constraint, Project, name_key, same_name};
 use crate::solve::range_of;
@@ -112,6 +116,10 @@ pub struct Inputs {
     /// name its line is written under.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub github: BTreeMap<String, String>,
+    /// The `gitlab = "<project>"` of each dependency that has one, as written,
+    /// by the name its line is written under.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub gitlab: BTreeMap<String, String>,
     /// The source pin (`index = "<source>"`) of each dependency that has one,
     /// by the name its line is written under.
     #[serde(default, rename = "index", skip_serializing_if = "BTreeMap::is_empty")]
@@ -127,6 +135,16 @@ impl Inputs {
     pub fn github_of(&self, name: &str) -> Option<&str> {
         (self.github.iter())
             .find_map(|(key, repo)| key.eq_ignore_ascii_case(name).then_some(repo.as_str()))
+    }
+
+    /// The repo `name`'s `github` or `gitlab` line named, likewise.
+    pub fn repo_of(&self, name: &str) -> Option<RepoRef> {
+        let gitlab = || {
+            (self.gitlab.iter())
+                .find_map(|(key, project)| key.eq_ignore_ascii_case(name).then_some(project))
+                .and_then(|project| parse_gitlab(project).ok())
+        };
+        self.github_of(name).map(RepoRef::github).or_else(gitlab)
     }
 
     /// The `[sources]` name `name` is pinned to, likewise.
@@ -152,6 +170,7 @@ impl Inputs {
                 .map(|(group, entries)| (group.clone(), constraints(entries)))
                 .collect(),
             github: project.github.clone(),
+            gitlab: project.gitlab.clone(),
             source_pins: project.source_pins.clone(),
             policy: project.policy.clone(),
         }
@@ -316,6 +335,7 @@ impl Lockfile {
         let changed = now.defaults != self.inputs.defaults
             || now.sources != self.inputs.sources
             || now.github != self.inputs.github
+            || now.gitlab != self.inputs.gitlab
             || now.source_pins != self.inputs.source_pins;
         changed.then_some(StaleReason::SourcesChanged)
     }

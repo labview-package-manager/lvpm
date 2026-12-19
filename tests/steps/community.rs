@@ -81,6 +81,7 @@ async fn a_fake_github_with_an_index(world: &mut CliWorld, index: String, publis
     let entry = EntryFile {
         name: PILOT_B.to_string(),
         github: publisher.clone(),
+        gitlab: None,
         versions: vec![FileVersion {
             version: PILOT_B_VERSION.to_string(),
             url: format!("{web}/{publisher}/releases/download/{PILOT_B_TAG}/{PILOT_B_FILE}"),
@@ -428,6 +429,7 @@ impl CliWorld {
         let entry = EntryFile {
             name: PILOT_B.to_string(),
             github: owner.to_string(),
+            gitlab: None,
             versions: vec![FileVersion {
                 version: version.to_string(),
                 url: format!("https://github.com/{owner}/releases/download/{version}/old.lvpkg"),
@@ -718,6 +720,7 @@ async fn a_base_index(world: &mut CliWorld, owner: String) {
     let file = EntryFile {
         name: "foo".into(),
         github: owner,
+        gitlab: None,
         versions: vec![version],
     };
     for checkout in [BASE_DIR, HEAD_DIR] {
@@ -842,6 +845,7 @@ async fn the_head_adds_bar(world: &mut CliWorld, owner: String, built_by: String
     let entry = EntryFile {
         name: "bar".into(),
         github: owner,
+        gitlab: None,
         versions: vec![version],
     };
     let path = world.checkout_file(HEAD_DIR, "packages/bar.toml");
@@ -855,6 +859,7 @@ async fn bar_is_in_both(world: &mut CliWorld, owner: String) {
     let file = EntryFile {
         name: "bar".into(),
         github: owner,
+        gitlab: None,
         versions: vec![version],
     };
     for checkout in [BASE_DIR, HEAD_DIR] {

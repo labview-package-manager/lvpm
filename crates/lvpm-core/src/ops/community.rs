@@ -87,6 +87,7 @@ pub fn add(env: &OpEnv, entries_dir: &Path, package: &Path, github: &str, url: &
     let mut file = read_entry_file(&path, &key, &entry_file)?.unwrap_or_else(|| EntryFile {
         name: package.name.clone(),
         github: github.to_string(),
+        gitlab: None,
         versions: Vec::new(),
     });
     ensure!(
@@ -926,6 +927,7 @@ Requires=\"bar>=?\"",
             EntryFile {
                 name: "foo".into(),
                 github: OWNER.into(),
+                gitlab: None,
                 versions: vec![version],
             }
         };
@@ -978,6 +980,7 @@ Requires=\"bar>=?\"",
             let file = EntryFile {
                 name: "foo".into(),
                 github: "a/x".into(),
+                gitlab: None,
                 versions: versions.iter().map(listed).collect(),
             };
             self.write("packages/foo.toml", &file.write());
@@ -990,6 +993,7 @@ Requires=\"bar>=?\"",
             let file = EntryFile {
                 name: name.into(),
                 github: "b/y".into(),
+                gitlab: None,
                 versions: vec![FileVersion {
                     version: "1.0.0".into(),
                     url: url.into(),
@@ -1384,6 +1388,7 @@ Requires=\"bar>=?\"",
         let file = EntryFile {
             name: "foo".into(),
             github: "a/x".into(),
+            gitlab: None,
             versions: vec![listed("1.0.0"), listed("1.1.0")],
         };
         head.write("packages/foo.toml", &file.write());
@@ -1422,6 +1427,7 @@ Requires=\"bar>=?\"",
         let file = EntryFile {
             name: "foo".into(),
             github: "a/x".into(),
+            gitlab: None,
             versions: vec![listed("1.0.0"), listed("1.1.0")],
         };
         head.write("packages/foo.toml", &file.write());

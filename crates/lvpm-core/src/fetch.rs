@@ -8,6 +8,7 @@
 use crate::cache::{Cache, LocalEntry, sha256_hex};
 use crate::cancel::CancelToken;
 use crate::errors::{Cancelled, IndexFileTooLarge, IndexHashMismatch, IndexUrlRefused};
+use crate::git_host::{Credential, GitHostKind};
 use crate::index::{self, Entry};
 use crate::oci::{Access, Oci};
 use anyhow::{Context, Result, ensure};
@@ -56,6 +57,7 @@ pub fn check_index_url(entry: &Entry, web: &str) -> Result<(), IndexUrlRefused> 
         version: entry.version.to_string(),
         index: entry.source.clone(),
         publisher: pin.publisher.clone(),
+        host: pin.host,
     })
 }
 
@@ -65,7 +67,7 @@ pub fn check_index_url(entry: &Entry, web: &str) -> Result<(), IndexUrlRefused> 
 /// since `%2f`, `%5c` and `%2e` would decode to a separator or a dot segment. A
 /// url with userinfo, a query or a fragment, or one with a control character
 /// (which a parser would strip), is no release file.
-fn is_release_file(url: &str, web: &str, publisher: &str) -> bool {
+pub(crate) fn is_release_file(url: &str, web: &str, publisher: &str) -> bool {
     let Ok(parsed) = reqwest::Url::parse(url) else {
         return false;
     };
@@ -114,23 +116,49 @@ fn is_release_file(url: &str, web: &str, publisher: &str) -> bool {
 ///
 /// It handles no `oci://` entry: the dispatch is in `Downloads::fetch`
 /// (`ops/session.rs`), which sends one to [`oci_package`].
-pub fn package<'a>(
+pub fn package(
     cache: &Cache,
     client: &Client,
     entry: &Entry,
-    auth: impl FnOnce() -> Option<&'a str>,
+    access: impl FnOnce() -> Route,
     cancel: &CancelToken,
 ) -> Result<Vec<u8>> {
-    package_noting(cache, client, entry, auth, cancel, &mut |_, _| {})
+    package_noting(cache, client, entry, access, cancel, &mut |_, _| {})
+}
+
+/// How a download reaches an entry's file: the URL to ask, when it is not the
+/// entry's own (a GitLab upload goes through the API), and who is asking.
+#[derive(Debug, Default, Clone)]
+pub struct Route {
+    pub url: Option<String>,
+    pub credential: Option<Credential>,
+}
+
+impl Route {
+    /// The entry's own URL, asked anonymously.
+    pub fn none() -> Route {
+        Route::default()
+    }
+
+    /// The entry's own URL, with `token` as a bearer token when there is one.
+    pub fn bearer(token: Option<&str>) -> Route {
+        Route {
+            url: None,
+            credential: token.map(|token| Credential {
+                header: "Authorization",
+                value: format!("Bearer {token}"),
+            }),
+        }
+    }
 }
 
 /// [`package`], telling `retrying` (the failure and the wait) before each
 /// retry of a download.
-pub fn package_noting<'a>(
+pub fn package_noting(
     cache: &Cache,
     client: &Client,
     entry: &Entry,
-    auth: impl FnOnce() -> Option<&'a str>,
+    access: impl FnOnce() -> Route,
     cancel: &CancelToken,
     retrying: &mut dyn FnMut(&anyhow::Error, Duration),
 ) -> Result<Vec<u8>> {
@@ -142,7 +170,7 @@ pub fn package_noting<'a>(
         cache,
         client,
         entry,
-        auth(),
+        &access(),
         cancel,
         MAX_INDEX_DOWNLOAD_BYTES,
         RETRY_DELAYS,
@@ -163,7 +191,7 @@ fn download(
     cache: &Cache,
     client: &Client,
     entry: &Entry,
-    auth: Option<&str>,
+    access: &Route,
     cancel: &CancelToken,
     index_limit: u64,
     delays: &[Duration],
@@ -180,7 +208,7 @@ fn download(
             0 => String::new(),
             n => format!(" after {} attempts", n + 1),
         };
-        match download_once(client, entry, auth, cancel, index_limit, &what, &tries) {
+        match download_once(client, entry, access, cancel, index_limit, &what, &tries) {
             Ok(bytes) => break bytes,
             Err(why) if attempt < delays.len() && transient(&why) => {
                 retrying(&why, delays[attempt]);
@@ -202,16 +230,16 @@ fn download(
 fn download_once(
     client: &Client,
     entry: &Entry,
-    auth: Option<&str>,
+    access: &Route,
     cancel: &CancelToken,
     index_limit: u64,
     what: &str,
     tries: &str,
 ) -> Result<Vec<u8>> {
-    let response = request(client, entry, auth)
+    let response = request(client, entry, access)
         .send()
         .with_context(|| format!("downloading {what}{tries}"))?;
-    if index::github_repo(entry).is_some() && !response.status().is_success() {
+    if git_hosted(entry) && !response.status().is_success() {
         return Err(Rejected {
             status: response.status(),
             headers: response.headers().clone(),
@@ -229,6 +257,13 @@ fn download_once(
         true => read,
         false => read.with_context(|| format!("downloading {what}{tries}")),
     }
+}
+
+/// Whether `entry` is a file of a git host's: a GitHub or GitLab release
+/// file, or a GitLab publisher's file an index lists.
+fn git_hosted(entry: &Entry) -> bool {
+    index::git_repo(entry).is_some()
+        || (entry.index_pin.as_ref()).is_some_and(|pin| pin.host == GitHostKind::GitLab)
 }
 
 /// A failure the next attempt may not have: no connection, a timeout, a body
@@ -284,16 +319,21 @@ pub fn oci_package(
     Ok(bytes)
 }
 
-/// The GET for an entry's archive. A token goes only to a GitHub entry's own URL:
-/// a feed entry never gets one, and reqwest drops it when a redirect leaves the host.
-fn request(client: &Client, entry: &Entry, auth: Option<&str>) -> RequestBuilder {
-    let request = client.get(&entry.url);
-    if index::github_repo(entry).is_none() {
-        return request;
+/// The GET for an entry's archive. A credential goes only to a git host's
+/// entry: a GitHub or GitLab release file, or a GitLab publisher's file an
+/// index lists. A feed entry and a GitHub index entry never get one, whatever
+/// `access` holds, and reqwest drops it when a redirect leaves the host.
+fn request(client: &Client, entry: &Entry, access: &Route) -> RequestBuilder {
+    if !git_hosted(entry) {
+        return client.get(&entry.url);
     }
-    let request = request.header(ACCEPT, "application/octet-stream");
-    match auth {
-        Some(token) => request.bearer_auth(token),
+    let request = client.get(access.url.as_deref().unwrap_or(&entry.url));
+    let request = match index::github_repo(entry) {
+        Some(_) => request.header(ACCEPT, "application/octet-stream"),
+        None => request,
+    };
+    match &access.credential {
+        Some(credential) => request.header(credential.header, &credential.value),
         None => request,
     }
 }
@@ -420,7 +460,7 @@ mod tests {
 
     /// The fetch of a token nobody cancels, which is what most tests are about.
     fn package(cache: &Cache, client: &Client, entry: &Entry) -> Result<Vec<u8>> {
-        super::package(cache, client, entry, || None, &CancelToken::new())
+        super::package(cache, client, entry, Route::none, &CancelToken::new())
     }
 
     fn test_cache(name: &str) -> (PathBuf, Cache) {
@@ -501,7 +541,7 @@ mod tests {
             cache,
             &Client::new(),
             &entry,
-            None,
+            &Route::none(),
             &CancelToken::new(),
             4,
             delays,
@@ -552,7 +592,7 @@ mod tests {
         let fetch = |entry: &Entry| {
             let auth = || {
                 asked.set(asked.get() + 1);
-                None
+                Route::none()
             };
             super::package(&cache, &client, entry, auth, &CancelToken::new()).unwrap()
         };
@@ -613,6 +653,7 @@ mod tests {
         pinned.index_pin = Some(index::IndexPin {
             sha256: sha256_hex(bytes),
             publisher: "someone/Serializer".into(),
+            host: crate::git_host::GitHostKind::GitHub,
         });
         pinned
     }
@@ -645,7 +686,7 @@ mod tests {
         let (root, cache) = test_cache("index-no-token");
         let (url, server) = head_server(b"package bytes");
         let wanted = pinned(url, b"package bytes");
-        let token = || Some("tok");
+        let token = || Route::bearer(Some("tok"));
         let fetched = super::package(&cache, &Client::new(), &wanted, token, &CancelToken::new());
         assert_eq!(fetched.unwrap(), b"package bytes");
         let head = server.join().unwrap();
@@ -703,7 +744,7 @@ mod tests {
                 &cache,
                 &client,
                 &wanted,
-                None,
+                &Route::none(),
                 &CancelToken::new(),
                 limit,
                 &[],
@@ -732,7 +773,7 @@ mod tests {
             &cache,
             &Client::new(),
             &unpinned,
-            None,
+            &Route::none(),
             &CancelToken::new(),
             4,
             &[],
@@ -759,7 +800,7 @@ mod tests {
         let token = CancelToken::new();
         token.cancel();
         let wanted = entry("http://127.0.0.1:1/unavailable".into(), None);
-        let why = super::package(&cache, &Client::new(), &wanted, || None, &token).unwrap_err();
+        let why = super::package(&cache, &Client::new(), &wanted, Route::none, &token).unwrap_err();
         assert!(why.is::<Cancelled>(), "{why:#}");
         drop(cache);
         std::fs::remove_dir_all(root).ok();
@@ -797,7 +838,7 @@ mod tests {
         // The cache is not shared between threads: the fetch takes it along.
         let (why, cache) = std::thread::scope(|scope| {
             let fetching = scope.spawn(|| {
-                let fetched = super::package(&cache, &Client::new(), &wanted, || None, &token);
+                let fetched = super::package(&cache, &Client::new(), &wanted, Route::none, &token);
                 (fetched, cache)
             });
             first_sent
@@ -1090,7 +1131,7 @@ mod tests {
                 &cache,
                 &Client::new(),
                 entry,
-                None,
+                &Route::none(),
                 &CancelToken::new(),
                 4,
                 &[],

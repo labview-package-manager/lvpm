@@ -11,6 +11,7 @@ use crate::cache::{Cache, LocalEntry, SourceState};
 use crate::cancel::CancelToken;
 use crate::errors::{Cancelled, ListingFailure, ListingFailures, ListingFault};
 use crate::events::{Event, EventSink, FeedOutcome};
+use crate::git_host::{GitHostKind, RepoRef};
 use crate::oci::{self, Access, Oci, Package, Reference, Repo, Target};
 use crate::project::{Feed, PATH_ELSEWHERE, feed_url, folder_base, same_name};
 use crate::version::{Version, split_id};
@@ -119,9 +120,31 @@ pub struct Entry {
 pub struct IndexPin {
     /// The SHA-256 the download must have, lower-case hex.
     pub sha256: String,
-    /// The `owner/repo` the entry file names as the package's owner; the repo
-    /// whose attestation is checked.
+    /// The repo the entry file names as the package's owner: `owner/repo` on
+    /// GitHub, whose attestation is checked, or a GitLab project as the file
+    /// writes it (see [`IndexPin::publisher_repo`]).
     pub publisher: String,
+    /// Which host `publisher` is on.
+    pub host: GitHostKind,
+}
+
+impl IndexPin {
+    /// The publisher as a repo, for an entry the index `source` listed. A
+    /// GitLab publisher written as a bare `group/project` is on the index's
+    /// own host: an index on a company's instance lists that instance's
+    /// projects. A URL names any host.
+    pub fn publisher_repo(&self, source: &str) -> RepoRef {
+        if self.host == GitHostKind::GitHub {
+            return RepoRef::github(&self.publisher);
+        }
+        let written = match (self.publisher.contains("://"), index_repo(source)) {
+            (false, Some(index)) if index.kind == GitHostKind::GitLab => {
+                format!("{}/{}", index.base(), self.publisher)
+            }
+            _ => self.publisher.clone(),
+        };
+        crate::git_host::parse_gitlab(&written).unwrap_or_else(|_| RepoRef::gitlab(&written))
+    }
 }
 
 /// The [`Entry::source`] of an archive imported with `lvpm cache add`.
@@ -147,24 +170,33 @@ pub fn github_source(repo: &str) -> String {
     format!("{GITHUB_SCHEME}{repo}")
 }
 
-/// The repo (`owner/repo`) a GitHub entry comes from; `None` for any other.
+/// The repo (`owner/repo`) a GitHub entry comes from; `None` for any other,
+/// a GitLab one's included.
 pub fn github_repo(entry: &Entry) -> Option<&str> {
     entry.source.strip_prefix(GITHUB_SCHEME)
 }
 
-/// The index repo (`owner/repo`) a source string names, when it is that of an
-/// entry a community index listed (see [`INDEX_SCHEME`]); `None` for any other.
-/// The one place that reads the scheme: an entry's is [`Entry::source`], a locked
-/// package's is `source` in `lvpm.lock`.
-pub fn index_repo(source: &str) -> Option<&str> {
-    source.strip_prefix(INDEX_SCHEME)
+/// The repo a git host's release entry comes from: a GitHub or a GitLab
+/// dependency's. `None` for any other, an index entry's included.
+pub fn git_repo(entry: &Entry) -> Option<RepoRef> {
+    RepoRef::from_source(&entry.source)
+}
+
+/// The index repo a source string names, when it is that of an entry a
+/// community index listed (see [`INDEX_SCHEME`]), on GitHub or GitLab; `None`
+/// for any other. The one place that reads the scheme: an entry's is
+/// [`Entry::source`], a locked package's is `source` in `lvpm.lock`.
+pub fn index_repo(source: &str) -> Option<RepoRef> {
+    RepoRef::from_index_source(source)
 }
 
 /// The repo (`owner/repo`) whose attestation `entry` is checked against: the
-/// repo of a GitHub dependency, or the publisher a community index entry names.
-/// `None` for an entry nobody attests.
+/// repo of a GitHub dependency, or the GitHub publisher a community index
+/// entry names. `None` for an entry nobody attests, a GitLab one's included.
 pub fn attesting_repo(entry: &Entry) -> Option<&str> {
-    let publisher = entry.index_pin.as_ref().map(|pin| pin.publisher.as_str());
+    let publisher = (entry.index_pin.as_ref())
+        .filter(|pin| pin.host == GitHostKind::GitHub)
+        .map(|pin| pin.publisher.as_str());
     github_repo(entry).or(publisher)
 }
 
@@ -517,18 +549,19 @@ pub struct OciFeed {
     pub pinned: Vec<String>,
 }
 
-/// A community index repo, `github:owner/repo`, from `[sources]`.
+/// A community index repo, `github:owner/repo` or a `gitlab:` project, from
+/// `[sources]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexFeed {
-    pub owner: String,
-    pub repo: String,
+    pub repo: RepoRef,
 }
 
 impl IndexFeed {
     /// The [`Entry::source`] of what this index lists, with the repo spelled as
-    /// the manifest spells it: `github-index:owner/repo`.
+    /// the manifest spells it: `github-index:owner/repo`,
+    /// `gitlab-index:https://host/path`.
     pub fn source(&self) -> String {
-        format!("{INDEX_SCHEME}{}/{}", self.owner, self.repo)
+        self.repo.index_source()
     }
 }
 
@@ -569,7 +602,7 @@ pub fn split_sources(
     for (name, feed) in sources {
         match feed {
             Feed::Hosted(folder) => remotes.push(Remote::Hosted(folder)),
-            Feed::Index { owner, repo } => remotes.push(Remote::Index(IndexFeed { owner, repo })),
+            Feed::Index(repo) => remotes.push(Remote::Index(IndexFeed { repo })),
             // Read from the project's folder: see `path_sources`.
             Feed::Path(_) => {}
             Feed::Oci(url) => {
@@ -997,9 +1030,8 @@ impl IndexAsk<'_> {
         };
         let mut found = (self.parse)(key, &text).map_err(|error| {
             anyhow::anyhow!(
-                "packages/{key}.toml in {GITHUB_SCHEME}{}/{} does not parse: {error:#}",
-                feed.owner,
-                feed.repo
+                "packages/{key}.toml in {} does not parse: {error:#}",
+                feed.source().replacen("-index:", ":", 1)
             )
         })?;
         label(&mut found, source);
@@ -1477,12 +1509,13 @@ mod tests {
         assert_eq!(index_repo(&entry.source), None);
 
         entry.source = "github-index:o/idx".into();
-        assert_eq!(index_repo(&entry.source), Some("o/idx"));
+        assert_eq!(index_repo(&entry.source), Some(RepoRef::github("o/idx")));
         assert_eq!(index_repo("github:o/idx"), None);
         assert_eq!(attesting_repo(&entry), None);
         entry.index_pin = Some(IndexPin {
             sha256: "ab".repeat(32),
             publisher: "someone/Serializer".into(),
+            host: crate::git_host::GitHostKind::GitHub,
         });
         assert_eq!(attesting_repo(&entry), Some("someone/Serializer"));
         // A hosted feed's entry has nobody to ask.
@@ -2171,8 +2204,7 @@ Package.URL=bar-3.0.vip
         );
         seed_feed(&cache, SOURCES[1].0, "");
         let listed = IndexFeed {
-            owner: "o".to_string(),
-            repo: "r".to_string(),
+            repo: crate::git_host::RepoRef::github(&format!("{}/{}", "o", "r")),
         };
         let fetch = |_: &IndexFeed, key: &str| {
             Ok(match key {
@@ -2365,9 +2397,11 @@ Package.URL=bar-3.0.vip
 
     #[test]
     fn an_index_source_is_split_out_in_sources_order_and_is_no_hosted_folder() {
-        let index = |owner: &str, repo: &str| Feed::Index {
-            owner: owner.to_string(),
-            repo: repo.to_string(),
+        let index = |owner: &str, repo: &str| {
+            Feed::Index(crate::git_host::RepoRef::github(&format!(
+                "{}/{}",
+                owner, repo
+            )))
         };
         let sources = vec![
             ("one".to_string(), index("o", "r")),
@@ -2378,8 +2412,7 @@ Package.URL=bar-3.0.vip
         assert!(registries.is_empty());
         let feed = |owner: &str, repo: &str| {
             Remote::Index(IndexFeed {
-                owner: owner.to_string(),
-                repo: repo.to_string(),
+                repo: crate::git_host::RepoRef::github(&format!("{}/{}", owner, repo)),
             })
         };
         assert_eq!(

@@ -9,7 +9,7 @@ pub mod build_app;
 pub mod check;
 pub mod community;
 pub mod env;
-mod github_index;
+mod git_host_index;
 pub mod hook_policy;
 pub mod hooks;
 pub mod index_files;

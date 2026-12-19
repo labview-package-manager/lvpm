@@ -32,7 +32,7 @@ pub(super) fn render(r: &mut Renderer, event: &Event) {
         Event::GitHubListed { name, repo, cached } => r.line(
             Stream::Err,
             &format!(
-                "{name}: listing releases of github.com/{repo}{}",
+                "{name}: listing releases of {repo}{}",
                 if *cached { " (cached)" } else { "" }
             ),
         ),
@@ -239,7 +239,7 @@ pub(super) fn error_for(error: &LockError, rerun: &str) -> String {
         ),
         LockError::PinnedNotListed { package, feed, .. } => {
             let searched = index::index_repo(feed)
-                .map(|repo| format!("; searched github:{repo}"))
+                .map(|repo| format!("; searched {}", repo.source()))
                 .unwrap_or_default();
             format!(
                 "{error}{searched}\n\
@@ -538,10 +538,16 @@ fn refused_text(refusals: &[AttestationRefusal], trusted_publishers: &[String]) 
         } = refusal;
         let from = match origin {
             Origin::GitHub { repo } => format!("github.com/{repo}"),
+            Origin::GitLab { project } => project.clone(),
             Origin::Oci { source } => source.clone(),
         };
         text.push_str("\n  ");
         text.push_str(&match kind {
+            Refusal::NoAttestation if matches!(origin, Origin::GitLab { .. }) => format!(
+                "{name} {version} from {from} has no attestation\n    \
+                 hint: GitLab releases have no attestation lvpm can check; take the package \
+                 from a source [policy] can check"
+            ),
             Refusal::NoAttestation => format!(
                 "{name} {version} from {from} has no attestation\n    \
                  hint: ask the publisher to build with the lvpm release template"
@@ -557,7 +563,7 @@ fn refused_text(refusals: &[AttestationRefusal], trusted_publishers: &[String]) 
             ),
             Refusal::DoesNotVerify { cause } => {
                 let tampered = match origin {
-                    Origin::GitHub { .. } => "archive",
+                    Origin::GitHub { .. } | Origin::GitLab { .. } => "archive",
                     Origin::Oci { .. } => "manifest",
                 };
                 format!(
@@ -571,7 +577,7 @@ fn refused_text(refusals: &[AttestationRefusal], trusted_publishers: &[String]) 
             Refusal::CannotCheck { reason } => {
                 let repo = match origin {
                     Origin::GitHub { repo } => Some(repo.as_str()),
-                    Origin::Oci { .. } => None,
+                    Origin::GitLab { .. } | Origin::Oci { .. } => None,
                 };
                 let (said, hint) = not_checked(reason, repo);
                 format!(
@@ -879,7 +885,7 @@ mod tests {
         for cached in [false, true] {
             renderer.render(&Event::GitHubListed {
                 name: "pkg".into(),
-                repo: "o/r".into(),
+                repo: "github.com/o/r".into(),
                 cached,
             });
         }
@@ -1459,7 +1465,7 @@ mod tests {
                     package: "zeta".into(),
                 },
                 Fact::IndexSearched {
-                    repo: "o/idx".into(),
+                    repo: "github:o/idx".into(),
                 },
             ],
         }));

@@ -9,7 +9,7 @@
 //! and a removal carries the reason for it.
 
 use super::env::OpEnv;
-use super::github_index;
+use super::git_host_index;
 use super::hook_policy::HookAllow;
 use super::index_files::IndexFiles;
 use super::install::{
@@ -25,6 +25,7 @@ use crate::errors::{
     SyncError,
 };
 use crate::events::{Event, PackageRef, Phase, RemoveReason, SyncStep};
+use crate::git_host::RepoRef;
 use crate::index::{self, Entry, Index};
 use crate::install::{self, Manifest};
 use crate::lockfile::{self, LockedPackage, Lockfile};
@@ -895,7 +896,7 @@ pub fn fetch_locked(
             // A repo that cannot be read says why; a folder that is gone and a
             // feed that is down hold nothing.
             Err(why) => {
-                if matches!(source, Source::GitHub(..) | Source::Index(_)) {
+                if matches!(source, Source::Release(..) | Source::Index(_)) {
                     for search in asking {
                         search.unfetched = Some(Unfetched::plain(format!("{why:#}")));
                     }
@@ -1148,14 +1149,14 @@ impl<'a> Search<'a> {
     }
 }
 
-/// A place an archive may be: the repo of each GitHub dependency, whatever was
+/// A place an archive may be: the repo of each git host dependency, whatever was
 /// imported, each local folder, the public feeds and each hosted source of the
 /// project. They are asked one at a time, so that one that is gone does not hide
 /// what another holds.
 enum Source {
-    /// A package's own repo (name, `owner/repo`): the only source of that
-    /// package, and of no other.
-    GitHub(String, String),
+    /// A package's own repo on a git host: the only source of that package,
+    /// and of no other.
+    Release(String, RepoRef),
     Imported,
     Folder(PathBuf),
     /// A `[sources]` folder inside the project, read live.
@@ -1172,8 +1173,8 @@ enum Source {
 
 impl Source {
     fn all(env: &OpEnv, project: &Project) -> anyhow::Result<Vec<Source>> {
-        let mut sources: Vec<Source> = (project.github.iter())
-            .map(|(name, repo)| Source::GitHub(name.clone(), repo.clone()))
+        let mut sources: Vec<Source> = (project.git_deps().into_iter())
+            .map(|(name, repo)| Source::Release(name.to_string(), repo))
             .collect();
         sources.push(Source::Imported);
         let feeds = project.resolved_sources()?;
@@ -1204,8 +1205,7 @@ impl Source {
     fn answers_for(&self, project: &Project, locked: &LockedPackage) -> bool {
         let name = &locked.name;
         let pin = project.source_pin_of(name);
-        let listed =
-            || locked.digest.is_none() && !project.github.keys().any(|own| same_name(own, name));
+        let listed = || locked.digest.is_none() && !project.is_git_dep(name);
         // Whether the pin, if there is one, names a feed that `is` accepts.
         let pinned_to = |is: &dyn Fn(&Feed) -> bool| match pin {
             None => true,
@@ -1214,15 +1214,10 @@ impl Source {
                 .is_ok_and(|all| all.iter().any(|(n, feed)| n == pin && is(feed))),
         };
         match self {
-            Source::GitHub(own, _) => same_name(own, name),
+            Source::Release(own, _) => same_name(own, name),
             Source::Oci(feed) => locked.digest.is_some() && pin == Some(feed.name.as_str()),
             Source::Index(feed) => {
-                listed()
-                    && pinned_to(&|f| {
-                        matches!(f, Feed::Index { owner, repo }
-                            if owner.eq_ignore_ascii_case(&feed.owner)
-                                && repo.eq_ignore_ascii_case(&feed.repo))
-                    })
+                listed() && pinned_to(&|f| matches!(f, Feed::Index(repo) if *repo == feed.repo))
             }
             Source::Feed(url) => listed() && pinned_to(&|f| *f == Feed::Hosted(url.clone())),
             Source::Path(path) => {
@@ -1243,7 +1238,7 @@ impl Source {
         wanted: &[String],
     ) -> anyhow::Result<Index> {
         let (feeds, folders, defaults) = match self {
-            Source::GitHub(name, repo) => return github_entries(env, downloads, name, repo),
+            Source::Release(name, repo) => return release_entries(downloads, name, repo),
             Source::Index(feed) => return index_entries(env, feed, wanted),
             Source::Imported => (Vec::new(), Vec::new(), false),
             Source::Folder(dir) => (Vec::new(), vec![dir.clone()], false),
@@ -1288,7 +1283,7 @@ impl Source {
 /// What the community index `feed` lists under the `wanted` names.
 fn index_entries(env: &OpEnv, feed: &index::IndexFeed, wanted: &[String]) -> anyhow::Result<Index> {
     let remotes = [index::Remote::Index(feed.clone())];
-    let files = IndexFiles::open(&env.config.cache, &env.github, env.refresh)?;
+    let files = IndexFiles::open(&env.config.cache, &env.github, &env.gitlab, env.refresh)?;
     let fetch = |feed: &index::IndexFeed, key: &str| files.read(feed, key);
     let sources = index::SourceSet {
         extra: &remotes,
@@ -1301,16 +1296,11 @@ fn index_entries(env: &OpEnv, feed: &index::IndexFeed, wanted: &[String]) -> any
     index::load(cache, refresh, &sources, &env.oci, env.sink, &env.cancel)
 }
 
-/// The index of `name`'s files in the releases of `repo` that GitHub lists now.
-fn github_entries(
-    env: &OpEnv,
-    downloads: &Downloads,
-    name: &str,
-    repo: &str,
-) -> anyhow::Result<Index> {
-    let listing = downloads.releases(&env.github.api, repo, name, true)?;
+/// The index of `name`'s files in the releases of `repo` that its host lists now.
+fn release_entries(downloads: &Downloads, name: &str, repo: &RepoRef) -> anyhow::Result<Index> {
+    let listing = downloads.releases(repo, name, true)?;
     let entries = (listing.files.iter())
-        .map(|file| github_index::listed(name, repo, file))
+        .map(|file| git_host_index::listed(name, repo, file))
         .collect();
     Ok(Index { entries })
 }
@@ -2322,7 +2312,7 @@ vipm_package_builder = "*"
     #[test]
     fn a_repo_answers_for_its_own_package_whatever_its_case_and_no_other_source_does() {
         let (_, project) = github_project(&Scratch::new("github-answers"));
-        let repo = Source::GitHub("Alpha".into(), "o/r".into());
+        let repo = Source::Release("Alpha".into(), RepoRef::github("o/r"));
         let package = |name: &str| locked_as(name, "2.0", b"");
         assert!(repo.answers_for(&project, &package("alpha")));
         assert!(!repo.answers_for(&project, &package("beta")));
@@ -2354,8 +2344,7 @@ defaults = false
     fn an_index_answers_for_a_package_nothing_pins_elsewhere_whatever_the_case_of_its_line() {
         let index = |owner: &str, repo: &str| {
             Source::Index(index::IndexFeed {
-                owner: owner.into(),
-                repo: repo.into(),
+                repo: crate::git_host::RepoRef::github(&format!("{}/{}", owner, repo)),
             })
         };
         let alpha = locked_as("alpha", "2.0", b"");
@@ -2377,6 +2366,7 @@ defaults = false
             version: "1.0".into(),
             index: "github-index:o/r".into(),
             publisher: "a/x".into(),
+            host: crate::git_host::GitHostKind::GitHub,
         };
         let said = Unfetched::of_download(&refused.clone().into());
         assert_eq!((said.reason, said.in_full), (refused.to_string(), true));

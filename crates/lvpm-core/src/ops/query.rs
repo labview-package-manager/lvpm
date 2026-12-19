@@ -821,6 +821,7 @@ mod tests {
         listed.index_pin = Some(index::IndexPin {
             sha256: crate::cache::sha256_hex(b"bytes"),
             publisher: "someone/alpha".into(),
+            host: crate::git_host::GitHostKind::GitHub,
         });
         let why = archive_bytes(&env, &listed).unwrap_err();
         assert!(why.is::<crate::errors::IndexUrlRefused>(), "{why:#}");

@@ -623,7 +623,8 @@ pub enum Fact {
     /// adds it to a failure that names a package no source lists.
     OciExplicit { source: String },
     /// `package` is in no source, and the project has the community index
-    /// `repo` (`owner/repo`) among them: it was asked, and does not list it.
+    /// `repo` among them, as a source names it (`github:owner/repo`,
+    /// `gitlab:<project URL>`): it was asked, and does not list it.
     /// The solver never produces it: `ops::lock` adds it, as it adds
     /// [`Fact::OciExplicit`].
     IndexSearched { repo: String },
@@ -761,7 +762,7 @@ impl fmt::Display for Fact {
                 f,
                 "{package} is pinned to \"{source}\" ({feed}); {OTHER_SOURCES_IGNORED}"
             ),
-            Fact::IndexSearched { repo } => write!(f, "searched github:{repo}"),
+            Fact::IndexSearched { repo } => write!(f, "searched {repo}"),
             Fact::OciExplicit { source } => write!(
                 f,
                 "note: OCI source \"{source}\" is explicit; pin with index = \"{source}\""

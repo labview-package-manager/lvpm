@@ -43,6 +43,8 @@ fn is_login(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::git_host::{GitHostKind, RepoRef};
 
     #[test]
     fn only_what_a_login_can_be_is_asked_about() {

@@ -12,6 +12,7 @@ use super::lock::kept_of;
 use super::session::Downloads;
 use crate::errors::{AttestationRefusal, Cancelled, LockError, Origin, SignatureLookupFailure};
 use crate::events::{Event, PackageRef};
+use crate::git_host::GitHostKind;
 use crate::index::{self, Entry};
 use crate::lockfile::Lockfile;
 use crate::oci;
@@ -38,6 +39,16 @@ fn origin_of(entry: &Entry) -> Option<Origin> {
             repo: repo.to_string(),
         });
     }
+    let gitlab_publisher = (entry.index_pin.as_ref())
+        .filter(|pin| pin.host == GitHostKind::GitLab)
+        .map(|pin| pin.publisher_repo(&entry.source).repo);
+    let gitlab = (index::git_repo(entry))
+        .filter(|repo| repo.kind == GitHostKind::GitLab)
+        .map(|repo| repo.repo)
+        .or(gitlab_publisher);
+    if let Some(project) = gitlab {
+        return Some(Origin::GitLab { project });
+    }
     index::oci_reference(entry).map(|_| Origin::Oci {
         source: entry.source.clone(),
     })
@@ -48,6 +59,8 @@ fn origin_of(entry: &Entry) -> Option<Origin> {
 fn ask(downloads: &Downloads, origin: &Origin, entry: &Entry, sha: &str) -> Result<Outcome> {
     match origin {
         Origin::GitHub { repo } => Ok(downloads.attestation(repo, sha)),
+        // Nothing to ask: no call is made.
+        Origin::GitLab { .. } => Ok(Outcome::Unattested),
         Origin::Oci { .. } => downloads.oci_attestation(entry),
     }
 }
