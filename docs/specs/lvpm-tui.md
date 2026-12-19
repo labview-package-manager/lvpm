@@ -118,9 +118,11 @@ Decisions already made with the stakeholder:
 
 ### TUI state and rules
 
-- **Destination.** At start, the TUI resolves the destination with core's
+- **Destination.** At start, the TUI resolves the current target with core's
   resolution rules, the same ones the CLI uses, from the working directory:
-  the nearest venv, else a LabVIEW target. If an `lvpm.toml` has no venv
+  the nearest venv, else a LabVIEW target. Without a venv, that target is for
+  browsing installed state only; an install is refused with guidance to run
+  `lvpm install <name> --global`. If an `lvpm.toml` has no venv
   beside it, the TUI shows the project and offers *create venv* (choosing
   among detected LabVIEW versions ≥ the manifest's `labview`). The global
   targets stay selectable.

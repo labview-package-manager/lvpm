@@ -148,7 +148,7 @@ The user approved these on 2026-11-06, while reviewing the finished slice.
 - **AC10:** a test checks the template's keys line by line.
 - **AC7:** an `oci://user:pass@host/…` source is refused when sources are resolved.
 - **Wording corrections that follow ADR 7 (every OCI package is pinned):** AC8 says the private package "fails anonymously saying the registry refused the lookup", not "with the pin hint"; the Ambiguity Log answer for a `401`/`403` suggests `docker login`, not an `index =` pin.
-- **Listing text:** `lvpm catalog`, `lvpm info` and the TUI show core's plain listing text, without the publish hint that `lvpm lock` and `lvpm install` add.
+- **Listing text:** `lvpm search --all`, `lvpm info` and the TUI show core's plain listing text, without the publish hint that `lvpm lock` and `lvpm install` add.
 - **Moved tag:** a plain `lvpm lock` that finds a locked OCI version at another manifest digest fails and writes nothing; `lvpm lock --upgrade` accepts the new digest (see Lock).
 - **Feature files:** the scenarios live in `tests/features/build-slices/s7b-*.feature`.
 - **Deviation, unpinned transitive dependencies:** an OCI package's dependency that is pinned to no source is not an error with a pin hint. As for a package from a hosted source, lock warns `beta, required by alpha, is in no source` and records it as unresolved. Only a direct dependency that no source lists fails.

@@ -36,7 +36,7 @@ use std::sync::Arc;
     styles = help_styles(),
     name = "lvpm",
     version,
-    about = "Open-source package manager for LabVIEW packages (.lvpkg; reads .vip and .ogp) — proof of concept"
+    about = "Open-source package manager for LabVIEW packages (.lvpkg; reads .vip and .ogp)"
 )]
 struct Cli {
     /// Which LabVIEW version, e.g. 2026; a write into LabVIEW itself also needs --global. See `lvpm targets`.
@@ -266,8 +266,9 @@ impl SyncArgs {
 enum Cmd {
     /// Browse the catalog and install packages in a terminal user interface.
     ///
-    /// Installs go into the project's venv when run inside one, else into the
-    /// newest LabVIEW. It takes no options.
+    /// Installs go into the project's venv. Without a project venv, the TUI
+    /// refuses to install into LabVIEW and tells you to use `lvpm install
+    /// <name> --global`. It takes no options.
     Tui,
     /// List detected LabVIEW installations.
     Targets,

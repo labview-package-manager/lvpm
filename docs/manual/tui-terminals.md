@@ -15,12 +15,12 @@ cargo build -p lvpm
 ```
 
 `lvpm tui` takes no options. It reads the same
-settings and indexes as `lvpm`, and it picks its destination the way `lvpm`
-does with no flags: the nearest venv at or above the current directory, else
-the newest LabVIEW that `lvpm targets` lists. The header shows the destination.
+settings and indexes as `lvpm`. It installs into the nearest venv at or above
+the current directory. Without a project venv, it refuses to install into
+LabVIEW and prints the equivalent `lvpm install <name> --global` command.
 
-`i` installs into that destination. To keep your LabVIEW installation as it
-is, start `lvpm tui` inside a scratch project that has a venv:
+`i` installs into the venv. To try an install without changing your LabVIEW
+installation, start `lvpm tui` inside a scratch project that has a venv:
 
 ```bash
 mkdir %TEMP%\tui-test
