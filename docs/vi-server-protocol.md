@@ -213,7 +213,7 @@ it is **rank-ordered, not dense** — positions 143→154 span 11 tokens while i
 ### Arguments
 
 Every length below derives from one rule set — nothing has to stay a captured
-blob. `crates/lvpm-core/src/viserver.rs` generates all of it and pins each encoding
+blob. [lv-viserver](https://github.com/labview-package-manager/lv-viserver)'s `src/lib.rs` generates all of it and pins each encoding
 byte-for-byte against a capture of LabVIEW's own client.
 
 ```
@@ -327,7 +327,7 @@ header beyond what the element type already carries: strings keep their `u32`
 length, numerics are bare big-endian, Booleans one byte each. String and I32
 elements are captured; Dbl and Boolean array elements are derived from them
 and from the scalar descriptors in the same captures, and
-`numeric_arrays_reuse_the_string_array_framing` in `crates/lvpm-core/src/viserver.rs` pins that
+`numeric_arrays_reuse_the_string_array_framing` in [lv-viserver](https://github.com/labview-package-manager/lv-viserver) pins that
 derivation.
 
 #### More than one dimension
@@ -396,7 +396,7 @@ u32 slots | u32 flags | u32 types+data length | <return types as sent>
 The built-in log renders these only as `nAttrs=N`. The whole layout below was
 captured on 2026-11-26 from LabVIEW 2026 Q3's own client (a Property Node
 reading seven `Execution` properties of a VI, and a write of `Front Panel
-Window:Open`), and every read in `viserver.rs` is pinned to it:
+Window:Open`), and every read in lv-viserver is pinned to it:
 
 ```
 request: u32 refnum            the VI's; 0 for the Application

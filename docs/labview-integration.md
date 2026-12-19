@@ -198,7 +198,7 @@ LabVIEW; `lvpm refresh` does that step alone.
 ## VI Server
 
 The transport underneath relink and hooks is a typed VI Server TCP client
-(`viserver.rs`): no LabVIEWCLI, no ActiveX. It speaks the flattened-data
+(the [lv-viserver](https://github.com/labview-package-manager/lv-viserver) crate): no LabVIEWCLI, no ActiveX. It speaks the flattened-data
 formats (scalars, strings, paths, n-dimensional arrays, and variants with
 named attributes) and is documented in
 [docs/vi-server-protocol.md](vi-server-protocol.md). lvpm reads the
