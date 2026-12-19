@@ -240,7 +240,7 @@ Proposed:
 
 ### 13. Smaller items
 
-- `about` still says "proof of concept".
+- The old "proof of concept" qualifier has been removed from `about`.
 - `search` stops at 40 hits with no way to see more: add `--limit N`
   (`0` for all).
 - `lvpm` with no arguments prints help and exits 2. If the TUI ever becomes
