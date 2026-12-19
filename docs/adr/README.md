@@ -18,3 +18,4 @@ it.
 | [10](0010-the-lock-records-no-package-source.md) | `lvpm.lock` records no package source (format version 3) | Proposed |
 | [11](0011-the-model-for-local-packages.md) | Local packages: imports hide nothing, a `[sources]` entry can be a project folder, what the cache holds | Proposed |
 | [12](0012-a-venv-runs-an-allowed-post-install.md) | A venv runs an allowed PostInstall, and nothing else | Proposed |
+| [13](0013-shared-labview-crates-are-pinned-git-dependencies.md) | lv-viserver is a git dependency pinned to a commit, and pins lv-file-format; the linker reads PTH0 through its `Pth` | Proposed |

@@ -78,7 +78,7 @@ table stays outside the repository, under `target/`.
 
 ## LabVIEW VI Server wire protocol
 
-The TCP protocol spoken by [crates/lvpm-core/src/viserver.rs](crates/lvpm-core/src/viserver.rs) belongs to NI's
+The TCP protocol spoken by [lv-viserver](https://github.com/labview-package-manager/lv-viserver), which lvpm uses, belongs to NI's
 LabVIEW. NI publishes the VI Server *API* but not its wire format.
 The format documented in [docs/vi-server-protocol.md](docs/vi-server-protocol.md)
 was reconstructed for interoperability from two independent sources, both on

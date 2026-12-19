@@ -1,10 +1,10 @@
 //! A VI read as bytes, with no LabVIEW: the blocks of its RSRC container, the
-//! LabVIEW version it was saved in, and the `PTH0` path records that its
-//! linker tables and VI Server's wire format share.
+//! LabVIEW version it was saved in, and the `PTH0` path records of its linker
+//! tables. Those records are read through `lv_viserver::path`, which VI
+//! Server's wire format uses too.
 
-use anyhow::{Result, bail, ensure};
+use anyhow::Result;
 use std::collections::HashSet;
-use std::path::Path;
 
 /// Why a file's bytes could not be read as an RSRC container.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -270,194 +270,7 @@ pub fn llb_members(bytes: &[u8]) -> Result<Vec<String>, LinkerError> {
     }
 }
 
-/// Where a link's path starts.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Kind {
-    Absolute,
-    Relative,
-    /// Under a LabVIEW search root such as `<vilib>`; the root is not among
-    /// the components.
-    Symbolic(Root),
-    /// LabVIEW's "not a path".
-    NotAPath,
-    /// A kind this reader does not follow, as written: 3 is a UNC path.
-    Other(u16),
-}
-
-/// A symbolic path's root, as LabVIEW writes it between angle brackets.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Root {
-    ViLib,
-    UserLib,
-    InstrLib,
-    /// Any other `<...>`, as written, brackets included.
-    Other(String),
-}
-
-impl Root {
-    /// The root as LabVIEW writes it, brackets included.
-    pub fn text(&self) -> &str {
-        match self {
-            Root::ViLib => "<vilib>",
-            Root::UserLib => "<userlib>",
-            Root::InstrLib => "<instrlib>",
-            Root::Other(text) => text,
-        }
-    }
-
-    /// The folder of a LabVIEW installation (and of a venv package's `1/`
-    /// tree) that this root names. None for a root lvpm does not resolve.
-    pub fn folder(&self) -> Option<&'static str> {
-        match self {
-            Root::ViLib => Some("vi.lib"),
-            Root::UserLib => Some("user.lib"),
-            Root::InstrLib => Some("instr.lib"),
-            Root::Other(_) => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Component {
-    Name(String),
-    /// One folder up: an empty component of a relative path.
-    Up,
-}
-
-/// The path a `PTH0` record holds.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct LinkPath {
-    pub kind: Kind,
-    pub components: Vec<Component>,
-}
-
-impl LinkPath {
-    /// The path as this machine writes it. A drive letter, which LabVIEW
-    /// stores as a bare component, gets its colon back; a Linux path has one
-    /// root and no drives, so an absolute one is rooted again.
-    pub fn to_path_string(&self) -> String {
-        let mut parts: Vec<String> = Vec::new();
-        match &self.kind {
-            Kind::NotAPath => return "<Not A Path>".to_string(),
-            Kind::Symbolic(root) => parts.push(root.text().to_string()),
-            Kind::Absolute | Kind::Relative | Kind::Other(_) => {}
-        }
-        parts.extend(self.components.iter().map(|c| match c {
-            Component::Name(name) => name.clone(),
-            Component::Up => "..".to_string(),
-        }));
-        #[cfg(windows)]
-        {
-            if self.kind == Kind::Absolute
-                && let Some(first) = parts.first_mut()
-                && first.len() == 1
-                && first.chars().all(|c| c.is_ascii_alphabetic())
-            {
-                first.push(':');
-            }
-            parts.join("\\")
-        }
-        #[cfg(target_os = "linux")]
-        {
-            let rooted = matches!(self.kind, Kind::Absolute | Kind::Symbolic(_));
-            format!("{}{}", if rooted { "/" } else { "" }, parts.join("/"))
-        }
-    }
-}
-
-/// Read one flattened `PTH0` record from the start of `b`, and how many bytes
-/// it took. The inverse of [`encode_pth0`]:
-/// `"PTH0" | u32 length | u16 kind | u16 levels | pascal components`, where
-/// the components carry no padding. `kind` is 0 for an absolute path
-/// (symbolic when the first component is `<...>`), 1 for a relative one and 2
-/// for LabVIEW's "not a path"; any other is [`Kind::Other`].
-pub fn decode_pth0(b: &[u8]) -> Result<(LinkPath, usize)> {
-    let mut record = Cursor::at(b, 0);
-    let magic = record.take(4)?;
-    ensure!(magic == b"PTH0", "expected a PTH0 record, got {magic:02x?}");
-    let len = record.u32_usize()?;
-    ensure!(len >= 4, "PTH0 length {len} is too small");
-    let mut body = Cursor::at(record.take(len)?, 0);
-    let (kind, levels) = (body.u16()?, body.u16()?);
-    let used = record.pos;
-    if kind == 2 {
-        let path = LinkPath {
-            kind: Kind::NotAPath,
-            components: Vec::new(),
-        };
-        return Ok((path, used));
-    }
-    let mut names: Vec<String> = Vec::with_capacity(levels as usize);
-    for _ in 0..levels {
-        let n = body.take(1)?[0] as usize;
-        names.push(lv_name(body.take(n)?));
-    }
-    let (kind, names) = match (kind, names.split_first()) {
-        (0, Some((root, rest))) if root.starts_with('<') && root.ends_with('>') => {
-            let root = match root.as_str() {
-                "<vilib>" => Root::ViLib,
-                "<userlib>" => Root::UserLib,
-                "<instrlib>" => Root::InstrLib,
-                other => Root::Other(other.to_string()),
-            };
-            (Kind::Symbolic(root), rest.to_vec())
-        }
-        (0, _) => (Kind::Absolute, names),
-        (1, _) => (Kind::Relative, names),
-        (other, _) => (Kind::Other(other), names),
-    };
-    let relative = kind == Kind::Relative;
-    let components = names
-        .into_iter()
-        .map(|name| match name.is_empty() && relative {
-            true => Component::Up,
-            false => Component::Name(name),
-        })
-        .collect();
-    Ok((LinkPath { kind, components }, used))
-}
-
-/// Encode a path as LabVIEW's `PTH0` record.
-///
-/// The same structure appears inside a VI's `LIvi`/`LIbd` linker blocks, so this
-/// encoder serves both the wire protocol and any future offline path rewriting:
-/// `"PTH0" | u32 byte length | u32 component count | pascal components`, with an
-/// absolute Windows path contributing its drive letter as the first component.
-/// A Linux path is the same record without one: `/usr/local` is `usr`,
-/// `local` (verified against LabVIEW 2026 Q3 on Linux).
-pub(crate) fn encode_pth0(path: &Path) -> Result<Vec<u8>> {
-    let s = path.to_string_lossy().replace('/', "\\");
-    let mut parts: Vec<String> = Vec::new();
-    for (i, comp) in s.split('\\').filter(|c| !c.is_empty()).enumerate() {
-        // "C:" becomes the component "C".
-        if i == 0 && comp.len() == 2 && comp.ends_with(':') {
-            parts.push(comp[..1].to_string());
-        } else {
-            parts.push(comp.to_string());
-        }
-    }
-    if parts.is_empty() {
-        bail!("cannot encode empty path");
-    }
-
-    let mut components = Vec::new();
-    for p in &parts {
-        let bytes = p.as_bytes();
-        if bytes.len() > 255 {
-            bail!("path component too long for PTH0: {p:?}");
-        }
-        components.push(bytes.len() as u8);
-        components.extend_from_slice(bytes);
-    }
-
-    let mut out = Vec::with_capacity(components.len() + 16);
-    out.extend_from_slice(b"PTH0");
-    // Length covers the component count field plus the components themselves.
-    out.extend_from_slice(&((components.len() + 4) as u32).to_be_bytes());
-    out.extend_from_slice(&(parts.len() as u32).to_be_bytes());
-    out.extend_from_slice(&components);
-    Ok(out)
-}
+pub use lv_viserver::path::{Component, Kind, LinkPath, Root, decode_pth0, encode_pth0};
 
 #[cfg(test)]
 mod tests {
@@ -607,7 +420,7 @@ mod tests {
     }
 
     #[test]
-    fn a_unc_or_unknown_kind_is_kept_as_written_not_read_as_relative() {
+    fn a_unc_path_is_kept_as_written_not_read_as_relative() {
         let (path, _) = decode_pth0(&record(3, &["server", "share", "x.vi"])).unwrap();
         assert_eq!(path.kind, Kind::Other(3));
         assert_eq!(path.components[0], Component::Name("server".into()));
@@ -860,12 +673,5 @@ mod tests {
                 offset: record
             })
         );
-    }
-
-    #[test]
-    fn viserver_has_no_pth0_codec_of_its_own() {
-        let viserver = include_str!("viserver.rs");
-        assert!(!viserver.contains("fn encode_pth0"));
-        assert!(!viserver.contains("fn decode_pth0"));
     }
 }

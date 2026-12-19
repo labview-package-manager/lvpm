@@ -42,3 +42,4 @@
   - [10. The lock records no package source](adr/0010-the-lock-records-no-package-source.md)
   - [11. The model for local packages](adr/0011-the-model-for-local-packages.md)
   - [12. A venv runs an allowed PostInstall](adr/0012-a-venv-runs-an-allowed-post-install.md)
+  - [13. Shared LabVIEW crates are pinned git dependencies](adr/0013-shared-labview-crates-are-pinned-git-dependencies.md)

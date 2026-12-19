@@ -53,3 +53,4 @@ pub mod uninstall_shared_file;
 pub mod upgrade;
 pub mod venv;
 pub mod venv_overlay;
+pub mod viserver;

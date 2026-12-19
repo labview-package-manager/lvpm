@@ -24,6 +24,12 @@ const CORE_CRATE: &str = "lvpm-core";
 const CLI_CRATE: &str = "lvpm";
 /// The terminal UI crate, which builds on the core and not on the CLI.
 const TUI_CRATE: &str = "lvpm-tui";
+/// The VI Server wire protocol, in its own repository since #177.
+const VISERVER_CRATE: &str = "lv-viserver";
+const VISERVER_REPO: &str = "github.com/labview-package-manager/lv-viserver";
+/// The recorded tests that moved with the protocol into lv-viserver, whose
+/// own CI runs them.
+const VISERVER_TESTS: &str = "viserver::";
 
 fn cargo(args: &[&str]) -> Output {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
@@ -40,6 +46,7 @@ fn recorded_test_names() -> BTreeSet<String> {
         .lines()
         .filter_map(|line| line.strip_suffix(": test"))
         .filter(|name| cfg!(windows) || !WINDOWS_ONLY.contains(name))
+        .filter(|name| !name.starts_with(VISERVER_TESTS))
         .map(str::to_owned)
         .collect()
 }
@@ -273,5 +280,98 @@ fn the_vis_ship_beside_lvpm_and_not_inside_it() {
             !lvpm.windows(window.len()).any(|w| w == window),
             "lvpm holds a copy of {vi}"
         );
+    }
+}
+
+/// #177: the core takes the VI Server wire protocol from lv-viserver, a git
+/// dependency pinned to a commit (ADR 13).
+#[test]
+fn the_core_takes_the_vi_server_protocol_from_lv_viserver() {
+    // When the workspace's dependency graph is read.
+    let metadata = metadata();
+    let packages = workspace_packages(&metadata);
+    let core = reachable_from(&metadata, &packages[CORE_CRATE].id);
+
+    // Then the core depends on lv-viserver from its repository, at a commit.
+    let viserver: Vec<_> = metadata["packages"]
+        .as_array()
+        .expect("packages is a list")
+        .iter()
+        .filter(|package| package["name"] == VISERVER_CRATE)
+        .collect();
+    let [viserver] = viserver.as_slice() else {
+        panic!("{} {VISERVER_CRATE} packages", viserver.len());
+    };
+    assert!(
+        core.contains(viserver["id"].as_str().expect("an id")),
+        "{CORE_CRATE} does not use {VISERVER_CRATE}"
+    );
+    // A pin is a whole commit id: `...?rev=<40 hex>#<40 hex>` in the lock.
+    let source = viserver["source"].as_str().unwrap_or_default();
+    let rev = source
+        .strip_prefix(&format!("git+https://{VISERVER_REPO}?rev="))
+        .and_then(|rest| rest.split_once('#'))
+        .map(|(rev, _)| rev);
+    assert!(
+        rev.is_some_and(|rev| rev.len() == 40 && rev.chars().all(|c| c.is_ascii_hexdigit())),
+        "{VISERVER_CRATE} is not pinned to a commit: {source:?}"
+    );
+
+    // And it is no longer a crate of the workspace.
+    assert!(
+        !packages.keys().any(|name| name.contains("viserver")),
+        "a viserver crate in the workspace"
+    );
+}
+
+/// The non-test part of a source file: the text before its first
+/// `#[cfg(test)]`.
+fn without_tests(path: &Path) -> String {
+    let text = std::fs::read_to_string(path).unwrap();
+    text.split("#[cfg(test)]").next().unwrap_or("").to_owned()
+}
+
+/// #177: the core keeps finding and starting a LabVIEW; the wire is
+/// lv-viserver's.
+#[test]
+fn the_core_holds_no_vi_server_wire_protocol() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/lvpm-core/src");
+    let mut pending = vec![src];
+    let mut wire = Vec::new();
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let code = without_tests(&path);
+                // Opcodes, reply opcodes and type descriptor codes by their
+                // prefix, the wire's two central types by name.
+                let items = [
+                    "const OP_",
+                    "const RET_",
+                    "const TD_",
+                    "struct Connection",
+                    "enum LvValue",
+                ];
+                if items.iter().any(|item| code.contains(item)) {
+                    wire.push(path.display().to_string());
+                }
+            }
+        }
+    }
+    assert!(wire.is_empty(), "VI Server wire protocol in {wire:#?}");
+}
+
+/// #177: the linker reads paths through `lv_viserver::path`, which reads and
+/// writes PTH0 with lv-file-format's `Pth`. It only finds where each record
+/// starts. `linkfix.rs` still has a PTH0 codec of its own; moving linkfix onto
+/// lv-file-format is a later slice, since linkfix writes files.
+#[test]
+fn the_linker_has_no_pth0_codec_of_its_own() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let linker = without_tests(&root.join("crates/lvpm-core/src/linker.rs"));
+    for codec in ["fn encode_pth0", "fn decode_pth0"] {
+        assert!(!linker.contains(codec), "linker.rs has {codec}");
     }
 }
