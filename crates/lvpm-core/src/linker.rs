@@ -420,7 +420,7 @@ mod tests {
     }
 
     #[test]
-    fn a_unc_or_unknown_kind_is_kept_as_written_not_read_as_relative() {
+    fn a_unc_path_is_kept_as_written_not_read_as_relative() {
         let (path, _) = decode_pth0(&record(3, &["server", "share", "x.vi"])).unwrap();
         assert_eq!(path.kind, Kind::Other(3));
         assert_eq!(path.components[0], Component::Name("server".into()));

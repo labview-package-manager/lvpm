@@ -23,16 +23,19 @@ lvpm is a Cargo workspace:
 - `e2e/` checks lvpm against LabVIEW in NI's container images. Plain
   `cargo build` and `cargo test` skip it; `--workspace` includes it.
 
-Two crates live in their own repositories in the organization, pinned to a
-commit as git dependencies ([ADR 13](docs/adr/0013-shared-labview-crates-are-pinned-git-dependencies.md)):
+Two crates live in their own repositories in the organization, as git
+dependencies pinned to a commit ([ADR 13](docs/adr/0013-shared-labview-crates-are-pinned-git-dependencies.md)):
 
 - [lv-viserver](https://github.com/labview-package-manager/lv-viserver) is the
-  VI Server wire protocol. Core's `viserver.rs` re-exports it, and keeps finding
-  and starting a LabVIEW.
+  VI Server wire protocol. lvpm-core pins it; core's `viserver.rs` re-exports
+  it, and keeps finding and starting a LabVIEW.
 - [lv-file-format](https://github.com/labview-package-manager/lv-file-format)
-  reads LabVIEW's file formats. lvpm takes its PTH0 path codec from it.
+  reads LabVIEW's file formats. lv-viserver pins it, and the linker reads PTH0
+  paths through it (by way of `lv_viserver::path`). `linkfix.rs` still has its
+  own PTH0 code.
 
-A change to either goes into its repository first, and then lvpm bumps the pin.
+A change to either goes into its repository first. lvpm then bumps its
+lv-viserver pin, and a lv-file-format change reaches lvpm through lv-viserver.
 
 - Core operations live in `ops/`. Each takes an `OpEnv` and reports what it
   does as typed events (`events.rs`), which a front end words: the CLI in

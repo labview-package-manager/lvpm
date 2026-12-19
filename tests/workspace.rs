@@ -306,10 +306,15 @@ fn the_core_takes_the_vi_server_protocol_from_lv_viserver() {
         core.contains(viserver["id"].as_str().expect("an id")),
         "{CORE_CRATE} does not use {VISERVER_CRATE}"
     );
+    // A pin is a whole commit id: `...?rev=<40 hex>#<40 hex>` in the lock.
     let source = viserver["source"].as_str().unwrap_or_default();
+    let rev = source
+        .strip_prefix(&format!("git+https://{VISERVER_REPO}?rev="))
+        .and_then(|rest| rest.split_once('#'))
+        .map(|(rev, _)| rev);
     assert!(
-        source.starts_with(&format!("git+https://{VISERVER_REPO}?rev=")),
-        "{VISERVER_CRATE} comes from {source:?}"
+        rev.is_some_and(|rev| rev.len() == 40 && rev.chars().all(|c| c.is_ascii_hexdigit())),
+        "{VISERVER_CRATE} is not pinned to a commit: {source:?}"
     );
 
     // And it is no longer a crate of the workspace.
@@ -340,9 +345,12 @@ fn the_core_holds_no_vi_server_wire_protocol() {
                 pending.push(path);
             } else if path.extension().is_some_and(|e| e == "rs") {
                 let code = without_tests(&path);
+                // Opcodes, reply opcodes and type descriptor codes by their
+                // prefix, the wire's two central types by name.
                 let items = [
-                    "const OP_HELLO",
-                    "const TD_DBL",
+                    "const OP_",
+                    "const RET_",
+                    "const TD_",
                     "struct Connection",
                     "enum LvValue",
                 ];

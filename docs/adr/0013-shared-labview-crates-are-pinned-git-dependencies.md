@@ -36,8 +36,9 @@ Neither crate is on crates.io.
 2. **PTH0 is read and written through lv-file-format's `Pth`.**
    `lv_viserver::path` gives a record its meaning for lvpm (`LinkPath`:
    symbolic roots, a relative path's up steps, a drive letter's colon).
-   lvpm-core's linker re-exports it. Neither lvpm nor lv-viserver writes or
-   parses PTH0 bytes itself.
+   lvpm-core's linker re-exports it. Neither the VI Server client nor the
+   linker writes or parses PTH0 bytes itself. `linkfix.rs` keeps its own
+   codec for now (see Consequences).
 3. **Both are git dependencies pinned with `rev`.** lvpm-core pins lv-viserver,
    and lv-viserver pins lv-file-format, with `default-features = false` (no
    `md5`).
