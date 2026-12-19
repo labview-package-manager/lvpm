@@ -267,6 +267,11 @@ async fn a_private_project(world: &mut CliWorld, path: String) {
     world.gitlab_fake().make_private(&path);
 }
 
+#[given("the GitLab fake sends downloads to object storage on <other gitlab>")]
+async fn downloads_go_to_object_storage(world: &mut CliWorld) {
+    world.gitlab_fake().use_object_storage();
+}
+
 #[given("the GitLab fake is stopped")]
 async fn the_fake_is_stopped(world: &mut CliWorld) {
     world.gitlab.fake = None;
@@ -366,11 +371,14 @@ async fn the_gitlab_token_is_set(world: &mut CliWorld) {
     world.sandbox.set_child_env("GITLAB_HOST", &host);
 }
 
-#[given("CI_JOB_TOKEN is the fake's job token and CI_SERVER_HOST names <gitlab>")]
+/// As GitLab CI sets them: the host name, and the port apart from it.
+#[given("CI_JOB_TOKEN is the fake's job token and CI_SERVER_HOST and CI_SERVER_PORT name <gitlab>")]
 async fn the_job_token_is_set(world: &mut CliWorld) {
     let host = world.gitlab_fake().host();
+    let (name, port) = host.rsplit_once(':').expect("the fake's host has a port");
     world.sandbox.set_child_env("CI_JOB_TOKEN", JOB_TOKEN);
-    world.sandbox.set_child_env("CI_SERVER_HOST", &host);
+    world.sandbox.set_child_env("CI_SERVER_HOST", name);
+    world.sandbox.set_child_env("CI_SERVER_PORT", port);
 }
 
 #[given("a fake glab that has the fake's token for <gitlab>")]

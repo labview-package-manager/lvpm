@@ -15,8 +15,12 @@
 use crate::cache::Cache;
 use crate::errors::GitHostFault;
 use anyhow::Result;
-use reqwest::blocking::Client;
+use reqwest::Url;
+use reqwest::blocking::{Client, Response};
+use reqwest::header::{HeaderMap, LOCATION};
 use std::fmt;
+use std::sync::OnceLock;
+use std::time::Duration;
 
 pub use crate::github::{Listing, ReleaseFile};
 
@@ -249,6 +253,71 @@ impl fmt::Debug for Credential {
     }
 }
 
+/// How many redirects a GET with a credential follows.
+const MAX_REDIRECTS: usize = 10;
+
+/// A GET of `url` with `headers` and `credential`, following redirects here
+/// instead of in reqwest, which drops only `Authorization` when a redirect
+/// leaves the host: a `JOB-TOKEN` would go on to it. The credential goes only
+/// to `url`'s own scheme, host and port; `headers` go on every hop. Past
+/// [`MAX_REDIRECTS`], or on a redirect with no usable `Location`, the
+/// redirect itself is the answer.
+pub(crate) fn get_with_credential(
+    url: &str,
+    headers: &HeaderMap,
+    credential: &Credential,
+    timeout: Duration,
+) -> reqwest::Result<Response> {
+    let client = unredirected()?;
+    let origin = Url::parse(url).ok();
+    let mut next = url.to_string();
+    let mut hops = 0;
+    loop {
+        let own = (origin.as_ref())
+            .zip(Url::parse(&next).ok())
+            .is_some_and(|(origin, here)| same_origin(origin, &here));
+        let mut request = client.get(&next).headers(headers.clone()).timeout(timeout);
+        if own {
+            request = request.header(credential.header, &credential.value);
+        }
+        let response = request.send()?;
+        if !response.status().is_redirection() || hops == MAX_REDIRECTS {
+            return Ok(response);
+        }
+        let target = (response.headers().get(LOCATION))
+            .and_then(|location| location.to_str().ok())
+            .and_then(|location| response.url().join(location).ok())
+            .filter(|target| matches!(target.scheme(), "http" | "https"));
+        let Some(target) = target else {
+            return Ok(response);
+        };
+        next = target.to_string();
+        hops += 1;
+    }
+}
+
+/// The client [`get_with_credential`] sends with: it follows no redirect.
+fn unredirected() -> reqwest::Result<Client> {
+    static CLIENT: OnceLock<Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client.clone());
+    }
+    let client = Client::builder()
+        .user_agent(concat!("lvpm/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    Ok(CLIENT.get_or_init(|| client).clone())
+}
+
+/// Whether `a` and `b` have one scheme, host and port.
+fn same_origin(a: &Url, b: &Url) -> bool {
+    let host = |url: &Url| url.host_str().map(str::to_ascii_lowercase);
+    a.scheme() == b.scheme()
+        && host(a) == host(b)
+        && a.port_or_known_default() == b.port_or_known_default()
+}
+
 /// What the lock, the index reader and a download need of a git host.
 pub trait GitHost {
     /// The files of `name` in `repo`'s releases, from the cache unless
@@ -283,7 +352,8 @@ pub trait GitHost {
     fn is_release_file(&self, client: &Client, url: &str, publisher: &RepoRef) -> bool;
 
     /// The URL to download `url` (a release file of this host) from, and the
-    /// credential to send with it, which only this host's own address gets.
+    /// credential to send with it, which only this host's own address gets:
+    /// send it with [`get_with_credential`].
     fn download(&self, url: &str) -> (String, Option<Credential>);
 
     /// `error`, the failure of a download of `name` from `repo`, in the words
@@ -294,6 +364,24 @@ pub trait GitHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_origin_is_one_scheme_host_and_port() {
+        let url = |text: &str| Url::parse(text).unwrap();
+        let origin = url("https://GitLab.example.com/api/v4/projects/1");
+        assert!(same_origin(
+            &origin,
+            &url("https://gitlab.example.com:443/x")
+        ));
+        for other in [
+            "http://gitlab.example.com/x",
+            "https://gitlab.example.com:8443/x",
+            "https://storage.example.com/x",
+            "https://gitlab.example.com.evil.example/x",
+        ] {
+            assert!(!same_origin(&origin, &url(other)), "{other}");
+        }
+    }
 
     #[test]
     fn a_bare_path_is_a_project_on_gitlab_dot_com() {

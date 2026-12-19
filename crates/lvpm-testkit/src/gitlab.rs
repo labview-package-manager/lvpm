@@ -188,6 +188,9 @@ struct State {
     projects: Vec<Project>,
     /// Unix seconds: from now on every API request answers 429 until then.
     rate_limited_until: Option<u64>,
+    /// Whether API downloads answer 302 to the other host name, as an
+    /// instance with object storage sends them to the storage host.
+    object_storage: bool,
     uploads_issued: u64,
     log: Vec<GitLabRequest>,
 }
@@ -351,6 +354,13 @@ impl GitLabFake {
         state.project_mut(path).old_paths.push(old.to_string());
     }
 
+    /// From now on the API's upload and generic package downloads answer 302
+    /// to `/storage/...` on the other host name, as an instance with object
+    /// storage sends them to a storage host.
+    pub fn use_object_storage(&self) {
+        lock(&self.state).object_storage = true;
+    }
+
     /// From now on every API request answers 429 until `reset`, Unix seconds.
     pub fn limit_rate(&self, reset: u64) {
         lock(&self.state).rate_limited_until = Some(reset);
@@ -491,6 +501,13 @@ fn api(state: &State, request: &Request, host: &str, rest: &str, query: &str) ->
             Some(body) => response("200 OK", &[("Content-Type", "text/plain")], body),
             None => not_found("404 File Not Found"),
         },
+        ["uploads", secret, file] if state.object_storage => {
+            to_storage(host, &format!("{}/uploads/{secret}/{file}", project.id))
+        }
+        ["packages", "generic", package, version, file] if state.object_storage => to_storage(
+            host,
+            &format!("{}/generic/{package}/{version}/{file}", project.id),
+        ),
         ["uploads", secret, file] => {
             match project
                 .uploads
@@ -515,8 +532,44 @@ fn api(state: &State, request: &Request, host: &str, rest: &str, query: &str) ->
     }
 }
 
+/// A 302 from `host` to `/storage/{rest}` on the other host name.
+fn to_storage(host: &str, rest: &str) -> Vec<u8> {
+    let port = host.rsplit_once(':').map_or("", |(_, port)| port);
+    let other = match host.starts_with("127.0.0.1") {
+        true => format!("localhost:{port}"),
+        false => format!("127.0.0.1:{port}"),
+    };
+    let location = format!("http://{other}/storage/{rest}");
+    response("302 Found", &[("Location", &location)], b"")
+}
+
+/// A file object storage serves: `{id}/uploads/{secret}/{file}` or
+/// `{id}/generic/{package}/{version}/{file}`. It asks for no token.
+fn storage(state: &State, rest: &str) -> Vec<u8> {
+    let parts: Vec<&str> = rest.split('/').collect();
+    let found = match parts.as_slice() {
+        [id, "uploads", secret, file] => (state.find(id)).and_then(|index| {
+            state.projects[index]
+                .uploads
+                .get(&((*secret).to_string(), percent_decode(file)))
+        }),
+        [id, "generic", package, version, file] => (state.find(id)).and_then(|index| {
+            state.projects[index].generic.get(&(
+                (*package).to_string(),
+                (*version).to_string(),
+                percent_decode(file),
+            ))
+        }),
+        _ => None,
+    };
+    found.map_or_else(|| not_found("404 Not found"), |bytes| octets(bytes))
+}
+
 /// A web route: an upload by either of its paths, or a release permalink.
 fn web(state: &State, path: &str) -> Vec<u8> {
+    if let Some(rest) = path.strip_prefix("/storage/") {
+        return storage(state, rest);
+    }
     if let Some(rest) = path.strip_prefix("/-/project/") {
         let parts: Vec<&str> = rest.split('/').collect();
         if let [id, "uploads", secret, file] = parts.as_slice()

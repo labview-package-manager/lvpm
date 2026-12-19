@@ -8,13 +8,13 @@
 use crate::cache::{Cache, LocalEntry, sha256_hex};
 use crate::cancel::CancelToken;
 use crate::errors::{Cancelled, IndexFileTooLarge, IndexHashMismatch, IndexUrlRefused};
-use crate::git_host::{Credential, GitHostKind};
+use crate::git_host::{Credential, GitHostKind, get_with_credential};
 use crate::index::{self, Entry};
 use crate::oci::{Access, Oci};
 use anyhow::{Context, Result, ensure};
 use reqwest::StatusCode;
-use reqwest::blocking::{Client, RequestBuilder};
-use reqwest::header::{ACCEPT, HeaderMap};
+use reqwest::blocking::{Client, Response};
+use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
 use std::io::Read;
 use std::time::Duration;
 
@@ -236,9 +236,8 @@ fn download_once(
     what: &str,
     tries: &str,
 ) -> Result<Vec<u8>> {
-    let response = request(client, entry, access)
-        .send()
-        .with_context(|| format!("downloading {what}{tries}"))?;
+    let response =
+        send(client, entry, access).with_context(|| format!("downloading {what}{tries}"))?;
     if git_hosted(entry) && !response.status().is_success() {
         return Err(Rejected {
             status: response.status(),
@@ -319,22 +318,26 @@ pub fn oci_package(
     Ok(bytes)
 }
 
-/// The GET for an entry's archive. A credential goes only to a git host's
+/// How long one download may take, as [`Downloads`](crate::ops) allows.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// The GET of an entry's archive. A credential goes only to a git host's
 /// entry: a GitHub or GitLab release file, or a GitLab publisher's file an
 /// index lists. A feed entry and a GitHub index entry never get one, whatever
-/// `access` holds, and reqwest drops it when a redirect leaves the host.
-fn request(client: &Client, entry: &Entry, access: &Route) -> RequestBuilder {
+/// `access` holds. With a credential the redirects are followed by
+/// [`get_with_credential`], so it never leaves the host it was meant for.
+fn send(client: &Client, entry: &Entry, access: &Route) -> reqwest::Result<Response> {
     if !git_hosted(entry) {
-        return client.get(&entry.url);
+        return client.get(&entry.url).send();
     }
-    let request = client.get(access.url.as_deref().unwrap_or(&entry.url));
-    let request = match index::github_repo(entry) {
-        Some(_) => request.header(ACCEPT, "application/octet-stream"),
-        None => request,
-    };
+    let url = access.url.as_deref().unwrap_or(&entry.url);
+    let mut headers = HeaderMap::new();
+    if index::github_repo(entry).is_some() {
+        headers.insert(ACCEPT, HeaderValue::from_static("application/octet-stream"));
+    }
     match &access.credential {
-        Some(credential) => request.header(credential.header, &credential.value),
-        None => request,
+        Some(credential) => get_with_credential(url, &headers, credential, DOWNLOAD_TIMEOUT),
+        None => client.get(url).headers(headers).send(),
     }
 }
 

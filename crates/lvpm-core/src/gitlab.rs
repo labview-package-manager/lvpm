@@ -17,14 +17,16 @@
 use crate::cache::{Cache, SourceState};
 use crate::errors::{GitHostError, GitHostFault};
 use crate::fetch::Rejected;
-use crate::git_host::{Credential, GitHost, GitHostKind, Listing, ReleaseFile, RepoRef, host_of};
+use crate::git_host::{
+    Credential, GitHost, GitHostKind, Listing, ReleaseFile, RepoRef, get_with_credential, host_of,
+};
 use crate::github::TokenSource;
 use crate::github::release_file;
 use crate::version::Version;
 use anyhow::{Result, anyhow};
 use reqwest::StatusCode;
-use reqwest::blocking::{Client, RequestBuilder};
-use reqwest::header::{HeaderMap, USER_AGENT};
+use reqwest::blocking::{Client, Response};
+use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -107,11 +109,15 @@ impl GitLab {
         {
             return Some((bearer(&token), TokenSource::GitLabToken));
         }
+        // The bare host name is the CI's instance only on the default port:
+        // `gitlab.example.com` is not `gitlab.example.com:8443`.
         let ci_host = var("CI_SERVER_HOST");
+        let ci_port = var("CI_SERVER_PORT");
         let ci_with_port = (ci_host.clone())
-            .zip(var("CI_SERVER_PORT"))
+            .zip(ci_port.clone())
             .map(|(h, p)| format!("{h}:{p}"));
-        if (names(ci_host) || names(ci_with_port))
+        let bare = ci_host.filter(|_| ci_port.as_deref().is_none_or(|port| port == "443"));
+        if (names(bare) || names(ci_with_port))
             && let Some(token) = var("CI_JOB_TOKEN")
         {
             let credential = Credential {
@@ -124,23 +130,28 @@ impl GitLab {
         Some((bearer(&token), TokenSource::GlabToken))
     }
 
-    /// A GET of `url` on `repo`'s host, with its token.
-    fn request(&self, client: &Client, url: &str) -> RequestBuilder {
-        let request = client
-            .get(url)
-            .header(USER_AGENT, concat!("lvpm/", env!("CARGO_PKG_VERSION")))
-            .timeout(REQUEST_TIMEOUT);
+    /// A GET of `url`, with the token of its host; a redirect off that host
+    /// does not take the token along (see [`get_with_credential`]).
+    fn send(&self, client: &Client, url: &str) -> reqwest::Result<Response> {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            USER_AGENT,
+            HeaderValue::from_static(concat!("lvpm/", env!("CARGO_PKG_VERSION"))),
+        );
         match self.token(host_of(url)) {
-            Some((credential, _)) => request.header(credential.header, credential.value),
-            None => request,
+            Some((credential, _)) => {
+                get_with_credential(url, &headers, &credential, REQUEST_TIMEOUT)
+            }
+            None => (client.get(url).headers(headers))
+                .timeout(REQUEST_TIMEOUT)
+                .send(),
         }
     }
 
     /// One API call: the body and the headers, or the fault its status is.
     fn get(&self, client: &Client, url: &str) -> Result<(Vec<u8>, HeaderMap), GitHostFault> {
         let response = self
-            .request(client, url)
-            .send()
+            .send(client, url)
             .map_err(|error| unreadable(error.to_string()))?;
         let (status, headers) = (response.status(), response.headers().clone());
         let mut body = Vec::new();
@@ -381,9 +392,12 @@ fn parse_link(base: &str, url: &str) -> Option<Link> {
         }),
         ["-", ..] | ["api", ..] => None,
         _ => {
+            // A project path has no `-` segment: `-/releases/.../uploads/...`
+            // is a permalink's file path, not an upload.
             if let Some(at) = parts.iter().position(|part| *part == "uploads")
                 && at >= 2
                 && parts.len() == at + 3
+                && !parts[..at].contains(&"-")
             {
                 let path = parts[..at].join("/");
                 let (secret, file) = (parts[at + 1], parts[at + 2]);
@@ -466,7 +480,9 @@ fn package_files(
         for link in &release.assets.links {
             match parse_link(repo.base(), &link.url) {
                 Some(link) => links.push(link),
-                None => foreign += 1,
+                // A same-host link in a form lvpm does not read is no other host's.
+                None if !host_of(&link.url).eq_ignore_ascii_case(repo.host()) => foreign += 1,
+                None => {}
             }
         }
         let names: Vec<&str> = links.iter().map(|link| link.file.as_str()).collect();
@@ -608,8 +624,9 @@ impl GitHost for GitLab {
         let fault = if let Some(rejected) = error.downcast_ref::<Rejected>() {
             let source = self.token(repo.host()).map(|(_, source)| source);
             failure(rejected.status, &rejected.headers, b"", source, unix_now())
-        } else if error.downcast_ref::<reqwest::Error>().is_some() {
-            unreadable(format!("{error:#}"))
+        } else if let Some(sent) = error.downcast_ref::<reqwest::Error>() {
+            // A redirect's signed storage URL is a grant: keep its query out.
+            unreadable(crate::github::without_query(format!("{error:#}"), sent))
         } else {
             return error;
         };
@@ -667,6 +684,15 @@ mod tests {
         .unwrap();
         assert_eq!(permalink.file, "pkg-1.vip");
         assert_eq!(permalink.project, ProjectKey::Path("a/b".into()));
+
+        // A permalink whose file path starts `uploads/` is still a permalink.
+        let under_uploads = parse_link(
+            BASE,
+            "https://gitlab.com/a/b/-/releases/v1/downloads/uploads/s/pkg-1.vip",
+        )
+        .unwrap();
+        assert_eq!(under_uploads.project, ProjectKey::Path("a/b".into()));
+        assert!(under_uploads.download.contains("/-/releases/v1/downloads/"));
     }
 
     #[test]
@@ -715,6 +741,23 @@ mod tests {
             Some(("Authorization", "Bearer g".into(), TokenSource::GlabToken))
         );
         assert_eq!(header("gitlab.com"), None);
+    }
+
+    #[test]
+    fn the_job_token_on_another_port_is_not_the_bare_hosts() {
+        let vars = |name: &str| match name {
+            "CI_JOB_TOKEN" => Some("job".to_string()),
+            "CI_SERVER_HOST" => Some("ci.example.com".to_string()),
+            "CI_SERVER_PORT" => Some("8443".to_string()),
+            _ => None,
+        };
+        let lab = GitLab::from_lookup(vars, |_| None);
+        assert_eq!(lab.token("ci.example.com"), None);
+        let (credential, source) = lab.token("ci.example.com:8443").unwrap();
+        assert_eq!(
+            (credential.header, source),
+            ("JOB-TOKEN", TokenSource::CiJobToken)
+        );
     }
 
     #[test]

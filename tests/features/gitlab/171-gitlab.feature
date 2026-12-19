@@ -131,10 +131,28 @@ Feature: GitLab as a source of packages and indexes (#171)
   Scenario: in GitLab CI the job token is used for the CI's own instance
     Given the GitLab project "acme/lv/motion" is private and has release "v2.1.0" with an upload "acme_motion-2.1.0.vip" labelled "pkg"
     And a project depending on "acme_motion" with gitlab "<gitlab>/acme/lv/motion" and version "*"
-    And CI_JOB_TOKEN is the fake's job token and CI_SERVER_HOST names <gitlab>
+    And CI_JOB_TOKEN is the fake's job token and CI_SERVER_HOST and CI_SERVER_PORT name <gitlab>
     When I run "lvpm lock"
     Then the command succeeds
     And every request the GitLab fake received on host "<gitlab>" carried the job token as "JOB-TOKEN"
+
+  Scenario: the job token does not follow a download to object storage on another host
+    Given the GitLab project "acme/lv/motion" is private and has release "v2.1.0" with an upload "acme_motion-2.1.0.vip" labelled "pkg"
+    And the GitLab fake sends downloads to object storage on <other gitlab>
+    And a project depending on "acme_motion" with gitlab "<gitlab>/acme/lv/motion" and version "*"
+    And CI_JOB_TOKEN is the fake's job token and CI_SERVER_HOST and CI_SERVER_PORT name <gitlab>
+    When I run "lvpm lock"
+    Then the command succeeds
+    And no request the GitLab fake received on host "<other gitlab>" carried a token
+
+  Scenario: GITLAB_TOKEN does not follow a download to object storage on another host
+    Given the GitLab project "acme/lv/motion" is private and has release "v2.1.0" with an upload "acme_motion-2.1.0.vip" labelled "pkg"
+    And the GitLab fake sends downloads to object storage on <other gitlab>
+    And a project depending on "acme_motion" with gitlab "<gitlab>/acme/lv/motion" and version "*"
+    And GITLAB_TOKEN is the fake's token and GITLAB_HOST names <gitlab>
+    When I run "lvpm lock"
+    Then the command succeeds
+    And no request the GitLab fake received on host "<other gitlab>" carried a token
 
   Scenario: glab's token is used when no variable is set
     Given the GitLab project "acme/lv/motion" is private and has release "v2.1.0" with an upload "acme_motion-2.1.0.vip" labelled "pkg"
@@ -178,6 +196,14 @@ Feature: GitLab as a source of packages and indexes (#171)
     And lvpm.lock takes "acme_motion" at version "2.1.0"
     And lvpm.lock has the SHA-256 of the GitLab file "acme_motion-2.1.0.vip"
     And the GitLab fake read no file of "acme/lv/package-index" but "packages/acme_motion.toml"
+
+  Scenario: lvpm info shows a package a gitlab: index lists
+    Given the GitLab project "acme/lv/motion" has release "v2.1.0" with an upload "acme_motion-2.1.0.vip" labelled "pkg"
+    And the GitLab index "acme/lv/package-index" lists that file of "acme_motion" 2.1.0, published by "acme/lv/motion"
+    And a project with company = "gitlab:<gitlab>/acme/lv/package-index" in [sources] and "acme_motion" ">=2.0" as a plain dependency
+    When I run "lvpm info acme_motion"
+    Then the command succeeds
+    And stdout mentions "acme_motion" and "2.1.0"
 
   Scenario: a private index's file is downloaded with the publisher host's token
     Given the GitLab project "acme/lv/motion" is private and has release "v2.1.0" with an upload "acme_motion-2.1.0.vip" labelled "pkg"

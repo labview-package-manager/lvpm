@@ -8,6 +8,7 @@ use crate::config;
 use crate::errors::ListingFailures;
 use crate::events::Event;
 use crate::fetch;
+use crate::git_host::GitHostKind;
 use crate::index::{self, Entry, Import};
 use crate::install::{self, Manifest};
 use crate::paths;
@@ -193,8 +194,13 @@ pub fn info(env: &OpEnv, package: &str) -> Result<PackageInfo> {
 /// The archive of `entry`, downloaded into the cache unless it is on hand;
 /// a download says so first.
 fn archive_bytes(env: &OpEnv, entry: &Entry) -> Result<Vec<u8>> {
-    // Before the cache or a local file is read: an index's url is its own to write.
-    fetch::check_index_url(entry, &env.github.web_base())?;
+    // Before the cache or a local file is read: an index's url is its own to
+    // write. A GitLab publisher's url is checked through the API by the
+    // download, and only when the file is not cached (see `Downloads`).
+    let gitlab = (entry.index_pin.as_ref()).is_some_and(|pin| pin.host == GitHostKind::GitLab);
+    if !gitlab {
+        fetch::check_index_url(entry, &env.github.web_base())?;
+    }
     // No HTTP client is built when the cache already has it.
     if let Some(bytes) = fetch::on_hand(&Cache::open(&env.config.cache)?, entry)? {
         return Ok(bytes);
