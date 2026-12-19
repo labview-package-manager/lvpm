@@ -6,6 +6,9 @@
 //! relative to the VI file itself, so its first `Up` leaves the file. A
 //! `<vilib>`, `<userlib>` or `<instrlib>` one is looked for in the bound
 //! installation first, then in each venv package's `1/` tree. Existence is
+//! also searched under `Targets/**/vi.lib` below the bound installation for
+//! FPGA and RT target libraries. Discovery never crosses into another
+//! LabVIEW installation.
 //! what the file system says, or, for a link inside a file, that the file is
 //! there: an `.llb` has to list the member. An absolute link to a file that is
 //! not on this machine is counted, not reported, and so is one lvpm will not
@@ -445,12 +448,49 @@ fn link_problems(
     found
 }
 
+/// Discover `vi.lib` roots under the bound installation's `Targets` tree.
+/// This search never crosses into another LabVIEW installation.
+fn target_library_roots(installation: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries = entries.filter_map(|entry| entry.ok()).collect::<Vec<_>>();
+        entries.sort_by_key(|entry| entry.path());
+        for entry in entries {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                if path
+                    .file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("vi.lib"))
+                {
+                    out.push(path);
+                } else {
+                    walk(&path, out);
+                }
+            }
+        }
+    }
+
+    let targets = installation.join("Targets");
+    let mut roots = Vec::new();
+    walk(&targets, &mut roots);
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
 /// Where the places a symbolic link can lead are.
 struct Search {
     /// The folder of the LabVIEW the venv is bound to.
     installation: PathBuf,
     /// Whether it is on this machine.
     present: bool,
+    /// FPGA and RT `vi.lib` roots discovered below this installation's `Targets`.
+    target_roots: Vec<PathBuf>,
     /// Each venv package's `<pkg>/1` tree, in name order.
     packages: Vec<PathBuf>,
     /// The package each file an install record lists belongs to, by [`key`].
@@ -483,9 +523,11 @@ impl Search {
                 owners.insert(key(Path::new(file)), record.name.clone());
             }
         }
+        let target_roots = target_library_roots(&bound.target.path);
         Ok(Search {
             installation: bound.target.path.clone(),
             present: bound.target.path.is_dir(),
+            target_roots,
             packages,
             owners,
             llbs: RefCell::default(),
@@ -570,10 +612,28 @@ fn resolve(link: &LinkPath, vi: &Path, search: &Search) -> Resolved {
             let Some(folder) = root.folder() else {
                 return Resolved::NotChecked(Unchecked::Root(root.text().to_owned()));
             };
-            let places = std::iter::once(&search.installation).chain(&search.packages);
-            let held = places
-                .map(|place| join(place.join(folder), &link.components))
-                .find(|path| search.exists(path));
+            let installation = join(search.installation.join(folder), &link.components);
+            let held = search
+                .exists(&installation)
+                .then_some(installation)
+                .or_else(|| {
+                    (matches!(root, linker::Root::ViLib))
+                        .then(|| {
+                            search
+                                .target_roots
+                                .iter()
+                                .map(|target| join(target.clone(), &link.components))
+                                .find(|path| search.exists(path))
+                        })
+                        .flatten()
+                })
+                .or_else(|| {
+                    search
+                        .packages
+                        .iter()
+                        .map(|place| join(place.join(folder), &link.components))
+                        .find(|path| search.exists(path))
+                });
             match (held, search.present) {
                 (Some(path), _) => Resolved::File(path),
                 (None, true) => Resolved::NotFound,
@@ -1010,6 +1070,90 @@ mod tests {
     }
 
     #[test]
+    fn an_fpga_target_vilib_link_is_looked_for_below_targets() {
+        let sandbox = Sandbox::new("fpga-vilib-here", None);
+        sandbox
+            .put("UsesNi.vi", "UsesNi.vi")
+            .installed("Targets/FPGA/vi.lib/Utility/Get Current LV Bitness.vi");
+        let checked = sandbox.check();
+        assert_eq!((checked.vis, checked.findings.len()), (1, 0));
+        assert_eq!(checked.not_checked_total(), 0);
+    }
+
+    #[test]
+    fn an_rt_target_vilib_link_is_looked_for_below_targets() {
+        let sandbox = Sandbox::new("rt-vilib-here", None);
+        sandbox
+            .put("UsesNi.vi", "UsesNi.vi")
+            .installed("Targets/RT/vi.lib/Utility/Get Current LV Bitness.vi");
+        let checked = sandbox.check();
+        assert_eq!((checked.vis, checked.findings.len()), (1, 0));
+        assert_eq!(checked.not_checked_total(), 0);
+    }
+
+    #[test]
+    fn target_duplicate_relative_paths_are_resolved_deterministically() {
+        let dir = testing::scratch_dir("check-target-duplicate");
+        let mut search = search_in(&dir);
+        search.installation = dir.join("LabVIEW");
+        search.present = true;
+        let a = dir.join("LabVIEW/Targets/A/vi.lib");
+        let b = dir.join("LabVIEW/Targets/B/vi.lib");
+        for root in [&a, &b] {
+            std::fs::create_dir_all(root.join("Shared")).unwrap();
+            std::fs::write(root.join("Shared/Dep.vi"), "").unwrap();
+        }
+        search.target_roots = vec![a.clone(), b.clone()];
+        let vilib = link(Kind::Symbolic(linker::Root::ViLib), &["Shared", "Dep.vi"]);
+        assert_eq!(
+            resolve(&vilib, &dir.join("V.vi"), &search),
+            Resolved::File(a.join("Shared/Dep.vi"))
+        );
+    }
+
+    #[test]
+    fn target_discovery_stays_below_the_bound_installation() {
+        let dir = testing::scratch_dir("check-target-discovery");
+        let bound = dir.join("LabVIEW");
+        let other = dir.join("Other LabVIEW");
+        std::fs::create_dir_all(bound.join("Targets/FPGA/vi.lib")).unwrap();
+        std::fs::create_dir_all(other.join("Targets/RT/vi.lib")).unwrap();
+        assert_eq!(
+            target_library_roots(&bound),
+            vec![bound.join("Targets/FPGA/vi.lib")]
+        );
+    }
+
+    #[test]
+    fn target_vilib_precedes_a_package_but_not_other_symbolic_roots() {
+        let dir = testing::scratch_dir("check-target-precedence");
+        let mut search = search_in(&dir);
+        search.installation = dir.join("LabVIEW");
+        search.present = true;
+        let target = dir.join("LabVIEW/Targets/FPGA/vi.lib");
+        let package = dir.join("package/1");
+        std::fs::create_dir_all(target.join("Shared")).unwrap();
+        std::fs::create_dir_all(package.join("vi.lib/Shared")).unwrap();
+        std::fs::create_dir_all(package.join("user.lib/Shared")).unwrap();
+        std::fs::write(target.join("Shared/Dep.vi"), "").unwrap();
+        std::fs::write(package.join("vi.lib/Shared/Dep.vi"), "").unwrap();
+        std::fs::write(package.join("user.lib/Shared/Dep.vi"), "").unwrap();
+        search.target_roots = vec![target.clone()];
+        search.packages = vec![package.clone()];
+        let vi = dir.join("V.vi");
+        let vilib = link(Kind::Symbolic(linker::Root::ViLib), &["Shared", "Dep.vi"]);
+        assert_eq!(
+            resolve(&vilib, &vi, &search),
+            Resolved::File(target.join("Shared/Dep.vi"))
+        );
+        let userlib = link(Kind::Symbolic(linker::Root::UserLib), &["Shared", "Dep.vi"]);
+        assert_eq!(
+            resolve(&userlib, &vi, &search),
+            Resolved::File(package.join("user.lib/Shared/Dep.vi"))
+        );
+    }
+
+    #[test]
     fn a_vilib_file_missing_from_the_installation_is_a_broken_link() {
         let sandbox = Sandbox::new("vilib-gone", None);
         sandbox
@@ -1268,6 +1412,7 @@ mod tests {
         Search {
             installation: dir.join("LabVIEW"),
             present: dir.join("LabVIEW").is_dir(),
+            target_roots: Vec::new(),
             packages: Vec::new(),
             owners: HashMap::new(),
             llbs: RefCell::default(),

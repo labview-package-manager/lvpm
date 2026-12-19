@@ -1393,7 +1393,11 @@ by the same link is one finding.
 - **Links.** Every file a VI links to must be there. A relative link is read
   from the VI file's folder; a `..` moves up. `<vilib>`, `<userlib>` and
   `<instrlib>` links are looked for in the LabVIEW installation the venv is
-  bound to first, then in each venv package, as LabVIEW does. A link through an
+  bound to first, then in each venv package, as LabVIEW does. `<vilib>` links
+  are also matched by their complete relative path beneath each `vi.lib` root
+  discovered under that installation's `Targets` tree, for FPGA and RT target
+  libraries. Duplicate relative paths are checked in deterministic root order.
+  Discovery is restricted to the bound installation. A link through an
   `.llb` needs the `.llb` to exist and list that member. The path has to
   exist exactly: a file somewhere below an existing folder is not enough. A
   link below a file that is there leads into it (`Logger.lvclass/Logger.ctl`,
