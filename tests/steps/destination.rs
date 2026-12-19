@@ -127,11 +127,7 @@ async fn core_resolves_for_reading(world: &mut CliWorld) {
 fn resolve(world: &mut CliWorld, settle: impl FnOnce(&OpEnv) -> anyhow::Result<Destination>) {
     let state = &mut world.destination;
     let config = Config {
-        log_dir: Default::default(),
-        venv_title: Default::default(),
         cache: world.sandbox.cache_dir(),
-        hooks_run: Vec::new(),
-        local_sources: Vec::new(),
         venv_dir: PathBuf::from(VENV_DIR),
         ..Default::default()
     };

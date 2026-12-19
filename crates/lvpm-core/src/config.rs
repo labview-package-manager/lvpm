@@ -6,15 +6,79 @@
 #![allow(clippy::disallowed_methods)]
 
 use crate::paths;
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub(crate) const DEFAULT_VENV_DIR: &str = ".lv-venv";
 
-/// The keys `config set` and `config get` accept, as the errors list them.
-const SUPPORTED_KEYS: &str = "cache, ci, hooks.run, log.dir, sources.local, venv.dir, venv.title";
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SettingKind {
+    Path,
+    List,
+    Bool,
+    Enum,
+}
 
+#[derive(Debug, Clone, Copy)]
+struct Setting {
+    key: &'static str,
+    kind: SettingKind,
+}
+
+/// One description of every supported config setting.
+///
+/// Resolution, environment names, `config set`, `config get`, and supported-key
+/// errors use this table. Setting-specific file fields and parsing stay in
+/// `FileConfig` and the existing kind parsers.
+const SETTINGS: &[Setting] = &[
+    Setting {
+        key: "cache",
+        kind: SettingKind::Path,
+    },
+    Setting {
+        key: "ci",
+        kind: SettingKind::Bool,
+    },
+    Setting {
+        key: "hooks.run",
+        kind: SettingKind::List,
+    },
+    Setting {
+        key: "log.dir",
+        kind: SettingKind::Path,
+    },
+    Setting {
+        key: "sources.local",
+        kind: SettingKind::List,
+    },
+    Setting {
+        key: "venv.dir",
+        kind: SettingKind::Path,
+    },
+    Setting {
+        key: "venv.title",
+        kind: SettingKind::Enum,
+    },
+];
+
+fn setting(key: &str) -> Option<&'static Setting> {
+    SETTINGS.iter().find(|setting| setting.key == key)
+}
+
+fn supported_keys() -> String {
+    SETTINGS
+        .iter()
+        .map(|setting| setting.key)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Bare Rust type defaults for test construction.
+///
+/// This is not `config::load()`'s default configuration: `load()` supplies
+/// platform cache/log directories, `.lv-venv`, and other resolved defaults.
+/// Keep this type out of production code.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Config {
     /// Where downloaded indexes (and later, packages) are cached.
@@ -185,6 +249,13 @@ pub fn set(key: &str, values: &[String], cwd: &Path) -> Result<()> {
 }
 
 fn apply(file: &mut FileConfig, key: &str, values: &[String], cwd: &Path) -> Result<()> {
+    if matches!(
+        setting(key).map(|setting| setting.kind),
+        Some(SettingKind::Bool)
+    ) && values.len() != 1
+    {
+        bail!("`config set {key}` expects one value: true or false");
+    }
     match key {
         "cache" if values.len() == 1 => file.cache = Some(values[0].clone()),
         "ci" if values.len() == 1 => file.ci = Some(parse_bool("ci", &values[0])?),
@@ -219,7 +290,10 @@ fn apply(file: &mut FileConfig, key: &str, values: &[String], cwd: &Path) -> Res
             "`config set venv.title` expects one value: {}",
             TitlePosition::VALUES
         ),
-        _ => bail!("unknown config key {key:?}; supported keys: {SUPPORTED_KEYS}"),
+        _ => bail!(
+            "unknown config key {key:?}; supported keys: {}",
+            supported_keys()
+        ),
     }
     Ok(())
 }
@@ -237,7 +311,10 @@ pub fn get(cfg: &Config, key: &str) -> Result<Vec<String>> {
             .collect()),
         "venv.dir" => Ok(vec![cfg.venv_dir.to_string_lossy().into_owned()]),
         "venv.title" => Ok(vec![cfg.venv_title.as_str().to_string()]),
-        _ => bail!("unknown config key {key:?}; supported keys: {SUPPORTED_KEYS}"),
+        _ => bail!(
+            "unknown config key {key:?}; supported keys: {}",
+            supported_keys()
+        ),
     }
 }
 
@@ -364,12 +441,10 @@ mod tests {
         let env = |k: &str| (k == "LVPM_CONFIG_CI").then(|| "off".to_string());
         assert!(!resolve(&file, env).unwrap().ci);
         let bad = |k: &str| (k == "LVPM_CONFIG_CI").then(|| "maybe".to_string());
-        assert!(
-            resolve(&file, bad)
-                .unwrap_err()
-                .to_string()
-                .contains("expected true or false")
-        );
+        assert!(resolve(&file, bad)
+            .unwrap_err()
+            .to_string()
+            .contains("expected true or false"));
     }
 
     #[test]
@@ -525,6 +600,21 @@ mod tests {
         let encoded = toml::to_string_pretty(&file).unwrap();
         let decoded: FileConfig = toml::from_str(&encoded).unwrap();
         assert_eq!(decoded.sources.local, ["one", "two"]);
+    }
+
+    #[test]
+    fn every_setting_is_documented_in_usage() {
+        let usage = include_str!("../../../docs/usage.md");
+        for setting in SETTINGS {
+            assert!(
+                usage.contains(&format!(
+                    "LVPM_CONFIG_{}",
+                    setting.key.replace('.', "_").to_uppercase()
+                )),
+                "usage.md has no environment entry for {}",
+                setting.key
+            );
+        }
     }
 
     fn hooks_run(file: &FileConfig, env_value: Option<&str>) -> Vec<String> {
