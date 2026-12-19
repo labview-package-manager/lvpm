@@ -115,11 +115,7 @@ pub(crate) fn scratch_dir(tag: &str) -> PathBuf {
 /// hands every event to `sink`.
 pub(crate) fn env_on<'a>(sink: &'a dyn EventSink, cwd: &Path) -> OpEnv<'a> {
     let config = Config {
-        log_dir: Default::default(),
-        venv_title: Default::default(),
         cache: PathBuf::from("cache"),
-        hooks_run: Vec::new(),
-        local_sources: Vec::new(),
         venv_dir: PathBuf::from(".lv-venv"),
         ..Default::default()
     };

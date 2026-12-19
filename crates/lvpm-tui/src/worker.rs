@@ -292,11 +292,7 @@ mod tests {
     fn install_without_a_venv(targets: &[(f64, u8)]) -> (Outcome, bool) {
         let dir = tempfile::tempdir().unwrap();
         let config = Config {
-            log_dir: Default::default(),
-            venv_title: Default::default(),
             cache: dir.path().join("cache"),
-            hooks_run: Vec::new(),
-            local_sources: Vec::new(),
             venv_dir: ".lv-venv".into(),
             ..Default::default()
         };

@@ -48,3 +48,11 @@ Follow the Conventional Commit format and examples in `CONTRIBUTING.md`.
 Include a concise body summarizing the change and its user-visible impact;
 avoid repeating implementation details already clear from the diff. Add a
 `BREAKING CHANGE:` footer when a change breaks compatibility.
+
+## Config settings
+
+- Add each setting to `config.rs`'s `SETTINGS` table and to `Config`/`FileConfig`.
+- Keep resolution, `config set/get`, environment names, supported-key text, and
+  `docs/usage.md` based on that description.
+- Test `Config` literals use `..Default::default()` and list only values the test
+  sets or asserts. `Config::default()` is test-only, not `config::load()` defaults.
