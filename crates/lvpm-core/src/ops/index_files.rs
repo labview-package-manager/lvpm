@@ -1,8 +1,10 @@
 //! [`IndexFiles`]: the files of community index repos, as one run reads them.
 
 use crate::cache::Cache;
-use crate::errors::{GitHubFault, IndexRepoUnreachable};
+use crate::errors::{GitHostFault, IndexRepoUnreachable};
+use crate::git_host::{GitHost, GitHostKind};
 use crate::github::{self, GitHub};
+use crate::gitlab::GitLab;
 use crate::index::IndexFeed;
 use anyhow::Result;
 use reqwest::blocking::Client;
@@ -23,19 +25,26 @@ pub struct IndexFiles {
     client: Client,
     cache: Cache,
     github: GitHub,
+    gitlab: GitLab,
     refresh: bool,
     found: RefCell<HashSet<String>>,
 }
 
 impl IndexFiles {
-    /// Reads through the cache in \`cache\`, as \`github\` says.
-    pub fn open(cache: &Path, github: &GitHub, refresh: bool) -> Result<IndexFiles> {
+    /// Reads through the cache in \`cache\`, as \`github\` and \`gitlab\` say.
+    pub fn open(
+        cache: &Path,
+        github: &GitHub,
+        gitlab: &GitLab,
+        refresh: bool,
+    ) -> Result<IndexFiles> {
         Ok(IndexFiles {
             client: Client::builder()
                 .user_agent(concat!("lvpm/", env!("CARGO_PKG_VERSION")))
                 .build()?,
             cache: Cache::open(cache)?,
             github: github.clone(),
+            gitlab: gitlab.clone(),
             refresh,
             found: RefCell::default(),
         })
@@ -44,25 +53,26 @@ impl IndexFiles {
     /// The text of `packages/<key>.toml` in `feed`'s repo, or `None` when the
     /// repo has no such file.
     pub fn read(&self, feed: &IndexFeed, key: &str) -> Result<Option<String>> {
-        let repo = format!("{}/{}", feed.owner, feed.repo);
+        let repo = &feed.repo;
+        let host: &dyn GitHost = match repo.kind {
+            GitHostKind::GitHub => &self.github,
+            GitHostKind::GitLab => &self.gitlab,
+        };
         let path = format!("packages/{key}.toml");
-        let (api, auth) = (&self.github.api, &self.github.auth);
         let limit = github::MAX_ENTRY_BYTES;
         let (cache, client) = (&self.cache, &self.client);
-        let text =
-            github::contents_cached(cache, client, api, &repo, &path, auth, self.refresh, limit)?;
-        if text.is_none() && !self.found.borrow().contains(&repo) {
-            github::repo_visible(client, api, &repo, auth).map_err(|fault| {
-                IndexRepoUnreachable {
+        let text = host.read_file(cache, client, repo, &path, self.refresh, limit)?;
+        if text.is_none() && !self.found.borrow().contains(&repo.repo) {
+            host.repo_visible(client, repo)
+                .map_err(|fault| IndexRepoUnreachable {
                     index: feed.source(),
                     why: match fault {
                         // The fault's own words about "the releases" do not fit a repo.
-                        GitHubFault::Unreadable { cause } => cause,
+                        GitHostFault::Unreadable { cause } => cause,
                         other => other.to_string(),
                     },
-                }
-            })?;
-            self.found.borrow_mut().insert(repo);
+                })?;
+            self.found.borrow_mut().insert(repo.repo.clone());
         }
         Ok(text)
     }

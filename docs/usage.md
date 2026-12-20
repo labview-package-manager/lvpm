@@ -575,6 +575,71 @@ machine to check. Projects depend on the package under its `[project]` `name`.
 To give the package a name that projects find without knowing the repo, see
 [Publish to the community index](#publish-to-the-community-index).
 
+## GitLab dependencies
+
+A project can take one package from a GitLab project's releases, on gitlab.com
+or on your own instance:
+
+```toml
+[dependencies]
+acme_motion = { gitlab = "acme/lv/motion", version = ">=2.0" }
+acme_daq    = { gitlab = "https://gitlab.example.com/lv/daq", version = "*" }
+```
+
+What the manifest accepts, and which release links count, is in
+[manifest.md](https://github.com/labview-package-manager/lvpm/blob/main/docs/manifest.md#a-dependency-from-gitlab).
+The same commands call GitLab as call GitHub for a `github` line
+([above](#github-dependencies)).
+
+**The token.** lvpm looks for a token for each GitLab host it calls, and uses
+the first of these that applies:
+
+1. `GITLAB_TOKEN`, for the host `GITLAB_HOST` names, or for gitlab.com when
+   `GITLAB_HOST` is unset. `glab` reads the same two variables.
+2. In GitLab CI, `CI_JOB_TOKEN`, for the instance `CI_SERVER_HOST` names. It is
+   sent as `JOB-TOKEN` and sees only the projects the job's project is allowed
+   to see (the job token allowlist).
+3. What `glab config get token --host <host>` prints, after `glab auth login`.
+
+Without one, lvpm calls the API anonymously, which is enough for public
+projects. A private project needs a token with the `read_api` scope. The other
+tokens are sent as `Authorization: Bearer`. A token goes only to its own host:
+never to another instance, and never to a link or redirect to another host.
+It is never written to `lvpm.toml`, `lvpm.lock`, the cache or any message.
+
+**Rate limits.** GitLab answers `429` when the limit is used up. lvpm fails at
+once, names the project, and gives the time the limit resets. It never waits
+and retries.
+
+**Publishing a package.** Attach the file to the release as a **link**. A file
+dragged into the release notes is not a link, and lvpm does not find it. In
+GitLab CI, upload the file to the project's generic package registry and
+create the release with a link to it:
+
+```yaml
+release:
+  stage: deploy
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  rules:
+    - if: $CI_COMMIT_TAG
+  variables:
+    FILE: my_lib-${CI_COMMIT_TAG}.lvpkg
+    URL: ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/my_lib/${CI_COMMIT_TAG}/${FILE}
+  script:
+    - 'curl --fail --header "JOB-TOKEN: ${CI_JOB_TOKEN}" --upload-file "dist/${FILE}" "${URL}"'
+  release:
+    tag_name: $CI_COMMIT_TAG
+    description: my_lib $CI_COMMIT_TAG
+    assets:
+      links:
+        - name: $FILE
+          url: $URL
+```
+
+The job takes the tag as the version, so tag the release `1.2.0`, not
+`v1.2.0`. The file name must be `<name>-<version>.lvpkg` or `.vip`, as
+`lvpm build` writes it.
+
 ## Publish to the community index
 
 The community index is the repository
@@ -1649,6 +1714,14 @@ require, are fetched again.
   everything again. It drops imported packages and downloaded archives too.
 
 ### A github: source is a community index
+
+A `gitlab:` source works the same way: `company = "gitlab:acme/lv/package-index"`,
+or `"gitlab:https://gitlab.example.com/lv/package-index"` on your own
+instance. Its entry files name the publisher with `gitlab = "<project>"` in
+place of `github`, and a bare `group/project` there is on the index's own host.
+Each version's `url` must be a release link of that project. The file is
+downloaded with the token for the publisher's host, so the index and the
+packages can be private.
 
 A `[sources]` entry `github:<owner>/<repo>` is a community index: a GitHub
 repository with one `packages/<name>.toml` per package name, which lists where

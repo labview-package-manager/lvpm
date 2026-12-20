@@ -531,7 +531,13 @@ fn github_entry(fake: &GitHubFake) -> Entry {
 fn download(entry: &Entry, token: Option<&str>) -> anyhow::Result<Vec<u8>> {
     let cache_dir = tempfile::tempdir().unwrap();
     let cache = Cache::open(cache_dir.path()).unwrap();
-    fetch::package(&cache, &Client::new(), entry, || token, &CancelToken::new())
+    fetch::package(
+        &cache,
+        &Client::new(),
+        entry,
+        || fetch::Route::bearer(token),
+        &CancelToken::new(),
+    )
 }
 
 fn one_file() -> GitHubFake {

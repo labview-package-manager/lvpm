@@ -12,6 +12,7 @@ use crate::cancel::CancelToken;
 use crate::config::Config;
 use crate::events::{Event, EventSink};
 use crate::github::GitHub;
+use crate::gitlab::GitLab;
 use crate::index::{self, Index};
 use crate::oci::Oci;
 use crate::paths;
@@ -118,6 +119,8 @@ pub struct OpEnv<'a> {
     pub machine: Option<PathBuf>,
     /// The API GitHub dependencies are read from, and the token it is told.
     pub github: GitHub,
+    /// The tokens GitLab instances are called with.
+    pub gitlab: GitLab,
     /// The OCI registry client and the logins it holds. Anonymous until the
     /// front end installs credentials.
     pub oci: Arc<Oci>,
@@ -189,6 +192,7 @@ impl<'a> OpEnv<'a> {
             cancel: CancelToken::default(),
             machine: None,
             github: GitHub::default(),
+            gitlab: GitLab::default(),
             oci: Arc::new(Oci::default()),
             bare_year_warned: AtomicBool::new(false),
         }
@@ -289,7 +293,10 @@ impl<'a> OpEnv<'a> {
         if self.flags.prefix.is_some() || self.flags.global {
             let roots = self.flagged_roots()?;
             if intent == Intent::Write
-                && roots.target.as_ref().is_some_and(|target| target.year() >= 2027)
+                && roots
+                    .target
+                    .as_ref()
+                    .is_some_and(|target| target.year() >= 2027)
             {
                 #[cfg(windows)]
                 ensure!(
@@ -317,7 +324,10 @@ impl<'a> OpEnv<'a> {
                     .unwrap_or_default(),
             });
             if intent == Intent::Write
-                && roots.target.as_ref().is_some_and(|target| target.year() >= 2027)
+                && roots
+                    .target
+                    .as_ref()
+                    .is_some_and(|target| target.year() >= 2027)
             {
                 #[cfg(windows)]
                 ensure!(
@@ -627,7 +637,7 @@ impl<'a> OpEnv<'a> {
             .iter()
             .any(|remote| matches!(remote, index::Remote::Index(_)));
         let files = has_index
-            .then(|| IndexFiles::open(&self.config.cache, &self.github, self.refresh))
+            .then(|| IndexFiles::open(&self.config.cache, &self.github, &self.gitlab, self.refresh))
             .transpose()?;
         let fetch = |feed: &index::IndexFeed, key: &str| match &files {
             Some(files) => files.read(feed, key),

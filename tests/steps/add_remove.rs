@@ -1140,6 +1140,7 @@ fn group_entries(manifest: &str, group: &str) -> Vec<(String, String)> {
 #[then(regex = r#"^the command fails naming "(<[A-Z_]+>|--[\w-]+|[^"\[][^"]* [^"]*)"$"#)]
 async fn fails_naming_a_phrase(world: &mut CliWorld, said: String) {
     world.assert_failed();
+    let said = world.expand(&said);
     let printed = world.printed();
     assert!(printed.contains(&said), "{said:?} is not in:\n{printed}");
 }

@@ -8,7 +8,7 @@
 
 use super::attest::attest_archives;
 use super::env::OpEnv;
-use super::github_index;
+use super::git_host_index;
 use super::session::Downloads;
 use super::snapshot::restoring_on_failure;
 use super::sync::{Search, Unfetched};
@@ -512,7 +512,7 @@ pub fn check(env: &OpEnv) -> Result<(), LockError> {
 /// packages could not be listed, told apart from one that failed.
 ///
 /// Each GitHub dependency of `manifest`'s project is then taken from its repo
-/// instead of the feeds (see [`github_index`]): `previous` is the lock the run
+/// instead of the feeds (see [`git_host_index`]): `previous` is the lock the run
 /// starts from and `moving` says which of its versions may move. The caller
 /// passes the project as the run means it, an edit's included, in `manifest`.
 pub(super) fn load_index(
@@ -522,16 +522,17 @@ pub(super) fn load_index(
     moving: &Moving,
 ) -> Result<Index, LockError> {
     let mut wanted = super::env::wanted_names(manifest.map(|(_, project)| project), &[]);
-    // The GitHub dependencies are read first, so that what their files require
-    // is asked of the community indexes with the rest.
+    // The git host dependencies are read first, so that what their files
+    // require is asked of the community indexes with the rest.
     let github = match manifest {
-        // No GitHub dependency: no cache is opened for one.
-        Some((_, project)) if !project.github.is_empty() => {
+        // No git host dependency: no cache is opened for one.
+        Some((_, project)) if !project.git_deps().is_empty() => {
             let downloads = Downloads::open(env)?;
             let only = Index {
                 entries: Vec::new(),
             };
-            let read = github_index::with_github(env, &downloads, project, previous, moving, only)?;
+            let read =
+                git_host_index::with_git_hosts(env, &downloads, project, previous, moving, only)?;
             let required = read.entries.iter().flat_map(|entry| &entry.requires);
             wanted.extend(required.map(|requirement| requirement.name.clone()));
             Some((project, read))
@@ -550,8 +551,8 @@ pub(super) fn load_index(
             }
         })?;
     if let Some((project, read)) = github {
-        // A GitHub dependency comes from its repo and from nowhere else.
-        let own = |entry: &Entry| (project.github.keys()).any(|name| same_name(&entry.name, name));
+        // A git host dependency comes from its repo and from nowhere else.
+        let own = |entry: &Entry| project.is_git_dep(&entry.name);
         index.entries.retain(|entry| !own(entry));
         index.entries.extend(read.entries);
     }
@@ -700,7 +701,7 @@ fn note_later_sources(
                 wanted,
                 from,
                 pinned: None,
-            } if !(project.github.keys()).any(|name| same_name(name, package))
+            } if !project.is_git_dep(package)
                 && (project.tables().flat_map(|(_, entries)| entries))
                     .any(|(name, _)| same_name(name, package)) =>
             {
@@ -867,8 +868,8 @@ fn note_index_sources(mut conflict: Conflict, project: &Project) -> Conflict {
     }
     let feeds = project.resolved_sources().unwrap_or_default();
     let indexes = feeds.iter().filter_map(|(_, feed)| match feed {
-        Feed::Index { owner, repo } => Some(Fact::IndexSearched {
-            repo: format!("{owner}/{repo}"),
+        Feed::Index(repo) => Some(Fact::IndexSearched {
+            repo: repo.source(),
         }),
         _ => None,
     });
@@ -1100,10 +1101,10 @@ fn from_same_repo(previous: &Lockfile, package: &LockedPackage, entry: &Entry) -
             .is_some_and(|pin| pin.sha256.eq_ignore_ascii_case(&package.sha256));
     }
     match (
-        index::github_repo(entry),
-        previous.inputs.github_of(&package.name),
+        index::git_repo(entry),
+        previous.inputs.repo_of(&package.name),
     ) {
-        (Some(repo), was) => was.is_some_and(|was| was.eq_ignore_ascii_case(repo)),
+        (Some(repo), was) => was.is_some_and(|was| was == repo),
         (None, was) => was.is_none(),
     }
 }
@@ -1371,6 +1372,7 @@ mod tests {
         listed.index_pin = Some(crate::index::IndexPin {
             sha256: "ab".repeat(32),
             publisher: "o/r".into(),
+            host: crate::git_host::GitHostKind::GitHub,
         });
         let lock = lock_of(&[("pkg", "1.0")]);
         let kept = |sha256: &str| from_same_repo(&lock, &locked_pkg(sha256), &listed);
@@ -3621,7 +3623,7 @@ gamma = \"1.0\""
         assert_eq!(
             noted.facts[1..],
             [Fact::IndexSearched {
-                repo: "o/idx".into()
+                repo: "github:o/idx".into()
             }]
         );
         let other = Conflict {

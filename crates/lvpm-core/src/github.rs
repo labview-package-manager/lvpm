@@ -8,6 +8,10 @@
 //! reads the process environment: the front end hands [`GitHubAuth`] the lookup
 //! and the `gh` runner.
 
+use crate::cache::Cache;
+use crate::errors::GitHostFault;
+use crate::git_host::{Credential, GitHost, RepoRef};
+use reqwest::blocking::Client;
 use std::fmt;
 
 mod api;
@@ -19,6 +23,7 @@ mod membership;
 pub mod release_file;
 
 pub use api::{Listing, ReleaseFile, download_error, releases, releases_cached, without_query};
+pub(crate) use auth::run as run_for_token;
 pub use auth::{GitHubAuth, TokenSource, gh_auth_token};
 pub use contents::{MAX_ENTRY_BYTES, contents_cached, repo_visible};
 pub use membership::public_member;
@@ -57,6 +62,56 @@ impl Default for GitHub {
             auth: GitHubAuth::anonymous(),
             runner: gh::missing(),
         }
+    }
+}
+
+impl GitHost for GitHub {
+    fn releases(
+        &self,
+        cache: &Cache,
+        client: &Client,
+        repo: &RepoRef,
+        name: &str,
+        refresh: bool,
+    ) -> anyhow::Result<Listing> {
+        releases_cached(
+            cache, client, &self.api, &repo.repo, name, &self.auth, refresh,
+        )
+    }
+
+    fn read_file(
+        &self,
+        cache: &Cache,
+        client: &Client,
+        repo: &RepoRef,
+        path: &str,
+        refresh: bool,
+        limit: u64,
+    ) -> anyhow::Result<Option<String>> {
+        let (api, auth) = (&self.api, &self.auth);
+        contents_cached(cache, client, api, &repo.repo, path, auth, refresh, limit)
+    }
+
+    fn repo_visible(&self, client: &Client, repo: &RepoRef) -> Result<(), GitHostFault> {
+        repo_visible(client, &self.api, &repo.repo, &self.auth)
+    }
+
+    fn is_release_file(&self, _: &Client, url: &str, publisher: &RepoRef) -> bool {
+        crate::fetch::is_release_file(url, &self.web_base(), &publisher.repo)
+    }
+
+    /// A release asset's API URL, with the token: reqwest drops it when the
+    /// download redirects off the API's host.
+    fn download(&self, url: &str) -> (String, Option<Credential>) {
+        let credential = self.auth.token().map(|token| Credential {
+            header: "Authorization",
+            value: format!("Bearer {token}"),
+        });
+        (url.to_string(), credential)
+    }
+
+    fn download_error(&self, error: anyhow::Error, name: &str, repo: &RepoRef) -> anyhow::Error {
+        download_error(error, name, &repo.repo, &self.auth)
     }
 }
 

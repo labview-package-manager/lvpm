@@ -104,7 +104,12 @@ const NO_PROXY_ENV_VARS: &[&str] = &["NO_PROXY", "no_proxy"];
 
 /// `path` without the folders that hold a `gh`.
 fn path_without_gh(path: Option<std::ffi::OsString>) -> std::ffi::OsString {
-    let holds_gh = |dir: &PathBuf| ["gh", "gh.exe"].iter().any(|gh| dir.join(gh).is_file());
+    // `glab` too: a GitLab scenario must not get the user's own token from it.
+    let holds_gh = |dir: &PathBuf| {
+        ["gh", "gh.exe", "glab", "glab.exe"]
+            .iter()
+            .any(|gh| dir.join(gh).is_file())
+    };
     let kept = path
         .iter()
         .flat_map(std::env::split_paths)
@@ -513,6 +518,36 @@ impl Sandbox {
         let path = std::env::join_paths(path).expect("the gh directory joins PATH");
         self.set_child_env("PATH", &path.to_string_lossy());
         self.set_child_env("GH_TOKEN", FAKE_GH_TOKEN);
+    }
+
+    /// From now on, let the children reach a loopback GitLab fake past the
+    /// proxy, and find no `gh` or `glab` of the machine's.
+    pub fn use_gitlab(&self) {
+        for name in NO_PROXY_ENV_VARS {
+            self.set_child_env(name, "127.0.0.1,localhost");
+        }
+        let has_path = (self.child_env.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|(name, _)| name == "PATH");
+        if !has_path {
+            let path = path_without_gh(std::env::var_os("PATH"));
+            self.set_child_env("PATH", &path.to_string_lossy());
+        }
+    }
+
+    /// The directory of the scenario's fake `glab`.
+    pub fn glab_dir(&self) -> PathBuf {
+        self.root().join("glab")
+    }
+
+    /// From now on, run the children with the fake `glab` in front of a
+    /// system `PATH` that has no other.
+    pub fn use_fake_glab(&self) {
+        let system = path_without_gh(std::env::var_os("PATH"));
+        let path = std::iter::once(self.glab_dir()).chain(std::env::split_paths(&system));
+        let path = std::env::join_paths(path).expect("the glab directory joins PATH");
+        self.set_child_env("PATH", &path.to_string_lossy());
     }
 
     /// From now on, run the children with `DOCKER_CONFIG` at the scenario's

@@ -466,8 +466,9 @@ pub enum Event {
         position: usize,
         total: usize,
     },
-    /// The releases of a GitHub dependency's repo (`owner/repo`) were listed,
-    /// from GitHub or, when `cached`, from the cache.
+    /// The releases of a git host dependency's repo were listed, from the host
+    /// or, when `cached`, from the cache. `repo` is as a message names it:
+    /// `github.com/owner/repo`, or a GitLab project's URL.
     GitHubListed {
         name: String,
         repo: String,

@@ -203,6 +203,8 @@ struct Subject {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::git_host::{GitHostKind, RepoRef};
     use crate::github::GitHubAuth;
     use crate::github::gh::Runner;
     use serde_json::{Value, json};

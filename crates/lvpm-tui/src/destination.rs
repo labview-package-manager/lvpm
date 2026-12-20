@@ -4,6 +4,7 @@ use crate::worker::Park;
 use lvpm_core::config::Config;
 use lvpm_core::events::EventSink;
 use lvpm_core::github::GitHub;
+use lvpm_core::gitlab::GitLab;
 use lvpm_core::oci::Oci;
 use lvpm_core::ops::{Destination, OpEnv};
 use lvpm_core::target::LvTarget;
@@ -27,6 +28,8 @@ pub struct EnvBuilder {
     /// See [`OpEnv::github`]: the front end sets it from the process, and every
     /// job's environment shares its token.
     pub github: GitHub,
+    /// See [`OpEnv::gitlab`], likewise.
+    pub gitlab: GitLab,
     /// See [`OpEnv::oci`]: the front end sets it from the Docker config, and
     /// every job's environment shares its logins and tokens.
     pub oci: Arc<Oci>,
@@ -42,6 +45,7 @@ impl EnvBuilder {
             prefix: None,
             park: None,
             github: GitHub::default(),
+            gitlab: GitLab::default(),
             oci: Arc::default(),
         }
     }
@@ -61,6 +65,7 @@ impl EnvBuilder {
         env.refresh = refresh;
         env.machine = self.machine.clone();
         env.github = self.github.clone();
+        env.gitlab = self.gitlab.clone();
         env.oci = self.oci.clone();
         env
     }

@@ -8,6 +8,7 @@ use super::release_file;
 use crate::cache::{Cache, SourceState};
 use crate::errors::{GitHubError, GitHubFault};
 use crate::fetch::Rejected;
+use crate::git_host::{GitHostKind, RepoRef};
 use crate::version::Version;
 use anyhow::Result;
 use reqwest::StatusCode;
@@ -52,6 +53,9 @@ pub struct Listing {
     pub files: Vec<ReleaseFile>,
     /// How many drafts and pre-releases were left out.
     pub skipped: usize,
+    /// How many release links point to another host, which are not read:
+    /// GitLab's; GitHub serves every file itself.
+    pub foreign: usize,
     /// The releases came from the cache, not from GitHub.
     pub from_cache: bool,
 }
@@ -173,7 +177,7 @@ fn cached_releases(cache: &Cache, key: &str) -> Result<Option<Vec<Release>>> {
 fn github_error(name: &str, repo: &str, fault: GitHubFault) -> GitHubError {
     GitHubError {
         name: name.to_string(),
-        repo: repo.to_string(),
+        repo: Box::new(RepoRef::github(repo)),
         fault,
     }
 }
@@ -309,20 +313,29 @@ pub(super) fn failure(
     };
     match (status.as_u16(), token_source) {
         (429, _) => GitHubFault::RateLimited {
+            host: GitHostKind::GitHub,
             token_source,
             reset,
             now,
         },
         (403, _) if none_left || header("retry-after").is_some() => GitHubFault::RateLimited {
+            host: GitHostKind::GitHub,
             token_source,
             reset,
             now,
         },
-        (401, Some(token_source)) => GitHubFault::TokenRejected { token_source },
+        (401, Some(token_source)) => GitHubFault::TokenRejected {
+            host: GitHostKind::GitHub,
+            token_source,
+        },
         (401 | 403, _) => GitHubFault::Refused {
+            host: GitHostKind::GitHub,
             message: message_of(body).unwrap_or_else(|| status.to_string()),
         },
-        (404, _) => GitHubFault::NotFound { token_source },
+        (404, _) => GitHubFault::NotFound {
+            host: GitHostKind::GitHub,
+            token_source,
+        },
         (other, _) => unreadable(format!("HTTP {other}")),
     }
 }
@@ -436,12 +449,15 @@ fn package_files(
     Ok(Listing {
         files,
         skipped,
+        foreign: 0,
         from_cache,
     })
 }
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::git_host::{GitHostKind, RepoRef};
     #[test]
     fn a_failed_request_is_told_without_the_query_of_its_url() {
         // Nothing listens on port 1, so the request fails with its url attached.
@@ -498,11 +514,13 @@ mod tests {
         let json = br#"{"message":"Resource not accessible"}"#;
         let (gh, anon) = (Some(TokenSource::GhToken), None);
         let limited = |token_source, reset| GitHubFault::RateLimited {
+            host: GitHostKind::GitHub,
             token_source,
             reset,
             now: 7,
         };
         let refused = |message: &str| GitHubFault::Refused {
+            host: GitHostKind::GitHub,
             message: message.into(),
         };
         let table: Vec<Row> = vec![
@@ -550,6 +568,7 @@ mod tests {
                 b"",
                 gh,
                 GitHubFault::TokenRejected {
+                    host: GitHostKind::GitHub,
                     token_source: TokenSource::GhToken,
                 },
             ),
@@ -565,14 +584,20 @@ mod tests {
                 &[],
                 b"",
                 anon,
-                GitHubFault::NotFound { token_source: anon },
+                GitHubFault::NotFound {
+                    host: GitHostKind::GitHub,
+                    token_source: anon,
+                },
             ),
             (
                 404,
                 &[],
                 b"",
                 gh,
-                GitHubFault::NotFound { token_source: gh },
+                GitHubFault::NotFound {
+                    host: GitHostKind::GitHub,
+                    token_source: gh,
+                },
             ),
             (500, &[], b"", anon, unreadable("HTTP 500")),
             (503, &[], b"", gh, unreadable("HTTP 503")),

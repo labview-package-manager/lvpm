@@ -164,7 +164,11 @@ async fn the_pilot_b_project_with_a_closed_port(world: &mut CliWorld) {
 
 /// What a file called `file` holds when no scenario says: a package named by
 /// the file (`<name>-<version>.<ext>`), or its own name when it is not one.
-fn package_bytes(file: &str, inner: Option<(&str, &str)>, display_name: &str) -> Vec<u8> {
+pub(super) fn package_bytes(
+    file: &str,
+    inner: Option<(&str, &str)>,
+    display_name: &str,
+) -> Vec<u8> {
     package_bytes_needing(file, inner, display_name, "20.0")
 }
 
@@ -693,6 +697,7 @@ async fn the_manifest_has_no_pilot_b_line(world: &mut CliWorld) {
 
 #[then(regex = r#"^stderr names "([^"]+)"$"#)]
 async fn stderr_names(world: &mut CliWorld, said: String) {
+    let said = world.expand(&said);
     let stderr = &world.output().stderr;
     assert!(stderr.contains(&said), "{said:?} is not in:\n{stderr}");
 }
@@ -703,6 +708,7 @@ async fn stderr_names(world: &mut CliWorld, said: String) {
 #[then(regex = r##"^the command fails naming ("[^"\[][^"]*"(?:(?:, | and )"[^"]*")+)$"##)]
 async fn the_command_fails_naming(world: &mut CliWorld, quoted: String) {
     world.assert_failed();
+    let quoted = world.expand(&quoted);
     let report = world.printed();
     let part = Regex::new(r#""([^"]*)""#).expect("a pattern");
     let time = Regex::new(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$").expect("a pattern");

@@ -17,28 +17,38 @@ const GH_TIMEOUT: Duration = Duration::from_secs(10);
 /// What `gh auth token` may print before it is not a token.
 const MAX_OUTPUT_BYTES: u64 = 4096;
 
-/// Where the token came from, as an error text names it.
+/// Where the token came from, as an error text names it: GitHub's and
+/// GitLab's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenSource {
     GhToken,
     GitHubToken,
     GhAuthToken,
+    GitLabToken,
+    CiJobToken,
+    GlabToken,
 }
 
 impl TokenSource {
-    /// The environment variable the token is read from; `None` for `gh`.
-    fn variable(self) -> Option<&'static str> {
+    /// The environment variable the token is read from; `None` for a CLI.
+    pub(crate) fn variable(self) -> Option<&'static str> {
         match self {
             TokenSource::GhToken => Some("GH_TOKEN"),
             TokenSource::GitHubToken => Some("GITHUB_TOKEN"),
-            TokenSource::GhAuthToken => None,
+            TokenSource::GitLabToken => Some("GITLAB_TOKEN"),
+            TokenSource::CiJobToken => Some("CI_JOB_TOKEN"),
+            TokenSource::GhAuthToken | TokenSource::GlabToken => None,
         }
     }
 }
 
 impl fmt::Display for TokenSource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.variable().unwrap_or("gh auth token"))
+        let cli = match self {
+            TokenSource::GlabToken => "glab config get token",
+            _ => "gh auth token",
+        };
+        f.write_str(self.variable().unwrap_or(cli))
     }
 }
 
@@ -121,7 +131,7 @@ pub fn gh_auth_token() -> Option<String> {
 
 /// The standard output of `command` when it succeeds within `limit`. A token is
 /// a few dozen bytes: output past [`MAX_OUTPUT_BYTES`] is not one.
-fn run(command: &mut Command, limit: Duration) -> Option<String> {
+pub(crate) fn run(command: &mut Command, limit: Duration) -> Option<String> {
     // One byte over the cap tells a too-long output from one that fits.
     match process::run(command, None, limit, MAX_OUTPUT_BYTES + 1) {
         Ran::Exited {

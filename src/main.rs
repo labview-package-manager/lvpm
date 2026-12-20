@@ -7,6 +7,7 @@
 use lvpm_core::errors::EditError;
 use lvpm_core::events::{Event, EventSink, SyncStep};
 use lvpm_core::github::{GitHub, gh, gh_auth_token};
+use lvpm_core::gitlab::{GitLab, glab_token};
 use lvpm_core::manifest_edit::DependencyTable;
 use lvpm_core::oci::{Oci, logins};
 use lvpm_core::ops::build_app::VenvAppLauncher;
@@ -863,6 +864,7 @@ fn op_env<'a>(cli: &Cli, sink: &'a dyn EventSink) -> Result<OpEnv<'a>> {
     env.headless = env.config.ci;
     env.github = GitHub::from_lookup(|name| std::env::var(name).ok(), gh_auth_token)
         .with_gh_runner(gh::real_runner());
+    env.gitlab = GitLab::from_lookup(|name| std::env::var(name).ok(), glab_token);
     env.oci = Arc::new(Oci::with_credentials(logins::from_lookup(|name| {
         std::env::var_os(name)
     })?));

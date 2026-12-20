@@ -7,7 +7,9 @@ use lvpm_core::cache::Cache;
 use lvpm_core::cancel::CancelToken;
 use lvpm_core::community;
 use lvpm_core::config::Config;
+use lvpm_core::git_host::RepoRef;
 use lvpm_core::github::{GitHub, GitHubAuth, contents_cached};
+use lvpm_core::gitlab::GitLab;
 use lvpm_core::index::{self, Entry, IndexFeed, OciFeed, Remote, SourceSet};
 use lvpm_core::manifest_edit::DependencyTable;
 use lvpm_core::oci::Oci;
@@ -213,8 +215,7 @@ struct Setup<'a> {
 /// The community index repo of the fake.
 fn index_feed() -> IndexFeed {
     IndexFeed {
-        owner: "o".into(),
-        repo: "r".into(),
+        repo: RepoRef::github("o/r"),
     }
 }
 
@@ -237,7 +238,7 @@ impl<'a> Setup<'a> {
         let auth = GitHubAuth::anonymous();
         let api = self.fake.api_url();
         let fetch = |feed: &IndexFeed, key: &str| {
-            let repo = format!("{}/{}", feed.owner, feed.repo);
+            let repo = feed.repo.repo.clone();
             let path = format!("packages/{key}.toml");
             contents_cached(
                 &cache,
@@ -470,7 +471,7 @@ fn read_through_index_files(setup: &Setup, wanted: &[&str]) -> Read {
         api: setup.fake.api_url(),
         ..GitHub::default()
     };
-    let files = IndexFiles::open(setup.cache, &github, false).unwrap();
+    let files = IndexFiles::open(setup.cache, &github, &GitLab::default(), false).unwrap();
     setup.read_with(wanted, &|feed, key| files.read(feed, key))
 }
 
@@ -480,8 +481,7 @@ fn an_index_repo_that_is_not_there_fails_its_source_instead_of_listing_nothing()
     let dir = tempfile::tempdir().unwrap();
     let mut setup = Setup::new(&fake, dir.path());
     setup.remotes = vec![Remote::Index(IndexFeed {
-        owner: "o".into(),
-        repo: "typo".into(),
+        repo: RepoRef::github("o/typo"),
     })];
     let read = read_through_index_files(&setup, &["foo"]);
     assert_eq!(

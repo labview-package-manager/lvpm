@@ -19,6 +19,7 @@ pub mod ui;
 pub mod worker;
 
 use lvpm_core::github::{GitHub, gh, gh_auth_token};
+use lvpm_core::gitlab::{GitLab, glab_token};
 use lvpm_core::oci::{Oci, logins};
 use lvpm_core::{config, target};
 use ratatui::crossterm::event;
@@ -40,6 +41,7 @@ pub fn run() -> anyhow::Result<()> {
         destination::EnvBuilder::new(config, target::detect()?, std::env::current_dir()?);
     builder.github = GitHub::from_lookup(|name| std::env::var(name).ok(), gh_auth_token)
         .with_gh_runner(gh::real_runner());
+    builder.gitlab = GitLab::from_lookup(|name| std::env::var(name).ok(), glab_token);
     builder.oci = Arc::new(Oci::with_credentials(logins::from_lookup(|name| {
         std::env::var_os(name)
     })?));

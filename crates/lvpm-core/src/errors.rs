@@ -8,6 +8,7 @@
 //! the hint, so every front end would word it the same.
 
 use crate::events::{PackageRef, SyncStep};
+use crate::git_host::{GitHostKind, RepoRef};
 use crate::github::TokenSource;
 use crate::lockfile::StaleReason;
 use crate::manifest_edit::DependencyTable;
@@ -183,6 +184,9 @@ pub enum LockError {
 pub enum Origin {
     /// A release of this GitHub repository, `owner/repo`.
     GitHub { repo: String },
+    /// A release of this GitLab project, its URL: GitLab holds no attestation
+    /// lvpm can check.
+    GitLab { project: String },
     /// A package in this OCI source: its `oci://<registry>/<prefix>` URL.
     Oci { source: String },
 }
@@ -230,15 +234,26 @@ pub struct IndexFileTooLarge {
 /// index's, and unchecked.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "the file of {name} {version} from {index} is not in the releases of {publisher}; fix: the index must list a url under github.com/{publisher}/releases/download/"
+    "the file of {name} {version} from {index} is not in the releases of {publisher}; fix: the index must list a url {}", where_releases_are(*.host, publisher)
 )]
 pub struct IndexUrlRefused {
     pub name: String,
     pub version: String,
-    /// The index, `github-index:owner/repo`.
+    /// The index, `github-index:owner/repo` or `gitlab-index:<project URL>`.
     pub index: String,
-    /// The `owner/repo` the entry file names as the package's owner.
+    /// The repo the entry file names as the package's owner: `owner/repo`, or
+    /// a GitLab project's URL.
     pub publisher: String,
+    /// Which host the publisher is on.
+    pub host: GitHostKind,
+}
+
+/// Where `publisher`'s release files are, as the fix names it.
+fn where_releases_are(host: GitHostKind, publisher: &str) -> String {
+    match host {
+        GitHostKind::GitHub => format!("under github.com/{publisher}/releases/download/"),
+        GitHostKind::GitLab => format!("that is a release link of {publisher}"),
+    }
 }
 
 /// A community index repo that cannot be read, as its repo itself answers: it
@@ -592,20 +607,27 @@ pub enum LockIncompatible {
     Manifest,
 }
 
-/// Why a GitHub repo's releases could not be had, in the words a user reads:
-/// every text starts with the package and its repo.
+/// Why a git host's releases could not be had, in the words a user reads:
+/// every text starts with the package and its repo (`github.com/owner/repo`,
+/// or a GitLab project's URL).
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{name} (github.com/{repo}): {fault}")]
-pub struct GitHubError {
+#[error("{name} ({repo}): {fault}")]
+pub struct GitHostError {
     pub name: String,
-    /// `owner/repo`.
-    pub repo: String,
-    pub fault: GitHubFault,
+    /// Boxed, so that the error stays small enough for a `Result` (clippy's
+    /// `result_large_err`).
+    pub repo: Box<RepoRef>,
+    pub fault: GitHostFault,
 }
 
-/// What went wrong with a GitHub repo, without the package it was asked for.
+/// The name GitHub's code knows the error by.
+pub type GitHubError = GitHostError;
+/// The name GitHub's code knows the fault by.
+pub type GitHubFault = GitHostFault;
+
+/// What went wrong with a git host's repo, without the package it was asked for.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub enum GitHubFault {
+pub enum GitHostFault {
     /// Two releases hold the same version of the package.
     #[error(
         "version {version} is in two releases, {first_tag} and {second_tag}; delete one of the files"
@@ -618,21 +640,28 @@ pub enum GitHubFault {
     /// The rate limit is used up. `token_source` is where the token that was
     /// sent came from, if one was; `reset` is when the limit resets, in Unix
     /// seconds, and `now` is when the answer came, so the text can say how long.
-    #[error("{}", rate_limited(*.token_source, *.reset, *.now))]
+    #[error("{}", rate_limited(*.host, *.token_source, *.reset, *.now))]
     RateLimited {
+        host: GitHostKind,
         token_source: Option<TokenSource>,
         reset: Option<i64>,
         now: i64,
     },
     /// The repo is not there, or not visible to the caller.
-    #[error("{}", not_found(*.token_source))]
-    NotFound { token_source: Option<TokenSource> },
-    /// GitHub did not accept the token that was sent.
-    #[error("GitHub rejected the token from {token_source}; unset it or run gh auth login")]
-    TokenRejected { token_source: TokenSource },
-    /// A 401 or 403 that is not a rate limit; `message` is GitHub's own.
-    #[error("GitHub refused access ({message})")]
-    Refused { message: String },
+    #[error("{}", not_found(*.host, *.token_source))]
+    NotFound {
+        host: GitHostKind,
+        token_source: Option<TokenSource>,
+    },
+    /// The host did not accept the token that was sent.
+    #[error("{} rejected the token from {token_source}; unset it or {}", host.label(), sign_in_again(*.host))]
+    TokenRejected {
+        host: GitHostKind,
+        token_source: TokenSource,
+    },
+    /// A 401 or 403 that is not a rate limit; `message` is the host's own.
+    #[error("{} refused access ({message})", host.label())]
+    Refused { host: GitHostKind, message: String },
     /// Releases hold the package, none at a version the constraint admits.
     /// `newest` is the newest version a release holds; `skipped` counts the
     /// drafts and pre-releases left out.
@@ -643,9 +672,14 @@ pub enum GitHubFault {
         skipped: usize,
     },
     /// No release holds a file named for the package, `name`-<version>.lvpkg
-    /// or .vip; `skipped` counts the drafts and pre-releases left out.
-    #[error("no release holds {name}-<version>.lvpkg or .vip{}", skipped_note(*.skipped))]
-    NoReleaseFile { name: String, skipped: usize },
+    /// or .vip; `skipped` counts the drafts and pre-releases left out, and
+    /// `foreign` the links to other hosts, which are not read.
+    #[error("no release holds {name}-<version>.lvpkg or .vip{}{}", skipped_note(*.skipped), foreign_note(*.foreign))]
+    NoReleaseFile {
+        name: String,
+        skipped: usize,
+        foreign: usize,
+    },
     /// The file holds another package than its name says: `expected` is
     /// `<name> <version>` as the file name gives them, `found` the same as the
     /// package inside gives them.
@@ -666,10 +700,29 @@ pub enum GitHubFault {
     Unreadable { cause: String },
 }
 
-/// What to do when GitHub does not know who is asking.
-const SIGN_IN: &str = "run gh auth login or set GH_TOKEN";
+/// What to do about a token the host rejected.
+fn sign_in_again(host: GitHostKind) -> &'static str {
+    match host {
+        GitHostKind::GitHub => "run gh auth login",
+        GitHostKind::GitLab => "run glab auth login",
+    }
+}
 
-fn rate_limited(token_source: Option<TokenSource>, reset: Option<i64>, now: i64) -> String {
+/// What follows a "no release" text when links to other hosts were left out.
+fn foreign_note(foreign: usize) -> String {
+    match foreign {
+        0 => String::new(),
+        n => format!(" ({n} links to other hosts are not read)"),
+    }
+}
+
+fn rate_limited(
+    host: GitHostKind,
+    token_source: Option<TokenSource>,
+    reset: Option<i64>,
+    now: i64,
+) -> String {
+    let label = host.label();
     let until = reset.map_or(String::new(), |reset| {
         format!(
             " until {} ({})",
@@ -679,9 +732,9 @@ fn rate_limited(token_source: Option<TokenSource>, reset: Option<i64>, now: i64)
     });
     match token_source {
         Some(source) => {
-            format!("GitHub's rate limit for the token from {source} is used up{until}")
+            format!("{label}'s rate limit for the token from {source} is used up{until}")
         }
-        None => format!("GitHub's rate limit is used up{until}; {SIGN_IN}"),
+        None => format!("{label}'s rate limit is used up{until}; {}", host.sign_in()),
     }
 }
 
@@ -693,10 +746,10 @@ fn skipped_note(skipped: usize) -> String {
     }
 }
 
-fn not_found(token_source: Option<TokenSource>) -> String {
+fn not_found(host: GitHostKind, token_source: Option<TokenSource>) -> String {
     match token_source {
         Some(source) => format!("not found, or the token from {source} cannot see it"),
-        None => format!("not found. If it is private, {SIGN_IN}"),
+        None => format!("not found. If it is private, {}", host.sign_in()),
     }
 }
 
@@ -750,6 +803,8 @@ pub enum ArchiveFault {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::git_host::{GitHostKind, RepoRef};
 
     #[test]
     fn a_name_found_in_several_tables_names_each_in_one_sentence() {
@@ -807,7 +862,7 @@ mod tests {
     fn github(fault: GitHubFault) -> String {
         GitHubError {
             name: "pkg".into(),
-            repo: "o/r".into(),
+            repo: Box::new(RepoRef::github("o/r")),
             fault,
         }
         .to_string()
@@ -819,6 +874,7 @@ mod tests {
         let table = [
             (
                 GitHubFault::RateLimited {
+                    host: GitHostKind::GitHub,
                     token_source: None,
                     reset,
                     now,
@@ -827,6 +883,7 @@ mod tests {
             ),
             (
                 GitHubFault::RateLimited {
+                    host: GitHostKind::GitHub,
                     token_source: Some(TokenSource::GhToken),
                     reset,
                     now,
@@ -835,6 +892,7 @@ mod tests {
             ),
             (
                 GitHubFault::RateLimited {
+                    host: GitHostKind::GitHub,
                     token_source: None,
                     reset: None,
                     now,
@@ -843,6 +901,7 @@ mod tests {
             ),
             (
                 GitHubFault::RateLimited {
+                    host: GitHostKind::GitHub,
                     token_source: Some(TokenSource::GhAuthToken),
                     reset: None,
                     now,
@@ -850,23 +909,29 @@ mod tests {
                 "GitHub's rate limit for the token from gh auth token is used up",
             ),
             (
-                GitHubFault::NotFound { token_source: None },
+                GitHubFault::NotFound {
+                    host: GitHostKind::GitHub,
+                    token_source: None,
+                },
                 "not found. If it is private, run gh auth login or set GH_TOKEN",
             ),
             (
                 GitHubFault::NotFound {
+                    host: GitHostKind::GitHub,
                     token_source: Some(TokenSource::GitHubToken),
                 },
                 "not found, or the token from GITHUB_TOKEN cannot see it",
             ),
             (
                 GitHubFault::TokenRejected {
+                    host: GitHostKind::GitHub,
                     token_source: TokenSource::GhToken,
                 },
                 "GitHub rejected the token from GH_TOKEN; unset it or run gh auth login",
             ),
             (
                 GitHubFault::Refused {
+                    host: GitHostKind::GitHub,
                     message: "Resource not accessible".into(),
                 },
                 "GitHub refused access (Resource not accessible)",
@@ -889,6 +954,7 @@ mod tests {
             ),
             (
                 GitHubFault::NoReleaseFile {
+                    foreign: 0,
                     name: "pkg".into(),
                     skipped: 0,
                 },
@@ -896,6 +962,7 @@ mod tests {
             ),
             (
                 GitHubFault::NoReleaseFile {
+                    foreign: 0,
                     name: "pkg".into(),
                     skipped: 1,
                 },
@@ -928,6 +995,7 @@ mod tests {
             version: "1.0".into(),
             index: "github-index:o/r".into(),
             publisher: "a/x".into(),
+            host: crate::git_host::GitHostKind::GitHub,
         };
         assert_eq!(
             refused.to_string(),
