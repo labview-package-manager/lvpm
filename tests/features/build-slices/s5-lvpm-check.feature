@@ -58,6 +58,20 @@ Feature: lvpm check finds broken links without LabVIEW
     Then it exits 0
     And stdout ends with "VIs checked: 1, problems: 0, links not checked: 0"
 
+  Scenario: an FPGA target vi.lib link is checked in the bound installation
+    Given a check project holding "UsesNi.vi"
+    And the bound installation folder also holds "Targets/FPGA/vi.lib/Utility/Get Current LV Bitness.vi"
+    When lvpm check runs
+    Then it exits 0
+    And stdout ends with "VIs checked: 1, problems: 0, links not checked: 0"
+
+  Scenario: an RT target vi.lib link is checked in the bound installation
+    Given a check project holding "UsesNi.vi"
+    And the bound installation folder also holds "Targets/RT/vi.lib/Utility/Get Current LV Bitness.vi"
+    When lvpm check runs
+    Then it exits 0
+    And stdout ends with "VIs checked: 1, problems: 0, links not checked: 0"
+
   Scenario: a vi.lib file missing from the installation is a broken link
     Given a check project holding "UsesNi.vi"
     And the bound installation folder does not hold the vi.lib file it links to
