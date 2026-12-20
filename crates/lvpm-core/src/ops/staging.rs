@@ -280,11 +280,7 @@ mod tests {
 
     fn env_on<'a>(sink: &'a dyn EventSink, repo: &Path) -> OpEnv<'a> {
         let config = Config {
-            log_dir: Default::default(),
-            venv_title: Default::default(),
             cache: repo.join("cache"),
-            hooks_run: Vec::new(),
-            local_sources: Vec::new(),
             venv_dir: PathBuf::from(".lv-venv"),
             ..Default::default()
         };

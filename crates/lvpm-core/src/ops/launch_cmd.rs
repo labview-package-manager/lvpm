@@ -356,11 +356,7 @@ old = { version = \"1\", hooks = \"run\" }
         )
         .unwrap();
         let config = crate::config::Config {
-            log_dir: Default::default(),
-            venv_title: Default::default(),
             cache: PathBuf::from("cache"),
-            hooks_run: Vec::new(),
-            local_sources: Vec::new(),
             venv_dir: PathBuf::from(".lv-venv"),
             ..Default::default()
         };

@@ -1782,10 +1782,7 @@ caraya = \"*\"
 
         fn env<'a>(&self, sink: &'a dyn EventSink) -> OpEnv<'a> {
             let config = Config {
-                log_dir: Default::default(),
-                venv_title: Default::default(),
                 cache: self.root.join("cache"),
-                hooks_run: Vec::new(),
                 local_sources: vec![self.root.join("packages")],
                 venv_dir: PathBuf::from(".lv-venv"),
                 ..Default::default()
@@ -1960,11 +1957,7 @@ caraya = \"*\"
         let env = OpEnv::new(
             &sink,
             Config {
-                log_dir: Default::default(),
-                venv_title: Default::default(),
                 cache: bare.join("cache"),
-                hooks_run: Vec::new(),
-                local_sources: Vec::new(),
                 venv_dir: PathBuf::from(".lv-venv"),
                 ..Default::default()
             },
@@ -2584,11 +2577,7 @@ caraya = \"*\"
         let env = OpEnv::new(
             &sink,
             Config {
-                log_dir: Default::default(),
-                venv_title: Default::default(),
                 cache: bare.join("cache"),
-                hooks_run: Vec::new(),
-                local_sources: Vec::new(),
                 venv_dir: PathBuf::from(".lv-venv"),
                 ..Default::default()
             },
