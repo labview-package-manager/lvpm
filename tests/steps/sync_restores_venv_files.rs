@@ -7,12 +7,12 @@ use crate::support::e2e_packages::write_vip;
 use cucumber::{given, then};
 use std::path::PathBuf;
 
-/// The files `name`'s install record lists, as paths from where lvpm ran.
+/// The files `name`'s install record lists, relative to the venv on disk.
 fn recorded_files(world: &CliWorld, name: &str) -> Vec<PathBuf> {
     let record = read_record(world, name);
     let files: Vec<PathBuf> = (record["files"].as_array().expect("files"))
         .iter()
-        .map(|f| world.sandbox.work_dir().join(f.as_str().expect("a path")))
+        .map(|f| world.sandbox.venv_dir().join(f.as_str().expect("a path")))
         .collect();
     assert!(!files.is_empty(), "{name}'s record lists no files");
     files

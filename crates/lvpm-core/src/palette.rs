@@ -375,7 +375,9 @@ fn list_lenient(roots: &Roots) -> Result<(Vec<Manifest>, Unreadable)> {
         }
         let read = fs::read_to_string(&path)
             .map_err(anyhow::Error::from)
-            .and_then(|text| Ok(serde_json::from_str::<Manifest>(&text)?));
+            .and_then(|text| {
+                install::read_manifest_text(roots, &text).map(|(manifest, _)| manifest)
+            });
         match read {
             Ok(m) => good.push(m),
             Err(why) => bad.push((path, why)),
