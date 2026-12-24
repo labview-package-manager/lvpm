@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/labview-package-manager/lvpm/compare/v0.5.0...v0.5.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **deps:** port linkfix to the quick-xml 0.42 API ([6e70699](https://github.com/labview-package-manager/lvpm/commit/6e70699e6bad0e589403847c69015f39a8727bb5))
+* **deps:** run lvpm on a larger stack for the clap 4.6.10 update ([ecb5129](https://github.com/labview-package-manager/lvpm/commit/ecb5129ca585688ded557a02d4fcf0c8bf8549ff))
+
 ## [0.5.0](https://github.com/labview-package-manager/lvpm/compare/v0.4.0...v0.5.0) (2026-12-17)
 
 
