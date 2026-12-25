@@ -1036,7 +1036,7 @@ mod tests {
         );
         assert_eq!(
             manifest.post_install_vi.as_deref(),
-            Some(hook.to_string_lossy().as_ref())
+            Some(hook.to_string_lossy().replace('\\', "/").as_str())
         );
         assert_eq!(
             std::fs::read(manifest_path(&new_roots, "alpha")).unwrap(),

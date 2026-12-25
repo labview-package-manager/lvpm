@@ -26,6 +26,7 @@ index::tests::lv_gate_filters_candidates: test
 index::tests::parses_a_package_section: test
 install::tests::addon_info_has_the_fields_ni_writes_and_floors_at_the_bound_target: test
 install::tests::rejects_traversal_and_absolute_paths: test
+install::tests::venv_records_store_relative_paths_and_follow_a_project_rename: test
 launch::tests::override_does_not_mistake_a_longer_key_for_a_shorter_one: test
 launch::tests::override_of_an_empty_ini_is_just_the_keys: test
 launch::tests::override_replaces_in_place_appends_missing_and_never_duplicates: test
