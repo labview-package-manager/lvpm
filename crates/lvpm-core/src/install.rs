@@ -1058,7 +1058,7 @@ mod tests {
         );
         assert_eq!(
             migrated.post_install_vi.as_deref(),
-            Some(current_hook.to_string_lossy().as_ref())
+            Some(current_hook.to_string_lossy().replace('\\', "/").as_str())
         );
         let migrated_record: serde_json::Value =
             serde_json::from_slice(&std::fs::read(manifest_path(&new_roots, "beta")).unwrap())
