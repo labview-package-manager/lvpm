@@ -41,3 +41,15 @@ Feature: sync creates the venv for a project that has none (#135)
     Then the exit code is 1
     And stderr says "2100"
     And no venv exists in the project
+
+  Scenario: a project keeps its venv after its containing folder is renamed
+    Given a project for LabVIEW 2099 that reads only the local packages
+    And these local packages, each placing fixture.txt in its own vi.lib folder:
+      | name  | requires |
+      | alpha |          |
+    And lvpm.toml declares "alpha" in [dependencies]
+    And "lvpm sync" has succeeded
+    When the project folder is renamed
+    And I run "lvpm sync"
+    Then the exit code is 0
+    And the venv holds "alpha/vi.lib/alpha/fixture.txt"

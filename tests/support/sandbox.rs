@@ -292,6 +292,7 @@ struct Learned {
 #[derive(Debug)]
 pub struct Sandbox {
     dir: TempDir,
+    work_dir: PathBuf,
     feed: OnceLock<Feed>,
     /// The `host:port` of the scenario's loopback OCI registry, once it has one.
     registry: OnceLock<String>,
@@ -311,8 +312,10 @@ pub struct Sandbox {
 impl Sandbox {
     pub fn new() -> Sandbox {
         let dir = create_dir_avoiding(&FOREIGN_LISTENERS, &binds);
+        let work_dir = dir.path().join(WORK_DIR);
         let sandbox = Sandbox {
             dir,
+            work_dir,
             feed: OnceLock::new(),
             registry: OnceLock::new(),
             learned: Mutex::new(Learned::default()),
@@ -342,7 +345,13 @@ impl Sandbox {
     }
 
     pub fn work_dir(&self) -> PathBuf {
-        self.root().join(WORK_DIR)
+        self.work_dir.clone()
+    }
+
+    pub fn rename_work_dir(&mut self, name: &str) {
+        let renamed = self.root().join(name);
+        std::fs::rename(&self.work_dir, &renamed).expect("rename the project folder");
+        self.work_dir = renamed;
     }
 
     pub fn cache_dir(&self) -> PathBuf {

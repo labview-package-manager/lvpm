@@ -7,7 +7,7 @@ use crate::support::sandbox::LABVIEW_YEAR;
 
 /// The VI fixture a venv installs, whose relink really runs.
 const VI_FIXTURE: &str = "lvpm_vi_fixture";
-use cucumber::{given, then};
+use cucumber::{given, then, when};
 
 #[given("a LabVIEW 2026 installation")]
 pub(super) async fn labview_installation(world: &mut CliWorld) {
@@ -32,6 +32,11 @@ pub(super) async fn venv_for_labview(world: &mut CliWorld) {
 #[given("a project with a venv")]
 async fn project_with_venv(world: &mut CliWorld) {
     venv_for_labview(world).await;
+}
+
+#[when("the project folder is renamed")]
+async fn project_folder_is_renamed(world: &mut CliWorld) {
+    world.sandbox.rename_work_dir("renamed-project");
 }
 
 /// The VI fixture is not in any feed: it is put in the local package folder.

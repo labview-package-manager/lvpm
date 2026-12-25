@@ -2,8 +2,8 @@
 //!
 //! Install is a file copy: expand the `Target Dir` token against the target's
 //! roots, join the file's relative path, write it. No LabVIEW process is
-//! involved. An install manifest records absolute paths so uninstall can
-//! remove exactly what was added and nothing else.
+//! involved. An install manifest records absolute paths in memory; on disk,
+//! venv paths are relative to the venv so the project can move.
 
 use crate::ops::staging::Staging;
 use crate::spec::Spec;
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Manifest {
     pub name: String,
     pub version: String,
@@ -21,7 +21,8 @@ pub struct Manifest {
     pub installed_at: u64,
     /// Where it went: a scratch prefix or a LabVIEW install dir.
     pub target: String,
-    /// Absolute paths, forward-slashed.
+    /// Absolute paths in memory, forward-slashed; venv records store these
+    /// relative to the venv.
     pub files: Vec<String>,
     /// In a venv, the package's `menus/` files, by path within that tree,
     /// once [`crate::palette::reconcile`] moved them out of the addon.
@@ -227,9 +228,14 @@ pub fn is_installed(roots: &Roots, name: &str) -> bool {
 pub fn read_manifest_if_present(roots: &Roots, name: &str) -> Result<Option<Manifest>> {
     let p = manifest_path(roots, name);
     match std::fs::read_to_string(&p) {
-        Ok(text) => serde_json::from_str(&text)
-            .map(Some)
-            .with_context(|| format!("{} is not a valid install record", p.display())),
+        Ok(text) => {
+            let (manifest, migrated) = read_manifest_text(roots, &text)
+                .with_context(|| format!("{} is not a valid install record", p.display()))?;
+            if migrated {
+                write_manifest(roots, &manifest)?;
+            }
+            Ok(Some(manifest))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("reading {}", p.display())),
     }
@@ -239,8 +245,93 @@ pub fn read_manifest(roots: &Roots, name: &str) -> Result<Manifest> {
     let p = manifest_path(roots, name);
     let text = std::fs::read_to_string(&p)
         .with_context(|| format!("{name} is not installed in this target ({})", p.display()))?;
-    serde_json::from_str(&text)
-        .with_context(|| format!("{} is not a valid install record", p.display()))
+    let (manifest, migrated) = read_manifest_text(roots, &text)
+        .with_context(|| format!("{} is not a valid install record", p.display()))?;
+    if migrated {
+        write_manifest(roots, &manifest)?;
+    }
+    Ok(manifest)
+}
+
+/// Read paths relative to a venv on disk into absolute paths for operations.
+/// An absolute path is a legacy record; when its venv has moved, recover its
+/// venv-relative suffix and rewrite it in the portable format.
+pub(crate) fn read_manifest_text(roots: &Roots, text: &str) -> Result<(Manifest, bool)> {
+    let mut manifest: Manifest = serde_json::from_str(text)?;
+    let Some(venv) = roots.venv() else {
+        return Ok((manifest, false));
+    };
+    let mut migrated = false;
+
+    fn resolve(roots: &Roots, venv: &Path, name: &str, value: &mut String) -> Result<()> {
+        let path = Path::new(value);
+        let resolved = if path.is_absolute() {
+            legacy_venv_path(venv, name, path).unwrap_or_else(|| path.to_path_buf())
+        } else {
+            venv.join(path)
+        };
+        ensure!(
+            roots.is_inside(&resolved),
+            "install record path {value:?} is outside the venv"
+        );
+        *value = path_string(&resolved);
+        Ok(())
+    }
+
+    fn legacy_venv_path(venv: &Path, name: &str, path: &Path) -> Option<PathBuf> {
+        let normalized = path.to_string_lossy().replace('\\', "/");
+        let parts: Vec<&str> = normalized
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect();
+        if let Some(at) = parts.iter().position(|part| *part == "packages")
+            && parts.get(at + 1) == Some(&name)
+            && parts.get(at + 2) == Some(&"1")
+        {
+            let mut rebased = venv.join("packages").join(name).join("1");
+            for part in &parts[at + 3..] {
+                rebased.push(part);
+            }
+            return Some(rebased);
+        }
+        if let Some(at) = parts.iter().position(|part| *part == "hooks") {
+            let mut rebased = venv.join("hooks");
+            for part in &parts[at + 1..] {
+                rebased.push(part);
+            }
+            return Some(rebased);
+        }
+        None
+    }
+
+    fn path_string(path: &Path) -> String {
+        path.to_string_lossy().replace('\\', "/")
+    }
+
+    for value in &mut manifest.files {
+        let was_absolute = Path::new(value).is_absolute();
+        resolve(roots, venv, &manifest.name, value)?;
+        migrated |= was_absolute;
+    }
+    for value in &mut manifest.relink_folders {
+        let was_absolute = Path::new(value).is_absolute();
+        resolve(roots, venv, &manifest.name, value)?;
+        migrated |= was_absolute;
+    }
+    for value in [
+        &mut manifest.post_install_vi,
+        &mut manifest.pre_install_vi,
+        &mut manifest.pre_uninstall_vi,
+        &mut manifest.post_uninstall_vi,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let was_absolute = Path::new(value).is_absolute();
+        resolve(roots, venv, &manifest.name, value)?;
+        migrated |= was_absolute;
+    }
+    Ok((manifest, migrated))
 }
 
 /// Records written before lvpm kept a dependency list. Uninstall cannot say
@@ -287,9 +378,15 @@ pub fn list_installed_noting(
         }
         let read = std::fs::read_to_string(&p)
             .map_err(anyhow::Error::from)
-            .and_then(|text| Ok(serde_json::from_str::<Manifest>(&text)?));
+            .and_then(|text| read_manifest_text(roots, &text));
         match read {
-            Ok(m) => out.push(m),
+            Ok((m, migrated)) => {
+                if migrated && let Err(why) = write_manifest(roots, &m) {
+                    ignored(&p, format!("{why:#}"));
+                } else {
+                    out.push(m);
+                }
+            }
             Err(why) => ignored(&p, format!("{why:#}")),
         }
     }
@@ -631,7 +728,39 @@ pub(crate) fn write_manifest(roots: &Roots, m: &Manifest) -> Result<()> {
     std::fs::create_dir_all(mp.parent().unwrap())?;
     let tmp = mp.with_extension(format!("json.{}.tmp", std::process::id()));
     let mut file = std::fs::File::create(&tmp)?;
-    file.write_all(serde_json::to_string_pretty(m)?.as_bytes())?;
+    let mut stored = m.clone();
+    if let Some(venv) = roots.venv() {
+        fn relative(roots: &Roots, venv: &Path, name: &str, value: &mut String) -> Result<()> {
+            let path = Path::new(value);
+            ensure!(
+                roots.is_inside(path),
+                "install record path {value:?} for {name} is outside the venv"
+            );
+            let relative = path
+                .strip_prefix(venv)
+                .with_context(|| format!("making {} relative to the venv", path.display()))?;
+            *value = relative.to_string_lossy().replace('\\', "/");
+            Ok(())
+        }
+        for value in &mut stored.files {
+            relative(roots, venv, &stored.name, value)?;
+        }
+        for value in &mut stored.relink_folders {
+            relative(roots, venv, &stored.name, value)?;
+        }
+        for value in [
+            &mut stored.post_install_vi,
+            &mut stored.pre_install_vi,
+            &mut stored.pre_uninstall_vi,
+            &mut stored.post_uninstall_vi,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            relative(roots, venv, &stored.name, value)?;
+        }
+    }
+    file.write_all(serde_json::to_string_pretty(&stored)?.as_bytes())?;
     file.sync_all()?;
     drop(file);
     std::fs::rename(&tmp, &mp)?;
@@ -832,6 +961,121 @@ pub fn uninstall(roots: &Roots, name: &str) -> Result<(usize, Manifest)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn venv_records_store_relative_paths_and_follow_a_project_rename() {
+        let root = std::env::temp_dir().join(format!("lvpm-moved-venv-{}", std::process::id()));
+        let old_repo = root.join("old-project");
+        let new_repo = root.join("renamed-project");
+        let old = old_repo.join(".lv-venv");
+        let new = new_repo.join(".lv-venv");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&old).unwrap();
+        let target = LvTarget {
+            version: 26.3,
+            bitness: 64,
+            path: std::env::temp_dir().join("LabVIEW"),
+        };
+        let old_roots = Roots::project_store(&old, &target);
+        let old_file = old
+            .join("packages")
+            .join("alpha")
+            .join("1")
+            .join("vi.lib/a.vi");
+        let old_hook = old.join("hooks").join("alpha-PostInstall.vi");
+        let mut manifest = record(&[&old_file.to_string_lossy()], None);
+        manifest.name = "alpha".into();
+        manifest.post_install_vi = Some(old_hook.to_string_lossy().replace('\\', "/"));
+        manifest.relink_folders = vec![
+            old.join("packages")
+                .join("alpha")
+                .join("1")
+                .join("vi.lib")
+                .to_string_lossy()
+                .replace('\\', "/"),
+        ];
+
+        write_manifest(&old_roots, &manifest).unwrap();
+        let record_path = manifest_path(&old_roots, "alpha");
+        let stored: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&record_path).unwrap()).unwrap();
+        assert_eq!(stored["files"][0], "packages/alpha/1/vi.lib/a.vi");
+        assert_eq!(stored["relink_folders"][0], "packages/alpha/1/vi.lib");
+        assert_eq!(stored["post_install_vi"], "hooks/alpha-PostInstall.vi");
+        let stored_bytes = std::fs::read(&record_path).unwrap();
+
+        let legacy_file = old
+            .join("packages")
+            .join("beta")
+            .join("1")
+            .join("vi.lib/b.vi");
+        let legacy_hook = old.join("hooks").join("beta-PostInstall.vi");
+        let mut legacy = record(&[&legacy_file.to_string_lossy()], None);
+        legacy.name = "beta".into();
+        legacy.post_install_vi = Some(legacy_hook.to_string_lossy().replace('\\', "/"));
+        write_raw_legacy_record(&old_roots, &legacy);
+
+        std::fs::rename(&old_repo, &new_repo).unwrap();
+        let new_roots = Roots::project_store(&new, &target);
+        let manifest = read_manifest(&new_roots, "alpha").unwrap();
+        let file = new
+            .join("packages")
+            .join("alpha")
+            .join("1")
+            .join("vi.lib/a.vi");
+        let hook = new_roots.hooks_dir().join("alpha-PostInstall.vi");
+        assert_eq!(manifest.files, [file.to_string_lossy().replace('\\', "/")]);
+        assert_eq!(
+            manifest.relink_folders,
+            [new.join("packages")
+                .join("alpha")
+                .join("1")
+                .join("vi.lib")
+                .to_string_lossy()
+                .replace('\\', "/")]
+        );
+        assert_eq!(
+            manifest.post_install_vi.as_deref(),
+            Some(hook.to_string_lossy().replace('\\', "/").as_str())
+        );
+        assert_eq!(
+            std::fs::read(manifest_path(&new_roots, "alpha")).unwrap(),
+            stored_bytes
+        );
+        assert!(
+            !std::fs::read(manifest_path(&new_roots, "alpha"))
+                .unwrap()
+                .windows(b"/old-project/".len())
+                .any(|window| window == b"/old-project/")
+        );
+
+        let migrated = read_manifest(&new_roots, "beta").unwrap();
+        let current_file = new.join("packages/beta/1/vi.lib/b.vi");
+        let current_hook = new_roots.hooks_dir().join("beta-PostInstall.vi");
+        assert_eq!(
+            migrated.files,
+            [current_file.to_string_lossy().replace('\\', "/")]
+        );
+        assert_eq!(
+            migrated.post_install_vi.as_deref(),
+            Some(current_hook.to_string_lossy().replace('\\', "/").as_str())
+        );
+        let migrated_record: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(manifest_path(&new_roots, "beta")).unwrap())
+                .unwrap();
+        assert_eq!(migrated_record["files"][0], "packages/beta/1/vi.lib/b.vi");
+        assert_eq!(
+            migrated_record["post_install_vi"],
+            "hooks/beta-PostInstall.vi"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn write_raw_legacy_record(roots: &Roots, manifest: &Manifest) {
+        let path = manifest_path(roots, &manifest.name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, serde_json::to_vec_pretty(manifest).unwrap()).unwrap();
+    }
 
     #[test]
     fn rejects_traversal_and_absolute_paths() {
